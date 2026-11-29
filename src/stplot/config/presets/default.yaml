@@ -1,0 +1,130 @@
+# Default stplot configuration: NZ NPS-FM / LAWA preset
+# Tailored to LWP / TimeTrends NPS-FM State and Trends output schemas.
+# Override any field via a custom YAML/TOML file or explicit function parameters.
+
+name: "npsfm_lawa"
+description: "NZ NPS-FM / LAWA state bands (NOF_Grade) and IPCC/LWP trend likelihoods."
+
+columns:
+  site_id: "sID"
+  indicator: "npID"
+  attribute: "Attr"
+  state_band: "NOF_Grade"
+  state_value: "Median"
+  period: "yearz"
+  trend_period: "Trend_Period"
+  trend_direction: "TrendDirection"
+  trend_confidence: "DirectionConf"
+  trend_category: "Improving_Confidence"
+  sen_slope: "AnnualSenSlope"
+  pct_annual_change: "Percent.annual.change"
+  p_value: "p"
+  filter_ok: "FilterOK"
+  zone: "Freshwater.Management.Unit.FMU"
+  fmu: "Freshwater.Management.Unit.FMU"
+  subzone: "Water.management.subzone.One.Plan"
+  catchment: "CatName"
+  site_status: "Status"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+  crs: "EPSG:2193"
+
+category_orders:
+  state_bands:
+    - "A"
+    - "B"
+    - "C"
+    - "D"
+    - "E"
+    - "Not assessed"
+  trend_confidence:
+    - "Virtually certain"
+    - "Extremely likely"
+    - "Very likely"
+    - "Likely"
+    - "As likely as not"
+    - "Unlikely"
+    - "Very unlikely"
+    - "Extremely unlikely"
+    - "Exceptionally unlikely"
+    - "Not Analysed"
+  trend_categories:
+    - "Virtually certain improving"
+    - "Extremely likely improving"
+    - "Very likely improving"
+    - "Likely improving"
+    - "As likely as not improving"
+    - "Unlikely improving"
+    - "Very unlikely improving"
+    - "Extremely unlikely improving"
+    - "Exceptionally unlikely improving"
+    - "Not Analysed improving"
+  trend_directions:
+    - "Increasing"
+    - "Indeterminate"
+    - "Decreasing"
+    - "Not Analysed"
+
+palettes:
+  state_bands:
+    A: "#1f78b4"             # LAWA / NPS-FM Band A (Blue)
+    B: "#33a02c"             # Band B (Green)
+    C: "#ffdf4d"             # Band C (Yellow)
+    D: "#f46d43"             # Band D (Orange)
+    E: "#d73027"             # Band E (Red - e.g. E. coli)
+    Not assessed: "#bdbdbd"  # Neutral grey
+  trend_confidence:
+    Virtually certain: "#08306b"
+    Extremely likely: "#08519c"
+    Very likely: "#2171b5"
+    Likely: "#6baed6"
+    As likely as not: "#bdbdbd"
+    Unlikely: "#fcae91"
+    Very unlikely: "#fb6a4a"
+    Extremely unlikely: "#cb181d"
+    Exceptionally unlikely: "#67000d"
+    Not Analysed: "#e0e0e0"
+  trend_categories:
+    Virtually certain improving: "#08306b"
+    Extremely likely improving: "#08519c"
+    Very likely improving: "#2171b5"
+    Likely improving: "#6baed6"
+    As likely as not improving: "#bdbdbd"
+    Unlikely improving: "#fcae91"
+    Very unlikely improving: "#fb6a4a"
+    Extremely unlikely improving: "#cb181d"
+    Exceptionally unlikely improving: "#67000d"
+    Not Analysed improving: "#e0e0e0"
+  trend_directions:
+    Increasing: "#2171b5"
+    Indeterminate: "#bdbdbd"
+    Decreasing: "#cb181d"
+    Not Analysed: "#e0e0e0"
+
+spatial_sources:
+  nz_regional_councils: "https://services.arcgis.com/XTtANUDT8Va4DLwI/arcgis/rest/services/nz_regional_councils_2021/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  # horizons_wms: ""  # TODO: Add Water Management Sub-areas endpoint/path when available
+
+theme:
+  font_family: "DejaVu Sans"
+  title_size: 14
+  subtitle_size: 11
+  label_size: 11
+  tick_size: 10
+  legend_size: 10
+  caption_size: 9
+  figure_dpi: 300
+  default_figsize: [10.0, 6.0]
+  background_color: "#ffffff"
+  axes_facecolor: "#ffffff"
+  grid_color: "#e5e5e5"
+  text_color: "#222222"
+  spine_color: "#cccccc"
+  show_grid: true
+  despine: true
+
+export:
+  dpi: 300
+  bbox_inches: "tight"
+  transparent: false

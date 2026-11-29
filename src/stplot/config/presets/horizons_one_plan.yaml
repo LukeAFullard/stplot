@@ -1,0 +1,44 @@
+# Horizons One Plan preset
+# Tailored to Horizons One Plan State Excel outputs (sheet: "One Plan").
+# Inherits unspecified settings (e.g., theme, export, trend settings) from `default.yaml`.
+
+name: "horizons_one_plan"
+description: "Horizons Regional Council One Plan compliance and state reporting preset."
+
+columns:
+  site_id: "Site.Name"
+  indicator: "VarName"
+  attribute: "CriteriaName"
+  attribute_label: "Nice_CriteriaName"
+  state_band: "SitePasses"
+  state_value: "TestStat"
+  criteria_value: "CriteriaValue"
+  filter_ok: "nOK"
+  season: "Season"
+  site_type: "SiteType"
+  site_status: "Status"
+  zone: "Water.management.subzone.One.Plan"
+  fmu: "Freshwater.Management.Unit.FMU"
+  subzone: "Water.management.subzone.One.Plan"
+  catchment: "CatName"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+  crs: "EPSG:2193"
+
+category_orders:
+  state_bands:
+    - "Pass"
+    - "Fail"
+    - "Insufficient data"
+    - "Insufficient FLOW data"
+
+palettes:
+  state_bands:
+    Pass: "#2b8cbe"
+    Fail: "#d73027"
+    Insufficient data: "#bdbdbd"
+    Insufficient FLOW data: "#d9d9d9"
+
+spatial_sources:
+  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  # horizons_wms: ""  # TODO: Add Water Management Sub-areas endpoint/path when available

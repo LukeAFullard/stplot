@@ -1,2 +1,139 @@
 # stplot
-State and Trends plotting and analysis functions
+
+**State and Trends processing and templated plotting helpers in Python.**
+
+`stplot` provides reusable Python functions for preparing pre-computed environmental state and trends results and generating publication-ready, visually consistent plots and maps across multiple plotting backends.
+
+## Scope
+
+### What `stplot` IS for
+1. **Processing results files** — Loading state and trends outputs (primarily CSV/Excel, plus optional shapefiles/GeoPackages or API lookups), standardizing column names, assigning sites to management zones or custom groupings, filtering, aggregating, and reshaping data for visualization.
+2. **Templated plotting** — Generating standardized static and interactive charts and maps with a consistent visual identity (palettes, category ordering, typography, annotations, and export settings).
+
+### What `stplot` is NOT for
+- **Calculating state or trends** — Statistical calculations (e.g., percentiles, attribute grading/band assignment from raw time series, Mann-Kendall tests, Sen slopes) are performed upstream by dedicated tools. `stplot` consumes those results files.
+
+---
+
+## Key Design Principles
+
+- **Hybrid configuration**: Project defaults (column name mappings, semantic color palettes, category orderings, typography, and figure dimensions) live in a YAML configuration file, while any function parameter can override those defaults at call time.
+- **No hardcoded schemas**: Functions accept column mappings via config or explicit keyword arguments so different upstream result formats work without rewriting plotting code.
+- **Consistent look across backends**: Shared theme tokens (colors, fonts, labels, legend layouts) are translated into backend-specific templates for:
+  - **Static charts**: `matplotlib`, `seaborn`
+  - **Interactive charts**: `plotly`
+  - **Static & interactive maps**: `geopandas`, `folium`
+- **Composable transforms**: Preprocessing steps (zone assignment, grouping, renaming, category ordering) are pure, non-mutating functions that return tidy `pandas.DataFrame` / `geopandas.GeoDataFrame` objects ready for any plot template.
+
+---
+
+## Planned Project Structure
+
+```text
+stplot/
+├── AGENTS.md                 # Guidelines for AI coding agents
+├── README.md
+├── pyproject.toml            # Package metadata, dependencies, and tool config
+├── configs/
+│   └── default.yaml          # Default column mappings, palettes, and plot templates
+├── src/
+│   └── stplot/
+│       ├── __init__.py
+│       ├── config/           # Config schema, YAML loader, and override resolution
+│       ├── io/               # Readers for CSV/Excel, shapefiles/GeoPackage, and APIs
+│       ├── transform/        # Zone assignment, site grouping, filtering, reshaping
+│       ├── theme/            # Shared palettes, typography, and backend theme adapters
+│       └── plots/            # Templated plot & map functions (static, interactive, geo)
+├── tests/                    # Pytest unit and smoke tests using synthetic fixtures
+└── examples/                 # Example configs, notebooks, and scripts
+```
+
+---
+
+## Configuration Model (Hybrid & Multi-Preset)
+
+`stplot` ships with built-in YAML presets in [configs/](configs/) (and packaged in `stplot.config.presets`):
+
+- **`default` / `npsfm_lawa`** ([configs/default.yaml](configs/default.yaml)) — NZ NPS-FM / LAWA state bands (`NOF_Grade`: `A`–`E`) and IPCC/LWP trend likelihoods (`DirectionConf`, `Improving_Confidence`, `AnnualSenSlope`), NZTM coordinates (`NZTM.X`, `NZTM.Y`, `EPSG:2193`), and FMU/subzone groupings.
+- **`horizons_one_plan`** ([configs/horizons_one_plan.yaml](configs/horizons_one_plan.yaml)) — Horizons One Plan compliance reporting (`Site.Name`, `VarName`, `CriteriaName`, `SitePasses`, `nOK`, `Water.management.subzone.One.Plan`).
+
+```yaml
+name: "npsfm_lawa"
+columns:
+  site_id: "sID"
+  indicator: "npID"
+  state_band: "NOF_Grade"
+  trend_confidence: "DirectionConf"
+  zone: "Freshwater.Management.Unit.FMU"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+```
+
+Every processing and plotting function accepts an optional `config` (a preset name, YAML/TOML path, or `Config` object) plus explicit keyword overrides (e.g., `group_col="CatName"`, `band_col="NOF_Grade"`), resolving values in the order:
+
+1. Explicit function argument
+2. User-provided YAML/TOML config or named preset
+3. Built-in `stplot` default (`npsfm_lawa`)
+
+---
+
+## Usage Example
+
+```python
+import stplot as stp
+
+# Load a built-in preset ("npsfm_lawa" or "horizons_one_plan") or a custom YAML/TOML file
+cfg = stp.load_config("npsfm_lawa")
+
+# 1. Load and preprocess results
+df = stp.io.read_results("data/NPSFM_State_Example.csv")
+df = stp.transform.order_categories(df, config=cfg)
+
+# 2. Generate templated plots (with optional per-call overrides)
+fig, ax = stp.plots.state_band_bar(
+    df,
+    group_col="Freshwater.Management.Unit.FMU",  # overrides config.columns["zone"] if needed
+    title="NPS-FM State by FMU",
+    config=cfg,
+)
+stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
+```
+
+---
+
+## Getting Started (Setup)
+
+`stplot` uses a standard `src/` layout with `pyproject.toml`, managed with [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`.
+
+### Using `uv` (recommended)
+
+```bash
+# Create virtual environment and install in editable mode with dev dependencies
+uv venv
+uv pip install -e ".[dev]"
+
+# Install optional geospatial and interactive plotting extras
+uv pip install -e ".[geo,interactive,dev]"
+```
+
+### Using `pip`
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+```
+
+---
+
+## Development Workflow
+
+Once scaffolding is in place:
+
+- **Run tests**: `pytest`
+- **Lint & format**: `ruff check .` and `ruff format .`
+- **Adding a new plot template**:
+  1. Reuse theme tokens from `stplot.theme` rather than hardcoding colors or fonts.
+  2. Resolve all column names through `stplot.config` with keyword-argument override support.
+  3. Add unit/smoke tests in `tests/` using small synthetic DataFrames (no private data files).
+  4. Document expected columns and return type in the function docstring.

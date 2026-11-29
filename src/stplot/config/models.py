@@ -1,0 +1,228 @@
+"""Configuration data models and resolution helpers for stplot."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class ThemeConfig:
+    """Shared visual theme tokens applied across plotting backends."""
+
+    font_family: str = "DejaVu Sans"
+    title_size: float = 14.0
+    subtitle_size: float = 11.0
+    label_size: float = 11.0
+    tick_size: float = 10.0
+    legend_size: float = 10.0
+    caption_size: float = 9.0
+    figure_dpi: int = 300
+    default_figsize: tuple[float, float] = (10.0, 6.0)
+    background_color: str = "#ffffff"
+    axes_facecolor: str = "#ffffff"
+    grid_color: str = "#e5e5e5"
+    text_color: str = "#222222"
+    spine_color: str = "#cccccc"
+    show_grid: bool = True
+    despine: bool = True
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ThemeConfig:
+        """Build a ThemeConfig from a plain dictionary."""
+        kwargs = dict(data)
+        if "default_figsize" in kwargs and kwargs["default_figsize"] is not None:
+            figsize = kwargs["default_figsize"]
+            kwargs["default_figsize"] = (float(figsize[0]), float(figsize[1]))
+        return cls(**kwargs)
+
+
+@dataclass
+class ExportConfig:
+    """Default figure export settings."""
+
+    dpi: int = 300
+    bbox_inches: str = "tight"
+    transparent: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ExportConfig:
+        """Build an ExportConfig from a plain dictionary."""
+        return cls(**data)
+
+
+@dataclass
+class Config:
+    """Top-level stplot configuration holding column mappings, palettes, and theme settings."""
+
+    name: str = "npsfm_lawa"
+    description: str = ""
+    columns: dict[str, str] = field(default_factory=dict)
+    category_orders: dict[str, list[str]] = field(default_factory=dict)
+    palettes: dict[str, dict[str, str]] = field(default_factory=dict)
+    spatial_sources: dict[str, str] = field(default_factory=dict)
+    theme: ThemeConfig = field(default_factory=ThemeConfig)
+    export: ExportConfig = field(default_factory=ExportConfig)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Config:
+        """Construct a Config instance from a parsed YAML/TOML dictionary."""
+        return cls(
+            name=str(data.get("name", "custom")),
+            description=str(data.get("description", "")),
+            columns=dict(data.get("columns", {})),
+            category_orders={
+                k: list(v) for k, v in data.get("category_orders", {}).items()
+            },
+            palettes={k: dict(v) for k, v in data.get("palettes", {}).items()},
+            spatial_sources=dict(data.get("spatial_sources", {})),
+            theme=ThemeConfig.from_dict(data.get("theme", {})),
+            export=ExportConfig.from_dict(data.get("export", {})),
+        )
+
+
+def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge an override config dict onto a base config dict.
+
+    - ``columns``, ``spatial_sources``, ``theme``, and ``export`` merge key-by-key so
+      unspecified keys are inherited.
+    - ``palettes`` and ``category_orders`` merge at the named-palette/order level, replacing
+      an individual palette or category order completely when specified in ``override``.
+    """
+    merged: dict[str, Any] = {
+        "name": override.get("name", base.get("name", "custom")),
+        "description": override.get("description", base.get("description", "")),
+        "columns": {**base.get("columns", {}), **override.get("columns", {})},
+        "category_orders": {
+            **{k: list(v) for k, v in base.get("category_orders", {}).items()},
+            **{k: list(v) for k, v in override.get("category_orders", {}).items()},
+        },
+        "palettes": {
+            **{k: dict(v) for k, v in base.get("palettes", {}).items()},
+            **{k: dict(v) for k, v in override.get("palettes", {}).items()},
+        },
+        "spatial_sources": {
+            **base.get("spatial_sources", {}),
+            **override.get("spatial_sources", {}),
+        },
+        "theme": {**base.get("theme", {}), **override.get("theme", {})},
+        "export": {**base.get("export", {}), **override.get("export", {})},
+    }
+    return merged
+
+
+def resolve_column(
+    override: str | None,
+    config: Config,
+    key: str,
+) -> str:
+    """Resolve a column name using precedence: explicit override > config.columns[key].
+
+    Args:
+        override: Explicit column name passed to a function, or None.
+        config: Loaded stplot Config object.
+        key: Logical column key in ``config.columns`` (e.g., ``"site_id"``, ``"state_band"``).
+
+    Returns:
+        Resolved column name string.
+
+    Raises:
+        KeyError: If ``override`` is None and ``key`` is not defined in ``config.columns``.
+    """
+    if override is not None:
+        return override
+    if key in config.columns:
+        return config.columns[key]
+    available = ", ".join(sorted(config.columns.keys()))
+    raise KeyError(
+        f"Column key '{key}' not found in config '{config.name}'. "
+        f"Available column keys: [{available}]. "
+        f"Pass an explicit column name or add '{key}' to config.columns."
+    )
+
+
+def resolve_palette(
+    override: dict[str, str] | None,
+    config: Config,
+    key: str,
+) -> dict[str, str]:
+    """Resolve a semantic color palette: explicit override > config.palettes[key].
+
+    Args:
+        override: Explicit category-to-hex color mapping, or None.
+        config: Loaded stplot Config object.
+        key: Palette key in ``config.palettes`` (e.g., ``"state_bands"``).
+
+    Returns:
+        Dictionary mapping category names to color strings.
+
+    Raises:
+        KeyError: If ``override`` is None and ``key`` is not defined in ``config.palettes``.
+    """
+    if override is not None:
+        return dict(override)
+    if key in config.palettes:
+        return dict(config.palettes[key])
+    available = ", ".join(sorted(config.palettes.keys()))
+    raise KeyError(
+        f"Palette '{key}' not found in config '{config.name}'. "
+        f"Available palettes: [{available}]."
+    )
+
+
+def resolve_category_order(
+    override: list[str] | None,
+    config: Config,
+    key: str,
+) -> list[str]:
+    """Resolve a canonical category ordering: explicit override > config.category_orders[key].
+
+    Args:
+        override: Explicit ordered list of category labels, or None.
+        config: Loaded stplot Config object.
+        key: Order key in ``config.category_orders`` (e.g., ``"state_bands"``).
+
+    Returns:
+        Ordered list of category names.
+
+    Raises:
+        KeyError: If ``override`` is None and ``key`` is not defined in ``config.category_orders``.
+    """
+    if override is not None:
+        return list(override)
+    if key in config.category_orders:
+        return list(config.category_orders[key])
+    available = ", ".join(sorted(config.category_orders.keys()))
+    raise KeyError(
+        f"Category order '{key}' not found in config '{config.name}'. "
+        f"Available category orders: [{available}]."
+    )
+
+
+def resolve_spatial_source(
+    override: str | None,
+    config: Config,
+    key: str,
+) -> str:
+    """Resolve a spatial layer path or REST URL: explicit override > config.spatial_sources[key].
+
+    Args:
+        override: Explicit file path or URL override, or None.
+        config: Loaded stplot Config object.
+        key: Spatial source key in ``config.spatial_sources`` (e.g., ``"horizons_fmu"``).
+
+    Returns:
+        Resolved path or URL string.
+
+    Raises:
+        KeyError: If ``override`` is None and ``key`` is not defined in ``config.spatial_sources``.
+    """
+    if override is not None:
+        return override
+    if key in config.spatial_sources:
+        return config.spatial_sources[key]
+    available = ", ".join(sorted(config.spatial_sources.keys()))
+    raise KeyError(
+        f"Spatial source '{key}' not found in config '{config.name}'. "
+        f"Available spatial sources: [{available}]."
+    )
