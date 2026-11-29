@@ -103,6 +103,13 @@ palettes:
     Increasing: "#29b6f6"
     Decreasing: "#ff6666"
     Not Analysed: "#e0e0e0"
+  recreational_swim:
+    Green: "#3f915b"
+    Amber: "#f9a81d"
+    Red: "#ba461e"
+    Suitable: "#3f915b"
+    Caution: "#f9a81d"
+    Unsuitable: "#ba461e"
 
 spatial_sources:
   nz_regional_councils: "https://services.arcgis.com/XTtANUDT8Va4DLwI/arcgis/rest/services/nz_regional_councils_2021/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
@@ -120,10 +127,14 @@ theme:
   figure_dpi: 300
   default_figsize: [10.0, 6.0]
   background_color: "#ffffff"
-  axes_facecolor: "#ffffff"
-  grid_color: "#e5e5e5"
-  text_color: "#222222"
-  spine_color: "#cccccc"
+  axes_facecolor: "#f3f5f7"
+  grid_color: "#ffffff"
+  grid_width: 1.2
+  text_color: "#1e2a38"
+  caption_color: "#52606d"
+  spine_color: "#cbd2d9"
+  accent_color: "#29b6f6"
+  title_weight: "bold"
   show_grid: true
   despine: true
 

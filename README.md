@@ -116,6 +116,14 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 ### Plot, Map & Table Templates (`stplot.plots`)
 - `state_band_bar(...)` (`matplotlib`) — Stacked state band counts or percentages by FMU/zone.
 - `pass_fail_bar(...)` (`matplotlib`) — Horizons One Plan 100% stacked Pass/Fail bars by variable with `n = XX` totals and in-bar `%` labels.
+- `pass_fail_donuts(...)` (`matplotlib`) — Small-multiple Pass/Fail donut grid with wrapped center labels and callouts.
+- `compliance_dot_matrix(...)` (`matplotlib`) — Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
+- `horizontal_proportion_bar(...)` (`matplotlib`) — Sorted horizontal 100% stacked bar with `(n = XX)` labels (e.g., recreational swim traffic-light).
+- `barbell_plot(...)` & `multi_node_barbell(...)` (`matplotlib`) — 2-node and multi-node over-time horizontal barbells.
+- `slopegraph(...)` (`matplotlib`) — 2-period before/after slopegraph showing value and rank shifts.
+- `state_distribution_plot(...)` (`matplotlib` / `seaborn`) — Box + strip distributions across FMUs overlaid on pastel NOF band shading.
+- `trend_diverging_bar(...)` (`matplotlib`) — LAWA-style diverging trend stacked bars around 0%.
+- `state_trend_quadrant(...)` (`matplotlib`) — 4-quadrant State vs Trend management prioritization scatter.
 - `state_lollipop(...)` (`plotly`) — Sorted horizontal state value lollipop colored by `NOF_Grade`.
 - `trend_lollipop(...)` (`plotly`) — Diverging horizontal trend lollipop (`Percent.annual.change`) colored by 3-level trend direction.
 - `upstream_downstream_comparison(...)` (`matplotlib`) — Paired Upstream (`▲`) vs Downstream (`▼`) log-scale comparison grouped by district with NOF grades inside markers.

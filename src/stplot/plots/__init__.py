@@ -1,27 +1,42 @@
 """Templated visualization, map, summary table, and export functions."""
 
+from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.export import save_figure
 from stplot.plots.lollipop import state_lollipop, trend_lollipop
 from stplot.plots.maps import fmu_state_map
 from stplot.plots.matrix import grade_matrix
-from stplot.plots.one_plan import pass_fail_bar
+from stplot.plots.one_plan import compliance_dot_matrix, pass_fail_bar, pass_fail_donuts
 from stplot.plots.paired import (
     upstream_downstream_comparison,
     upstream_downstream_timeseries,
 )
-from stplot.plots.state import state_band_bar
+from stplot.plots.state import (
+    horizontal_proportion_bar,
+    state_band_bar,
+    state_distribution_plot,
+)
 from stplot.plots.tables import style_summary_table
 from stplot.plots.timeseries import grade_summary_over_time, trend_timeseries
+from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 
 __all__ = [
+    "barbell_plot",
+    "compliance_dot_matrix",
     "fmu_state_map",
     "grade_matrix",
     "grade_summary_over_time",
+    "horizontal_proportion_bar",
+    "multi_node_barbell",
     "pass_fail_bar",
+    "pass_fail_donuts",
     "save_figure",
+    "slopegraph",
     "state_band_bar",
+    "state_distribution_plot",
     "state_lollipop",
+    "state_trend_quadrant",
     "style_summary_table",
+    "trend_diverging_bar",
     "trend_lollipop",
     "trend_timeseries",
     "upstream_downstream_comparison",

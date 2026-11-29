@@ -171,8 +171,8 @@ def grade_matrix(
             categoryorder="array",
             categoryarray=attributes,
             showgrid=True,
-            gridcolor="#ffffff",
-            gridwidth=1.5,
+            gridcolor=cfg.theme.grid_color,
+            gridwidth=cfg.theme.grid_width,
             row=1,
             col=col_idx,
         )
@@ -182,7 +182,7 @@ def grade_matrix(
     fig.update_layout(
         template=build_plotly_template(cfg),
         title=f"<b>{title}</b>" if title else None,
-        plot_bgcolor="#ececec",
+        plot_bgcolor=cfg.theme.axes_facecolor,
         paper_bgcolor=cfg.theme.background_color,
         height=height or auto_height,
         width=width or min(auto_width, 1600),

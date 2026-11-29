@@ -37,3 +37,12 @@ def test_folium_helpers() -> None:
     html = build_legend_html("NOF Grade", colors, order=["A", "B", "C", "D"])
     assert "NOF Grade" in html
     assert colors["A"] in html
+
+
+def test_distinct_preset_themes() -> None:
+    npsfm = load_config("npsfm_lawa")
+    one_plan = load_config("horizons_one_plan")
+    assert npsfm.theme.axes_facecolor != one_plan.theme.axes_facecolor
+    assert npsfm.theme.accent_color != one_plan.theme.accent_color
+    assert "one_plan_report" in one_plan.palettes
+    assert "recreational_swim" in npsfm.palettes

@@ -5,9 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mtick
+import numpy as np
 import pandas as pd
+import seaborn as sns
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 
 from stplot.config import (
     Config,
@@ -18,6 +22,7 @@ from stplot.config import (
 )
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.categories import order_categories
+from stplot.transform.columns import validate_columns
 from stplot.transform.zones import summarise_by_group
 
 
@@ -129,5 +134,238 @@ def state_band_bar(
             fontsize=cfg.theme.legend_size,
             title_fontsize=cfg.theme.legend_size,
         )
+
+    return fig, ax
+
+
+def horizontal_proportion_bar(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    category_col: str = "Category",
+    category_order: list[str] | None = None,
+    palette_key: str = "recreational_swim",
+    palette: dict[str, str] | None = None,
+    sort_by_first_category: bool = True,
+    show_n_in_label: bool = True,
+    title: str | None = None,
+    xlabel: str | None = None,
+    caption: str | None = None,
+    show_legend: bool = True,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot a sorted horizontal 100% stacked bar chart with ``(n = XX)`` site labels.
+
+    Ideal for recreational swimming traffic-light breakdowns (Green / Amber / Red) or
+    any multi-category proportion summary across sites or zones.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config)
+    resolved_group = resolve_column(group_col, cfg, "site_id")
+    validate_columns(df, [resolved_group, category_col], context="horizontal_proportion_bar")
+
+    resolved_palette = (
+        dict(palette)
+        if palette is not None
+        else cfg.palettes.get(palette_key, resolve_palette(None, cfg, "state_bands"))
+    )
+
+    counts = pd.crosstab(df[resolved_group], df[category_col])
+    if category_order is not None:
+        order = [c for c in category_order if c in counts.columns]
+    else:
+        palette_keys = [k for k in resolved_palette if k in counts.columns]
+        extras = [c for c in counts.columns if c not in palette_keys]
+        order = [*palette_keys, *extras]
+    counts = counts[order]
+
+    totals = counts.sum(axis=1)
+    pcts = counts.div(totals.replace(0, pd.NA), axis=0).mul(100.0).fillna(0.0)
+
+    if sort_by_first_category and len(order) > 0:
+        sort_idx = pcts[order[0]].sort_values(ascending=False).index
+        pcts = pcts.loc[sort_idx]
+        totals = totals.loc[sort_idx]
+
+    labels = [
+        f"{grp} (n = {int(n)})" if show_n_in_label else str(grp)
+        for grp, n in zip(pcts.index, totals.to_numpy(), strict=True)
+    ]
+    colors = [resolved_palette.get(str(c), "#999999") for c in pcts.columns]
+
+    with mpl_theme(cfg):
+        if ax is None:
+            fig_h = max(4.5, 0.52 * len(pcts) + 1.4)
+            fig, ax = plt.subplots(figsize=figsize or (10.0, fig_h))
+        else:
+            fig = ax.figure  # type: ignore[assignment]
+
+        y_pos = np.arange(len(pcts))
+        left = np.zeros(len(pcts), dtype=float)
+        for col_name, color in zip(pcts.columns, colors, strict=True):
+            vals = pcts[col_name].to_numpy(dtype=float)
+            ax.barh(
+                y_pos,
+                vals,
+                left=left,
+                height=0.52,
+                color=color,
+                edgecolor="none",
+                label=str(col_name),
+            )
+            left += vals
+
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(labels, fontweight="bold")
+        ax.set_xlim(0, 100)
+        ax.set_xticks(range(0, 101, 10))
+        ax.xaxis.set_major_formatter(mtick.PercentFormatter(xmax=100, decimals=0))
+
+        style_axes(ax, title=title, xlabel=xlabel, ylabel=None, config=cfg)
+        ax.yaxis.grid(False)
+        ax.spines["left"].set_visible(False)
+        ax.tick_params(axis="y", length=0, pad=8)
+
+        if show_legend:
+            ax.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, 1.12),
+                ncol=len(pcts.columns),
+                frameon=False,
+                fontsize=cfg.theme.legend_size,
+            )
+
+        if caption:
+            fig.text(
+                0.01,
+                -0.06,
+                caption,
+                ha="left",
+                va="top",
+                fontsize=cfg.theme.caption_size,
+                color=cfg.theme.caption_color,
+            )
+
+    return fig, ax
+
+
+def state_distribution_plot(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    value_col: str | None = None,
+    band_col: str | None = None,
+    band_thresholds: dict[str, tuple[float, float]] | None = None,
+    log_scale: bool = False,
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    xlabel: str | None = None,
+    ylabel: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot site value distributions by FMU/zone overlaid on pastel NOF band shading.
+
+    Combines clean semi-transparent boxplots with jittered individual site points
+    colored by ``NOF_Grade`` (when ``band_col`` is available) over optional horizontal
+    NPS-FM band threshold regions.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config)
+    resolved_group = resolve_column(group_col, cfg, "zone")
+    resolved_val = resolve_column(value_col, cfg, "state_value")
+    validate_columns(df, [resolved_group, resolved_val], context="state_distribution_plot")
+
+    resolved_band = band_col if band_col is not None else cfg.columns.get("state_band")
+    resolved_palette = resolve_palette(palette, cfg, "state_bands")
+    work = df.dropna(subset=[resolved_group, resolved_val]).copy()
+
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=figsize or cfg.theme.default_figsize)
+        else:
+            fig = ax.figure  # type: ignore[assignment]
+
+        band_handles: list[Patch] = []
+        if band_thresholds:
+            for band_name, (ymin, ymax) in band_thresholds.items():
+                b_col = resolved_palette.get(band_name, "#cccccc")
+                ax.axhspan(ymin, ymax, color=b_col, alpha=0.18, zorder=0)
+                band_handles.append(Patch(facecolor=b_col, alpha=0.55, label=f"Band {band_name}"))
+
+        sns.boxplot(
+            data=work,
+            x=resolved_group,
+            y=resolved_val,
+            ax=ax,
+            width=0.45,
+            color="#ffffff",
+            showfliers=False,
+            boxprops={"edgecolor": cfg.theme.text_color, "linewidth": 1.1, "alpha": 0.75},
+            whiskerprops={"color": cfg.theme.text_color, "linewidth": 1.0},
+            capprops={"color": cfg.theme.text_color, "linewidth": 1.0},
+            medianprops={"color": cfg.theme.text_color, "linewidth": 1.8},
+            zorder=2,
+        )
+
+        if resolved_band and resolved_band in work.columns:
+            sns.stripplot(
+                data=work,
+                x=resolved_group,
+                y=resolved_val,
+                hue=resolved_band,
+                palette=resolved_palette,
+                ax=ax,
+                size=6.5,
+                jitter=0.18,
+                edgecolor="#222222",
+                linewidth=0.6,
+                zorder=4,
+            )
+            if ax.get_legend() is not None:
+                ax.get_legend().remove()
+        else:
+            sns.stripplot(
+                data=work,
+                x=resolved_group,
+                y=resolved_val,
+                color=cfg.theme.accent_color,
+                ax=ax,
+                size=6.5,
+                jitter=0.18,
+                edgecolor="#222222",
+                linewidth=0.6,
+                zorder=4,
+            )
+
+        if log_scale:
+            ax.set_yscale("log")
+
+        style_axes(
+            ax,
+            title=title,
+            xlabel=xlabel if xlabel is not None else resolved_group,
+            ylabel=ylabel if ylabel is not None else resolved_val,
+            config=cfg,
+        )
+        ax.xaxis.grid(False)
+
+        if band_handles:
+            ax.legend(
+                handles=band_handles,
+                title="NOF Band",
+                loc="upper left",
+                bbox_to_anchor=(1.02, 1.0),
+                frameon=False,
+                fontsize=cfg.theme.legend_size,
+                title_fontsize=cfg.theme.legend_size,
+            )
 
     return fig, ax

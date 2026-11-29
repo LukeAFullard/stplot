@@ -173,7 +173,7 @@ def upstream_downstream_comparison(
                 title,
                 fontsize=cfg.theme.title_size,
                 color=cfg.theme.text_color,
-                fontweight="semibold",
+                fontweight=cfg.theme.title_weight,
                 pad=32,
             )
 
@@ -383,7 +383,7 @@ def upstream_downstream_timeseries(
                 title,
                 fontsize=cfg.theme.title_size,
                 color=cfg.theme.text_color,
-                fontweight="semibold",
+                fontweight=cfg.theme.title_weight,
                 loc="left",
                 pad=24 if note else 10,
             )

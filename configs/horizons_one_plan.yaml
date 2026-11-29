@@ -38,7 +38,22 @@ palettes:
     Fail: "#d95f59"
     Insufficient data: "#bdbdbd"
     Insufficient FLOW data: "#d9d9d9"
+  one_plan_report:
+    Pass: "#009ec2"
+    Fail: "#263742"
+    Insufficient data: "#bdbdbd"
 
 spatial_sources:
   horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
   # horizons_wms: ""  # TODO: Add Water Management Sub-areas endpoint/path when available
+
+theme:
+  background_color: "#ffffff"
+  axes_facecolor: "#ffffff"
+  grid_color: "#e6eaee"
+  grid_width: 0.8
+  text_color: "#22303c"
+  caption_color: "#4a5a68"
+  spine_color: "#c5cfd6"
+  accent_color: "#009ec2"
+  title_weight: "bold"

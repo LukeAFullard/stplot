@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import math
+import textwrap
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
+import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_palette
 from stplot.theme.mpl import mpl_theme, style_axes
@@ -194,7 +198,7 @@ def pass_fail_bar(
                     va="bottom",
                     fontsize=cfg.theme.title_size,
                     color=cfg.theme.text_color,
-                    fontweight="semibold",
+                    fontweight=cfg.theme.title_weight,
                 )
             if subtitle:
                 ax.text(
@@ -207,5 +211,432 @@ def pass_fail_bar(
                     fontsize=cfg.theme.subtitle_size,
                     color=cfg.theme.text_color,
                 )
+
+    return fig, ax
+
+
+def pass_fail_donuts(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    result_col: str | None = None,
+    pass_label: str = "Pass",
+    fail_label: str = "Fail",
+    ncols: int = 3,
+    palette_key: str = "one_plan_report",
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    caption: str | None = None,
+    small_slice_pct: float = 8.0,
+    figsize: tuple[float, float] | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, list[Axes]]:
+    """Plot a small-multiple grid of Pass/Fail donut charts with centered indicator labels.
+
+    Matches the Horizons One Plan executive report style: cyan/dark-slate donuts,
+    wrapped indicator names centered inside each ring, bold white percentage labels
+    inside large wedges and outside callouts for small wedges, plus a shared legend.
+
+    Returns:
+        Tuple of ``(fig, axes_list)``.
+    """
+    cfg = ensure_config(config if config is not None else "horizons_one_plan")
+
+    if group_col is not None:
+        resolved_group = group_col
+    elif "attribute_label" in cfg.columns and cfg.columns["attribute_label"] in df.columns:
+        resolved_group = cfg.columns["attribute_label"]
+    else:
+        resolved_group = resolve_column(None, cfg, "attribute")
+
+    resolved_result = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [resolved_group, resolved_result], context="pass_fail_donuts")
+
+    work = df.copy()
+    if pd.api.types.is_bool_dtype(work[resolved_result]):
+        work = derive_pass_fail(
+            work,
+            passes_col=resolved_result,
+            out_col="_stplot_result",
+            pass_label=pass_label,
+            fail_label=fail_label,
+            include_insufficient=False,
+            config=cfg,
+        )
+        cat_col = "_stplot_result"
+    else:
+        cat_col = resolved_result
+
+    work = work[work[cat_col].isin([pass_label, fail_label])]
+    counts = pd.crosstab(work[resolved_group], work[cat_col])
+    for col_name in (pass_label, fail_label):
+        if col_name not in counts.columns:
+            counts[col_name] = 0
+    counts = counts[[pass_label, fail_label]]
+
+    resolved_palette = (
+        dict(palette)
+        if palette is not None
+        else cfg.palettes.get(palette_key, resolve_palette(None, cfg, "state_bands"))
+    )
+    pass_color = resolved_palette.get(pass_label, "#009ec2")
+    fail_color = resolved_palette.get(fail_label, "#263742")
+
+    groups = list(counts.index)
+    n_groups = len(groups)
+    n_cols = min(ncols, max(n_groups, 1))
+    n_rows = math.ceil(n_groups / n_cols)
+
+    with mpl_theme(cfg):
+        fig_size = figsize or (3.6 * n_cols, 3.6 * n_rows + (0.7 if caption else 0.3))
+        fig, axes_grid = plt.subplots(n_rows, n_cols, figsize=fig_size)
+        fig.patch.set_facecolor(cfg.theme.background_color)
+        axes_flat: list[Axes] = (
+            list(np.asarray(axes_grid).ravel()) if n_groups > 1 else [axes_grid]  # type: ignore[list-item]
+        )
+
+        for idx, ax in enumerate(axes_flat):
+            if idx >= n_groups:
+                ax.axis("off")
+                continue
+
+            grp = groups[idx]
+            n_pass = float(counts.loc[grp, pass_label])
+            n_fail = float(counts.loc[grp, fail_label])
+            total = n_pass + n_fail
+            pct_pass = 100.0 * n_pass / total if total > 0 else 0.0
+            pct_fail = 100.0 * n_fail / total if total > 0 else 0.0
+
+            vals: list[float] = []
+            cols: list[str] = []
+            if pct_pass > 0:
+                vals.append(pct_pass)
+                cols.append(pass_color)
+            if pct_fail > 0:
+                vals.append(pct_fail)
+                cols.append(fail_color)
+
+            wedges, _ = ax.pie(
+                vals,
+                colors=cols,
+                startangle=90,
+                counterclock=False,
+                wedgeprops={"width": 0.36, "edgecolor": "none"},
+            )
+
+            for wedge, pct in zip(wedges, vals, strict=True):
+                angle = math.radians((wedge.theta1 + wedge.theta2) / 2.0)
+                label_txt = (
+                    f"{pct:.0f}%" if pct >= 99.95 or abs(pct - round(pct)) < 0.05 else f"{pct:.1f}%"
+                )
+                if pct < small_slice_pct:
+                    x_pos, y_pos = 1.15 * math.cos(angle), 1.15 * math.sin(angle)
+                    ax.text(
+                        x_pos,
+                        y_pos,
+                        label_txt,
+                        ha="center",
+                        va="center",
+                        fontsize=cfg.theme.tick_size - 1,
+                        color=cfg.theme.text_color,
+                    )
+                else:
+                    r_mid = 0.82
+                    x_pos, y_pos = r_mid * math.cos(angle), r_mid * math.sin(angle)
+                    ax.text(
+                        x_pos,
+                        y_pos,
+                        label_txt,
+                        ha="center",
+                        va="center",
+                        fontsize=cfg.theme.tick_size - 1,
+                        fontweight="bold",
+                        color="#ffffff",
+                    )
+
+            wrapped = "\n".join(textwrap.wrap(str(grp), width=16))
+            ax.text(
+                0.0,
+                0.0,
+                wrapped,
+                ha="center",
+                va="center",
+                fontsize=cfg.theme.label_size - 0.5,
+                fontweight="bold",
+                color=cfg.theme.text_color,
+            )
+            ax.set_aspect("equal")
+
+        handles = [
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                label=fail_label,
+                markerfacecolor=fail_color,
+                markersize=11,
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                label=pass_label,
+                markerfacecolor=pass_color,
+                markersize=11,
+            ),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="lower right",
+            bbox_to_anchor=(0.98, 0.14 if caption else 0.04),
+            frameon=False,
+            fontsize=cfg.theme.legend_size,
+        )
+
+        if title:
+            fig.suptitle(
+                title,
+                fontsize=cfg.theme.title_size,
+                fontweight=cfg.theme.title_weight,
+                color=cfg.theme.text_color,
+                y=0.98,
+            )
+        if caption:
+            fig.text(
+                0.5,
+                0.02,
+                caption,
+                ha="center",
+                va="bottom",
+                fontsize=cfg.theme.caption_size,
+                color=cfg.theme.caption_color,
+            )
+
+        fig.tight_layout(rect=(0.0, 0.08 if caption else 0.0, 0.94, 0.94 if title else 0.98))
+
+    return fig, axes_flat
+
+
+def compliance_dot_matrix(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    indicator_col: str | None = None,
+    result_col: str | None = None,
+    interim_col: str | None = None,
+    site_order: list[str] | None = None,
+    indicator_order: list[str] | None = None,
+    palette_key: str = "one_plan_report",
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    caption: str | None = None,
+    marker_size: float = 380.0,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Plot a Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
+
+    Filled circles indicate Final results (``nOK == "OK"`` or ``interim_col == False``);
+    hollow ringed circles indicate Interim results (e.g., ``Insufficient data``).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config if config is not None else "horizons_one_plan")
+    resolved_site = resolve_column(site_col, cfg, "site_id")
+    if indicator_col is not None:
+        resolved_ind = indicator_col
+    elif "attribute_label" in cfg.columns and cfg.columns["attribute_label"] in df.columns:
+        resolved_ind = cfg.columns["attribute_label"]
+    else:
+        resolved_ind = resolve_column(None, cfg, "indicator")
+    resolved_res = resolve_column(result_col, cfg, "state_band")
+
+    validate_columns(
+        df, [resolved_site, resolved_ind, resolved_res], context="compliance_dot_matrix"
+    )
+
+    resolved_palette = (
+        dict(palette)
+        if palette is not None
+        else cfg.palettes.get(palette_key, resolve_palette(None, cfg, "state_bands"))
+    )
+    pass_color = resolved_palette.get("Pass", "#009ec2")
+    fail_color = resolved_palette.get("Fail", "#263742")
+
+    work = df.copy()
+    sites = (
+        list(site_order)
+        if site_order is not None
+        else sorted(work[resolved_site].dropna().astype(str).unique().tolist())
+    )
+    indicators = (
+        list(indicator_order)
+        if indicator_order is not None
+        else list(dict.fromkeys(work[resolved_ind].dropna().astype(str).tolist()))
+    )
+
+    site_to_y = {s: idx for idx, s in enumerate(sites)}
+    ind_to_x = {ind: idx for idx, ind in enumerate(indicators)}
+
+    ok_col = interim_col if interim_col is not None else cfg.columns.get("filter_ok")
+
+    has_interim_pass = False
+    has_interim_fail = False
+
+    with mpl_theme(cfg):
+        if ax is None:
+            fig_w = max(7.5, 0.85 * len(indicators) + 3.8)
+            fig_h = max(4.8, 0.55 * len(sites) + 2.8)
+            fig, ax = plt.subplots(figsize=figsize or (fig_w, fig_h))
+        else:
+            fig = ax.figure  # type: ignore[assignment]
+
+        ax.set_facecolor(cfg.theme.background_color)
+
+        for _, row in work.iterrows():
+            s_val = str(row[resolved_site])
+            i_val = str(row[resolved_ind])
+            if s_val not in site_to_y or i_val not in ind_to_x:
+                continue
+
+            raw_res = row[resolved_res]
+            if pd.isna(raw_res):
+                continue
+            is_pass = (
+                bool(raw_res)
+                if isinstance(raw_res, (bool, np.bool_))
+                else str(raw_res).strip().lower() in {"pass", "true", "1"}
+            )
+
+            is_interim = False
+            if ok_col and ok_col in work.columns and pd.notna(row[ok_col]):
+                ok_val = row[ok_col]
+                if isinstance(ok_val, (bool, np.bool_)):
+                    is_interim = bool(ok_val) if interim_col else not bool(ok_val)
+                else:
+                    is_interim = str(ok_val).strip().upper() != "OK"
+
+            color = pass_color if is_pass else fail_color
+            if is_interim:
+                if is_pass:
+                    has_interim_pass = True
+                else:
+                    has_interim_fail = True
+                ax.scatter(
+                    ind_to_x[i_val],
+                    site_to_y[s_val],
+                    s=marker_size,
+                    facecolors=cfg.theme.background_color,
+                    edgecolors=color,
+                    linewidths=2.2,
+                    zorder=4,
+                )
+            else:
+                ax.scatter(
+                    ind_to_x[i_val],
+                    site_to_y[s_val],
+                    s=marker_size,
+                    facecolors=color,
+                    edgecolors=color,
+                    linewidths=1.0,
+                    zorder=4,
+                )
+
+        ax.set_xticks(range(len(indicators)))
+        ax.set_xticklabels(indicators, rotation=270, ha="center", va="top")
+        ax.set_yticks(range(len(sites)))
+        ax.set_yticklabels(sites)
+        ax.set_xlim(-0.7, len(indicators) - 0.3)
+        ax.set_ylim(-0.7, len(sites) - 0.3)
+        ax.tick_params(length=0, pad=8)
+        ax.grid(False)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+        if title:
+            ax.set_title(
+                title,
+                fontsize=cfg.theme.title_size,
+                fontweight=cfg.theme.title_weight,
+                color=cfg.theme.text_color,
+                pad=14,
+            )
+
+        handles = [
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                label="Pass (Final)",
+                markerfacecolor=pass_color,
+                markeredgecolor=pass_color,
+                markersize=12,
+            ),
+        ]
+        if has_interim_pass:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="o",
+                    color="w",
+                    label="Pass (Interim)",
+                    markerfacecolor=cfg.theme.background_color,
+                    markeredgecolor=pass_color,
+                    markeredgewidth=2.0,
+                    markersize=12,
+                )
+            )
+        handles.append(
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="w",
+                label="Fail (Final)",
+                markerfacecolor=fail_color,
+                markeredgecolor=fail_color,
+                markersize=12,
+            )
+        )
+        if has_interim_fail:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="o",
+                    color="w",
+                    label="Fail (Interim)",
+                    markerfacecolor=cfg.theme.background_color,
+                    markeredgecolor=fail_color,
+                    markeredgewidth=2.0,
+                    markersize=12,
+                )
+            )
+
+        ax.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(-0.48, -0.08),
+            frameon=False,
+            fontsize=cfg.theme.legend_size,
+            labelspacing=0.9,
+        )
+
+        if caption:
+            fig.text(
+                0.5,
+                0.01,
+                caption,
+                ha="center",
+                va="bottom",
+                fontsize=cfg.theme.caption_size,
+                color=cfg.theme.caption_color,
+            )
 
     return fig, ax

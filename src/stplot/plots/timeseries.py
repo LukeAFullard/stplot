@@ -191,15 +191,15 @@ def trend_timeseries(
         title=f"<b>{title}</b>" if title else None,
         xaxis_title=xlabel,
         yaxis_title=ylabel or value_col,
-        plot_bgcolor="#ececec",
+        plot_bgcolor=cfg.theme.axes_facecolor,
         paper_bgcolor=cfg.theme.background_color,
         height=height,
         xaxis={"showgrid": False},
         yaxis={
             "type": "log" if log_scale else "linear",
             "showgrid": True,
-            "gridcolor": "#ffffff",
-            "gridwidth": 1.5,
+            "gridcolor": cfg.theme.grid_color,
+            "gridwidth": cfg.theme.grid_width,
         },
     )
     return fig
@@ -289,7 +289,7 @@ def grade_summary_over_time(
         barmode="stack",
         title={"text": html_title, "x": 0.01, "xanchor": "left"} if html_title else None,
         yaxis_title=ylabel,
-        plot_bgcolor="#ececec",
+        plot_bgcolor=cfg.theme.axes_facecolor,
         paper_bgcolor=cfg.theme.background_color,
         height=height,
         width=width,
@@ -299,8 +299,8 @@ def grade_summary_over_time(
             "range": [0, 110 if show_n else 102],
             "tickvals": [0, 20, 40, 60, 80, 100],
             "showgrid": True,
-            "gridcolor": "#ffffff",
-            "gridwidth": 1.5,
+            "gridcolor": cfg.theme.grid_color,
+            "gridwidth": cfg.theme.grid_width,
         },
         legend={"traceorder": "normal"},
     )

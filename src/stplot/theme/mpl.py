@@ -34,6 +34,7 @@ def build_mpl_rcparams(config: str | Path | Config | None = None) -> dict[str, A
         "xtick.color": t.text_color,
         "ytick.color": t.text_color,
         "grid.color": t.grid_color,
+        "grid.linewidth": t.grid_width,
         "axes.grid": t.show_grid,
         "axes.axisbelow": True,
     }
@@ -64,8 +65,16 @@ def style_axes(
     cfg = ensure_config(config)
     t = cfg.theme
 
+    ax.set_facecolor(t.axes_facecolor)
+
     if title is not None:
-        ax.set_title(title, fontsize=t.title_size, color=t.text_color, pad=10)
+        ax.set_title(
+            title,
+            fontsize=t.title_size,
+            color=t.text_color,
+            fontweight=t.title_weight,
+            pad=10,
+        )
     if xlabel is not None:
         ax.set_xlabel(xlabel, fontsize=t.label_size, color=t.text_color)
     if ylabel is not None:
@@ -78,7 +87,7 @@ def style_axes(
         ax.spines[spine].set_color(t.spine_color)
 
     if t.show_grid:
-        ax.grid(True, color=t.grid_color, linestyle="-", linewidth=0.7, alpha=0.8)
+        ax.grid(True, color=t.grid_color, linestyle="-", linewidth=t.grid_width, alpha=0.9)
     else:
         ax.grid(False)
 

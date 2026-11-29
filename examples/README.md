@@ -16,3 +16,12 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 10 | Faceted Multi-Site NOF Grade Matrix | `stplot.plots.grade_matrix` | `plotly` | [10_grade_matrix_faceted](10_grade_matrix_faceted/README.md) |
 | 11 | Monitoring Time Series + Sen Slope Overlay | `stplot.plots.trend_timeseries` | `plotly` | [11_trend_timeseries](11_trend_timeseries/README.md) |
 | 12 | Regional NOF Grade Summary Over Time | `stplot.plots.grade_summary_over_time` | `plotly` | [12_grade_summary_over_time](12_grade_summary_over_time/README.md) |
+| 13 | Small-Multiple Pass/Fail Donut Grid | `stplot.plots.pass_fail_donuts` | `matplotlib` | [13_pass_fail_donuts](13_pass_fail_donuts/README.md) |
+| 14 | Site × Indicator Compliance Dot Matrix | `stplot.plots.compliance_dot_matrix` | `matplotlib` | [14_compliance_dot_matrix](14_compliance_dot_matrix/README.md) |
+| 15 | Horizontal 100% Stacked Proportion Bar | `stplot.plots.horizontal_proportion_bar` | `matplotlib` | [15_horizontal_proportion_bar](15_horizontal_proportion_bar/README.md) |
+| 16 | 2-Node Barbell (Dumbbell) Plot | `stplot.plots.barbell_plot` | `matplotlib` | [16_barbell_plot](16_barbell_plot/README.md) |
+| 17 | Multi-Node Barbell Over Time | `stplot.plots.multi_node_barbell` | `matplotlib` | [17_multi_node_barbell](17_multi_node_barbell/README.md) |
+| 18 | 2-Period Slopegraph | `stplot.plots.slopegraph` | `matplotlib` | [18_slopegraph](18_slopegraph/README.md) |
+| 19 | Site Value Distribution with NOF Bands | `stplot.plots.state_distribution_plot` | `matplotlib` | [19_state_distribution](19_state_distribution/README.md) |
+| 20 | Diverging Trend Summary Stacked Bar | `stplot.plots.trend_diverging_bar` | `matplotlib` | [20_trend_diverging_bar](20_trend_diverging_bar/README.md) |
+| 21 | State vs Trend Prioritization Quadrant | `stplot.plots.state_trend_quadrant` | `matplotlib` | [21_state_trend_quadrant](21_state_trend_quadrant/README.md) |

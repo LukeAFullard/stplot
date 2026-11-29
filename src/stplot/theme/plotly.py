@@ -43,12 +43,14 @@ def build_plotly_template(config: str | Path | Config | None = None) -> dict[str
             "xaxis": {
                 "showgrid": t.show_grid,
                 "gridcolor": t.grid_color,
+                "gridwidth": t.grid_width,
                 "linecolor": t.spine_color,
                 "tickfont": {"size": t.tick_size, "color": t.text_color},
             },
             "yaxis": {
                 "showgrid": t.show_grid,
                 "gridcolor": t.grid_color,
+                "gridwidth": t.grid_width,
                 "linecolor": t.spine_color,
                 "tickfont": {"size": t.tick_size, "color": t.text_color},
             },

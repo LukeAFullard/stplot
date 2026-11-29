@@ -22,8 +22,12 @@ class ThemeConfig:
     background_color: str = "#ffffff"
     axes_facecolor: str = "#ffffff"
     grid_color: str = "#e5e5e5"
+    grid_width: float = 0.8
     text_color: str = "#222222"
+    caption_color: str = "#555555"
     spine_color: str = "#cccccc"
+    accent_color: str = "#009ec2"
+    title_weight: str = "bold"
     show_grid: bool = True
     despine: bool = True
 
