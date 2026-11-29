@@ -10,12 +10,15 @@ import pytest
 
 from stplot.plots import (
     fmu_state_map,
+    grade_matrix,
+    grade_summary_over_time,
     pass_fail_bar,
     save_figure,
     state_band_bar,
     state_lollipop,
     style_summary_table,
     trend_lollipop,
+    trend_timeseries,
     upstream_downstream_comparison,
     upstream_downstream_timeseries,
 )
@@ -184,6 +187,68 @@ def test_style_summary_table(sample_state_df: pd.DataFrame) -> None:
     html = styler.to_html()
     assert "Manawatu FMU" in html
     assert "#29b6f6" in html  # Band A sky blue
+
+
+def test_grade_matrix_single_and_faceted(tmp_path: Path) -> None:
+    df = pd.DataFrame(
+        {
+            "sID": ["Site A"] * 4 + ["Site B"] * 4,
+            "yearz": ["2019 - 2023", "2020 - 2024"] * 4,
+            "Attr": ["DRP (Median)", "DRP (Median)", "E coli (Median)", "E coli (Median)"] * 2,
+            "NOF_Grade": ["B", "C", "A", "A", "C", "D", "E", "D"],
+        }
+    )
+    fig_single = grade_matrix(df[df["sID"] == "Site A"], title="Site A")
+    out1 = save_figure(fig_single, tmp_path / "matrix_single.html")
+    assert out1.exists() and out1.stat().st_size > 0
+
+    fig_facet = grade_matrix(df, facet_col="sID")
+    out2 = save_figure(fig_facet, tmp_path / "matrix_facet.html")
+    assert out2.exists() and out2.stat().st_size > 0
+
+
+def test_trend_timeseries_and_save_html(tmp_path: Path) -> None:
+    dates = pd.date_range("2015-01-01", "2024-12-01", freq="MS")
+    obs = pd.DataFrame(
+        {
+            "Date": dates,
+            "Value": [120.0 - 0.4 * i for i in range(len(dates))],
+            "Censored": ["<" if i == 10 else ">" if i == 50 else "" for i in range(len(dates))],
+        }
+    )
+    fig = trend_timeseries(
+        obs,
+        censored_col="Censored",
+        slope=-5.0,
+        slope_lci=-8.0,
+        slope_uci=-2.0,
+        median=90.0,
+        trend_start="2016-01-01",
+        trend_end="2024-12-01",
+        title="Test Site : with 10 year trend",
+        ylabel="E. coli [MPN/100mL]",
+    )
+    out = save_figure(fig, tmp_path / "trend_ts.html")
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_grade_summary_over_time_and_save_html(tmp_path: Path) -> None:
+    df = pd.DataFrame(
+        {
+            "yearz": ["2019 - 2023"] * 5 + ["2020 - 2024"] * 5 + ["2021 - 2025"] * 5,
+            "NOF_Grade": [
+                "A", "A", "B", "C", "D",
+                "A", "B", "B", "C", "D",
+                "A", "A", "A", "B", "C",
+            ],
+        }
+    )
+    fig = grade_summary_over_time(
+        df,
+        title="NOF Grade summary over time:\nEntire Region - Rivers (SoE sites)",
+    )
+    out = save_figure(fig, tmp_path / "grade_over_time.html")
+    assert out.exists() and out.stat().st_size > 0
 
 
 def test_save_figure_unsupported_type_raises(tmp_path: Path) -> None:
