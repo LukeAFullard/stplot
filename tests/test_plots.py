@@ -1,4 +1,4 @@
-"""Tests and smoke checks for stplot.plots templates and export."""
+"""Tests and smoke checks for stplot.plots templates, maps, tables, and export."""
 
 from __future__ import annotations
 
@@ -8,7 +8,18 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from stplot.plots import save_figure, state_band_bar
+from stplot.plots import (
+    fmu_state_map,
+    pass_fail_bar,
+    save_figure,
+    state_band_bar,
+    state_lollipop,
+    style_summary_table,
+    trend_lollipop,
+    upstream_downstream_comparison,
+    upstream_downstream_timeseries,
+)
+from stplot.transform import build_fmu_vs_region_table
 
 
 def test_state_band_bar_default_and_save(
@@ -54,6 +65,125 @@ def test_state_band_bar_overrides_and_existing_axes(
 def test_state_band_bar_missing_column_raises(sample_state_df: pd.DataFrame) -> None:
     with pytest.raises(KeyError, match="Missing required column"):
         state_band_bar(sample_state_df, group_col="NonExistentZone")
+
+
+def test_pass_fail_bar_one_plan_and_save(tmp_path: Path) -> None:
+    df = pd.DataFrame(
+        {
+            "Nice_CriteriaName": [
+                "Ammoniacal-N (Mean)",
+                "Ammoniacal-N (Mean)",
+                "DRP (Mean)",
+                "DRP (Mean)",
+                "DRP (Mean)",
+            ],
+            "SitePasses": [True, True, True, False, False],
+            "nOK": ["OK", "OK", "OK", "OK", "Insufficient data"],
+        }
+    )
+    fig, ax = pass_fail_bar(
+        df,
+        title="Proportion of Representative Sites Passing and Failing",
+        subtitle="River sites | Manawatu FMU",
+        config="horizons_one_plan",
+    )
+    try:
+        out = save_figure(fig, tmp_path / "one_plan_pass_fail.png")
+        assert out.exists()
+        assert out.stat().st_size > 0
+    finally:
+        plt.close(fig)
+
+
+def test_state_and_trend_lollipops_save_html(
+    sample_state_df: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    df = sample_state_df.copy()
+    df["Median"] = [10.0, 25.0, 80.0, 200.0, 40.0, 12.0]
+    df["Percent.annual.change"] = [-4.5, -1.2, 0.2, 1.8, 5.1, -0.1]
+
+    fig_state = state_lollipop(df, title="E. coli - 95th Percentile")
+    state_html = save_figure(fig_state, tmp_path / "state_lollipop.html")
+    assert state_html.exists()
+    assert state_html.stat().st_size > 0
+
+    fig_trend = trend_lollipop(
+        df,
+        title="E. coli Trend Evaluation",
+        subtitle="FMU: Manawatu (15-Year Period)",
+    )
+    trend_html = save_figure(fig_trend, tmp_path / "trend_lollipop.html")
+    assert trend_html.exists()
+    assert trend_html.stat().st_size > 0
+
+
+def test_upstream_downstream_templates_and_save(tmp_path: Path) -> None:
+    paired_df = pd.DataFrame(
+        {
+            "DischargeSite": ["Feilding STP", "Halcombe STP", "PNCC STP", "Woodville STP"],
+            "District": ["MDC", "MDC", "PNCC", "TDC"],
+            "UpstreamValue": [0.04, 0.035, 0.03, 0.036],
+            "DownstreamValue": [2.0, 0.9, 0.75, 0.15],
+            "UpstreamGrade": ["A", "A", "A", "A"],
+            "DownstreamGrade": ["C", "C", "C", "B"],
+        }
+    )
+    fig1, _ = upstream_downstream_comparison(
+        paired_df,
+        group_col="District",
+        title="Ammoniacal-N (95th Percentile) Comparison",
+        note="Note: Higher levels are worse, lower are better",
+        ylabel="Ammoniacal-N (mg NH4-N/L)",
+    )
+    try:
+        out1 = save_figure(fig1, tmp_path / "paired_comparison.png")
+        assert out1.exists()
+    finally:
+        plt.close(fig1)
+
+    ts_df = pd.DataFrame(
+        {
+            "yearz": ["2018 - 2022", "2019 - 2023", "2020 - 2024", "2021 - 2025"],
+            "UpstreamValue": [0.0055, 0.0056, 0.005, 0.0042],
+            "DownstreamValue": [0.032, 0.034, 0.039, 0.037],
+            "UpstreamGrade": ["A", "A", "A", "A"],
+            "DownstreamGrade": ["B", "B", "B", "B"],
+        }
+    )
+    fig2, _ = upstream_downstream_timeseries(
+        ts_df,
+        band_thresholds={"A": (0.002, 0.03), "B": (0.03, 0.05)},
+        title="Woodville STP — Ammoniacal-N (Median)",
+        ylabel="Ammoniacal-N (mg NH4-N/L)",
+    )
+    try:
+        out2 = save_figure(fig2, tmp_path / "paired_timeseries.png")
+        assert out2.exists()
+    finally:
+        plt.close(fig2)
+
+
+def test_fmu_state_map_nztm_and_save_html(
+    sample_state_df: pd.DataFrame,
+    tmp_path: Path,
+) -> None:
+    df = sample_state_df.copy()
+    df["NZTM.X"] = [1844000, 1806000, 1852000, 1837000, 1801000, 1791000]
+    df["NZTM.Y"] = [5528000, 5521000, 5539000, 5589000, 5571000, 5672000]
+
+    fmap = fmu_state_map(df, title="E. coli")
+    map_html = save_figure(fmap, tmp_path / "fmu_map.html")
+    assert map_html.exists()
+    assert map_html.stat().st_size > 0
+
+
+def test_style_summary_table(sample_state_df: pd.DataFrame) -> None:
+    tbl = build_fmu_vs_region_table(sample_state_df, fmu="Manawatu")
+    styler = style_summary_table(tbl, caption="E. coli results in the Manawatu FMU")
+    html = styler.to_html()
+    assert "Manawatu FMU" in html
+    assert "#29b6f6" in html  # Band A sky blue
 
 
 def test_save_figure_unsupported_type_raises(tmp_path: Path) -> None:

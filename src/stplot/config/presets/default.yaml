@@ -24,6 +24,7 @@ columns:
   fmu: "Freshwater.Management.Unit.FMU"
   subzone: "Water.management.subzone.One.Plan"
   catchment: "CatName"
+  site_type: "SiteType"
   site_status: "Status"
   x: "NZTM.X"
   y: "NZTM.Y"
@@ -60,18 +61,18 @@ category_orders:
     - "Exceptionally unlikely improving"
     - "Not Analysed improving"
   trend_directions:
-    - "Increasing"
+    - "Improving"
     - "Indeterminate"
-    - "Decreasing"
+    - "Degrading"
     - "Not Analysed"
 
 palettes:
   state_bands:
-    A: "#1f78b4"             # LAWA / NPS-FM Band A (Blue)
-    B: "#33a02c"             # Band B (Green)
-    C: "#ffdf4d"             # Band C (Yellow)
-    D: "#f46d43"             # Band D (Orange)
-    E: "#d73027"             # Band E (Red - e.g. E. coli)
+    A: "#29b6f6"             # LAWA / NPS-FM Band A (Sky Blue)
+    B: "#9ccc65"             # Band B (Light Green)
+    C: "#e6e600"             # Band C (Yellow)
+    D: "#ffa726"             # Band D (Orange)
+    E: "#ff6666"             # Band E (Coral Red)
     Not assessed: "#bdbdbd"  # Neutral grey
   trend_confidence:
     Virtually certain: "#08306b"
@@ -96,9 +97,11 @@ palettes:
     Exceptionally unlikely improving: "#67000d"
     Not Analysed improving: "#e0e0e0"
   trend_directions:
-    Increasing: "#2171b5"
-    Indeterminate: "#bdbdbd"
-    Decreasing: "#cb181d"
+    Improving: "#29b6f6"
+    Indeterminate: "#e6e600"
+    Degrading: "#ff6666"
+    Increasing: "#29b6f6"
+    Decreasing: "#ff6666"
     Not Analysed: "#e0e0e0"
 
 spatial_sources:

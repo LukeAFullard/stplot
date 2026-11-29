@@ -34,8 +34,8 @@ category_orders:
 
 palettes:
   state_bands:
-    Pass: "#2b8cbe"
-    Fail: "#d73027"
+    Pass: "#2e8b57"
+    Fail: "#d95f59"
     Insufficient data: "#bdbdbd"
     Insufficient FLOW data: "#d9d9d9"
 
