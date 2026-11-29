@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html>
+<head>
+    
+    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Leaflet.awesome-markers/2.0.2/leaflet.awesome-markers.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.2.0/css/all.min.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/Leaflet.awesome-markers/2.0.2/leaflet.awesome-markers.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/python-visualization/folium/folium/templates/leaflet.awesome.rotate.min.css"/>
+    
+            <meta name="viewport" content="width=device-width,
+                initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+            <style>
+                #map_c22fa09edea02770dcf00a3a1be88d87 {
+                    position: relative;
+                    width: 100.0vw;
+                    height: 100.0vh;
+
+                    left: 0.0%;
+                    top: 0.0%;
+                }
+                .leaflet-container { font-size: 1rem; }
+            </style>
+
+            <style>html, body {
+                width: 100%;
+                height: 100%;
+                margin: 0;
+                padding: 0;
+            }
+            </style>
+
+            <style>/*
+ * Glyphicons Halflings -- the icon font used by folium's default Awesome Markers
+ * (Icon(prefix="glyphicon")). Extracted from Bootstrap 3's glyphicon rules only.
+ *
+ * folium previously loaded netdna's bootstrap-glyphicons.css, which despite its
+ * name ships a full Bootstrap-3 base stylesheet (normalize reset + global `body`
+ * rules) that leaked onto the host page (GH-1820). This file provides just the
+ * @font-face and .glyphicon/.glyphicon-* rules needed for the markers, with no
+ * page-wide side effects. Font files are served from jsDelivr.
+ */
+@font-face{font-family:'Glyphicons Halflings';src:url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.eot');src:url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.eot?#iefix') format('embedded-opentype'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.woff') format('woff'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.ttf') format('truetype'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.svg#glyphicons-halflingsregular') format('svg');}.glyphicon{position:relative;top:1px;display:inline-block;font-family:'Glyphicons Halflings';font-style:normal;font-weight:normal;line-height:1;-webkit-font-smoothing:antialiased;}
+.glyphicon-asterisk:before{content:"\2a";}
+.glyphicon-plus:before{content:"\2b";}
+.glyphicon-euro:before{content:"\20ac";}
+.glyphicon-minus:before{content:"\2212";}
+.glyphicon-cloud:before{content:"\2601";}
+.glyphicon-envelope:before{content:"\2709";}
+.glyphicon-pencil:before{content:"\270f";}
+.glyphicon-glass:before{content:"\e001";}
+.glyphicon-music:before{content:"\e002";}
+.glyphicon-search:before{content:"\e003";}
+.glyphicon-heart:before{content:"\e005";}
+.glyphicon-star:before{content:"\e006";}
+.glyphicon-star-empty:before{content:"\e007";}
+.glyphicon-user:before{content:"\e008";}
+.glyphicon-film:before{content:"\e009";}
+.glyphicon-th-large:before{content:"\e010";}
+.glyphicon-th:before{content:"\e011";}
+.glyphicon-th-list:before{content:"\e012";}
+.glyphicon-ok:before{content:"\e013";}
+.glyphicon-remove:before{content:"\e014";}
+.glyphicon-zoom-in:before{content:"\e015";}
+.glyphicon-zoom-out:before{content:"\e016";}
+.glyphicon-off:before{content:"\e017";}
+.glyphicon-signal:before{content:"\e018";}
+.glyphicon-cog:before{content:"\e019";}
+.glyphicon-trash:before{content:"\e020";}
+.glyphicon-home:before{content:"\e021";}
+.glyphicon-file:before{content:"\e022";}
+.glyphicon-time:before{content:"\e023";}
+.glyphicon-road:before{content:"\e024";}
+.glyphicon-download-alt:before{content:"\e025";}
+.glyphicon-download:before{content:"\e026";}
+.glyphicon-upload:before{content:"\e027";}
+.glyphicon-inbox:before{content:"\e028";}
+.glyphicon-play-circle:before{content:"\e029";}
+.glyphicon-repeat:before{content:"\e030";}
+.glyphicon-refresh:before{content:"\e031";}
+.glyphicon-list-alt:before{content:"\e032";}
+.glyphicon-flag:before{content:"\e034";}
+.glyphicon-headphones:before{content:"\e035";}
+.glyphicon-volume-off:before{content:"\e036";}
+.glyphicon-volume-down:before{content:"\e037";}
+.glyphicon-volume-up:before{content:"\e038";}
+.glyphicon-qrcode:before{content:"\e039";}
+.glyphicon-barcode:before{content:"\e040";}
+.glyphicon-tag:before{content:"\e041";}
+.glyphicon-tags:before{content:"\e042";}
+.glyphicon-book:before{content:"\e043";}
+.glyphicon-print:before{content:"\e045";}
+.glyphicon-font:before{content:"\e047";}
+.glyphicon-bold:before{content:"\e048";}
+.glyphicon-italic:before{content:"\e049";}
+.glyphicon-text-height:before{content:"\e050";}
+.glyphicon-text-width:before{content:"\e051";}
+.glyphicon-align-left:before{content:"\e052";}
+.glyphicon-align-center:before{content:"\e053";}
+.glyphicon-align-right:before{content:"\e054";}
+.glyphicon-align-justify:before{content:"\e055";}
+.glyphicon-list:before{content:"\e056";}
+.glyphicon-indent-left:before{content:"\e057";}
+.glyphicon-indent-right:before{content:"\e058";}
+.glyphicon-facetime-video:before{content:"\e059";}
+.glyphicon-picture:before{content:"\e060";}
+.glyphicon-map-marker:before{content:"\e062";}
+.glyphicon-adjust:before{content:"\e063";}
+.glyphicon-tint:before{content:"\e064";}
+.glyphicon-edit:before{content:"\e065";}
+.glyphicon-share:before{content:"\e066";}
+.glyphicon-check:before{content:"\e067";}
+.glyphicon-move:before{content:"\e068";}
+.glyphicon-step-backward:before{content:"\e069";}
+.glyphicon-fast-backward:before{content:"\e070";}
+.glyphicon-backward:before{content:"\e071";}
+.glyphicon-play:before{content:"\e072";}
+.glyphicon-pause:before{content:"\e073";}
+.glyphicon-stop:before{content:"\e074";}
+.glyphicon-forward:before{content:"\e075";}
+.glyphicon-fast-forward:before{content:"\e076";}
+.glyphicon-step-forward:before{content:"\e077";}
+.glyphicon-eject:before{content:"\e078";}
+.glyphicon-chevron-left:before{content:"\e079";}
+.glyphicon-chevron-right:before{content:"\e080";}
+.glyphicon-plus-sign:before{content:"\e081";}
+.glyphicon-minus-sign:before{content:"\e082";}
+.glyphicon-remove-sign:before{content:"\e083";}
+.glyphicon-ok-sign:before{content:"\e084";}
+.glyphicon-question-sign:before{content:"\e085";}
+.glyphicon-info-sign:before{content:"\e086";}
+.glyphicon-screenshot:before{content:"\e087";}
+.glyphicon-remove-circle:before{content:"\e088";}
+.glyphicon-ok-circle:before{content:"\e089";}
+.glyphicon-ban-circle:before{content:"\e090";}
+.glyphicon-arrow-left:before{content:"\e091";}
+.glyphicon-arrow-right:before{content:"\e092";}
+.glyphicon-arrow-up:before{content:"\e093";}
+.glyphicon-arrow-down:before{content:"\e094";}
+.glyphicon-share-alt:before{content:"\e095";}
+.glyphicon-resize-full:before{content:"\e096";}
+.glyphicon-resize-small:before{content:"\e097";}
+.glyphicon-exclamation-sign:before{content:"\e101";}
+.glyphicon-gift:before{content:"\e102";}
+.glyphicon-leaf:before{content:"\e103";}
+.glyphicon-eye-open:before{content:"\e105";}
+.glyphicon-eye-close:before{content:"\e106";}
+.glyphicon-warning-sign:before{content:"\e107";}
+.glyphicon-plane:before{content:"\e108";}
+.glyphicon-random:before{content:"\e110";}
+.glyphicon-comment:before{content:"\e111";}
+.glyphicon-magnet:before{content:"\e112";}
+.glyphicon-chevron-up:before{content:"\e113";}
+.glyphicon-chevron-down:before{content:"\e114";}
+.glyphicon-retweet:before{content:"\e115";}
+.glyphicon-shopping-cart:before{content:"\e116";}
+.glyphicon-folder-close:before{content:"\e117";}
+.glyphicon-folder-open:before{content:"\e118";}
+.glyphicon-resize-vertical:before{content:"\e119";}
+.glyphicon-resize-horizontal:before{content:"\e120";}
+.glyphicon-hdd:before{content:"\e121";}
+.glyphicon-bullhorn:before{content:"\e122";}
+.glyphicon-certificate:before{content:"\e124";}
+.glyphicon-thumbs-up:before{content:"\e125";}
+.glyphicon-thumbs-down:before{content:"\e126";}
+.glyphicon-hand-right:before{content:"\e127";}
+.glyphicon-hand-left:before{content:"\e128";}
+.glyphicon-hand-up:before{content:"\e129";}
+.glyphicon-hand-down:before{content:"\e130";}
+.glyphicon-circle-arrow-right:before{content:"\e131";}
+.glyphicon-circle-arrow-left:before{content:"\e132";}
+.glyphicon-circle-arrow-up:before{content:"\e133";}
+.glyphicon-circle-arrow-down:before{content:"\e134";}
+.glyphicon-globe:before{content:"\e135";}
+.glyphicon-tasks:before{content:"\e137";}
+.glyphicon-filter:before{content:"\e138";}
+.glyphicon-fullscreen:before{content:"\e140";}
+.glyphicon-dashboard:before{content:"\e141";}
+.glyphicon-heart-empty:before{content:"\e143";}
+.glyphicon-link:before{content:"\e144";}
+.glyphicon-phone:before{content:"\e145";}
+.glyphicon-usd:before{content:"\e148";}
+.glyphicon-gbp:before{content:"\e149";}
+.glyphicon-sort:before{content:"\e150";}
+.glyphicon-sort-by-alphabet:before{content:"\e151";}
+.glyphicon-sort-by-alphabet-alt:before{content:"\e152";}
+.glyphicon-sort-by-order:before{content:"\e153";}
+.glyphicon-sort-by-order-alt:before{content:"\e154";}
+.glyphicon-sort-by-attributes:before{content:"\e155";}
+.glyphicon-sort-by-attributes-alt:before{content:"\e156";}
+.glyphicon-unchecked:before{content:"\e157";}
+.glyphicon-expand:before{content:"\e158";}
+.glyphicon-collapse-down:before{content:"\e159";}
+.glyphicon-collapse-up:before{content:"\e160";}
+.glyphicon-log-in:before{content:"\e161";}
+.glyphicon-flash:before{content:"\e162";}
+.glyphicon-log-out:before{content:"\e163";}
+.glyphicon-new-window:before{content:"\e164";}
+.glyphicon-record:before{content:"\e165";}
+.glyphicon-save:before{content:"\e166";}
+.glyphicon-open:before{content:"\e167";}
+.glyphicon-saved:before{content:"\e168";}
+.glyphicon-import:before{content:"\e169";}
+.glyphicon-export:before{content:"\e170";}
+.glyphicon-send:before{content:"\e171";}
+.glyphicon-floppy-disk:before{content:"\e172";}
+.glyphicon-floppy-saved:before{content:"\e173";}
+.glyphicon-floppy-remove:before{content:"\e174";}
+.glyphicon-floppy-save:before{content:"\e175";}
+.glyphicon-floppy-open:before{content:"\e176";}
+.glyphicon-credit-card:before{content:"\e177";}
+.glyphicon-transfer:before{content:"\e178";}
+.glyphicon-cutlery:before{content:"\e179";}
+.glyphicon-header:before{content:"\e180";}
+.glyphicon-compressed:before{content:"\e181";}
+.glyphicon-earphone:before{content:"\e182";}
+.glyphicon-phone-alt:before{content:"\e183";}
+.glyphicon-tower:before{content:"\e184";}
+.glyphicon-stats:before{content:"\e185";}
+.glyphicon-sd-video:before{content:"\e186";}
+.glyphicon-hd-video:before{content:"\e187";}
+.glyphicon-subtitles:before{content:"\e188";}
+.glyphicon-sound-stereo:before{content:"\e189";}
+.glyphicon-sound-dolby:before{content:"\e190";}
+.glyphicon-sound-5-1:before{content:"\e191";}
+.glyphicon-sound-6-1:before{content:"\e192";}
+.glyphicon-sound-7-1:before{content:"\e193";}
+.glyphicon-copyright-mark:before{content:"\e194";}
+.glyphicon-registration-mark:before{content:"\e195";}
+.glyphicon-cloud-download:before{content:"\e197";}
+.glyphicon-cloud-upload:before{content:"\e198";}
+.glyphicon-tree-conifer:before{content:"\e199";}
+.glyphicon-tree-deciduous:before{content:"\e200";}
+.glyphicon-briefcase:before{content:"\1f4bc";}
+.glyphicon-calendar:before{content:"\1f4c5";}
+.glyphicon-pushpin:before{content:"\1f4cc";}
+.glyphicon-paperclip:before{content:"\1f4ce";}
+.glyphicon-camera:before{content:"\1f4f7";}
+.glyphicon-lock:before{content:"\1f512";}
+.glyphicon-bell:before{content:"\1f514";}
+.glyphicon-bookmark:before{content:"\1f516";}
+.glyphicon-fire:before{content:"\1f525";}
+.glyphicon-wrench:before{content:"\1f527";}
+</style>
+
+            <script>
+                L_NO_TOUCH = false;
+                L_DISABLE_3D = false;
+            </script>
+
+        
+</head>
+<body>
+    
+    <div style="position:fixed;top:12px;left:54px;z-index:9999;background:#ffffff;color:#222222;font-family:DejaVu Sans,sans-serif;font-size:15px;font-weight:700;padding:6px 14px;border-radius:4px;box-shadow:0 1px 5px rgba(0,0,0,0.25);">E. coli</div>
+    <div style="position:fixed;bottom:30px;right:20px;z-index:9999;background:#ffffff;color:#222222;font-family:DejaVu Sans,sans-serif;font-size:10px;padding:10px 12px;border:1px solid #cccccc;border-radius:4px;box-shadow:0 1px 4px rgba(0,0,0,0.15);"><div style="font-weight:600;margin-bottom:6px;">Legend</div><div style="display:flex;align-items:center;margin:3px 0;"><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:#29b6f6;border:1px solid #cccccc;"></span><span>Grade A</span></div>
+<div style="display:flex;align-items:center;margin:3px 0;"><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:#9ccc65;border:1px solid #cccccc;"></span><span>Grade B</span></div>
+<div style="display:flex;align-items:center;margin:3px 0;"><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:#e6e600;border:1px solid #cccccc;"></span><span>Grade C</span></div>
+<div style="display:flex;align-items:center;margin:3px 0;"><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:#ffa726;border:1px solid #cccccc;"></span><span>Grade D</span></div>
+<div style="display:flex;align-items:center;margin:3px 0;"><span style="display:inline-block;width:12px;height:12px;margin-right:6px;background:#ff6666;border:1px solid #cccccc;"></span><span>Grade E</span></div></div>
+    
+            <div class="folium-map" id="map_c22fa09edea02770dcf00a3a1be88d87" ></div>
+        
+</body>
+<script>
+    
+    
+            var map_c22fa09edea02770dcf00a3a1be88d87 = L.map(
+                "map_c22fa09edea02770dcf00a3a1be88d87",
+                {
+                    center: [-40.298803275824085, 175.7500925449863],
+                    crs: L.CRS.EPSG3857,
+                    ...{
+  "zoom": 9,
+  "zoomControl": true,
+  "preferCanvas": false,
+}
+
+                }
+            );
+            L.control.scale().addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+
+            
+
+        
+    
+            var tile_layer_bff4632ca2f006d4a93b56ba08e47708 = L.tileLayer(
+                "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+                {
+  "minZoom": 0,
+  "maxZoom": 18,
+  "maxNativeZoom": 18,
+  "noWrap": false,
+  "attribution": "Tiles \u0026copy; Esri \u0026mdash; Esri, DeLorme, NAVTEQ",
+  "subdomains": "abc",
+  "detectRetina": false,
+  "tms": false,
+  "opacity": 1,
+}
+
+            );
+        
+    
+            tile_layer_bff4632ca2f006d4a93b56ba08e47708.addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+            var circle_marker_3d61d9d8460abdfe290cc5280424bc9b = L.circleMarker(
+                [-39.94441097379868, 175.85830767367906],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#29b6f6", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_cf8be15cd868b5344ccfd9b6708bf7fb = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_585251cd549b6faff8e0f4ece296d078 = $(`<div id="html_585251cd549b6faff8e0f4ece296d078" style="width: 100.0%; height: 100.0%;"><b>Oroua at Apiti Gorge Bridge</b><br>NOF_Grade: A</div>`)[0];
+                popup_cf8be15cd868b5344ccfd9b6708bf7fb.setContent(html_585251cd549b6faff8e0f4ece296d078);
+            
+        
+
+        circle_marker_3d61d9d8460abdfe290cc5280424bc9b.bindPopup(popup_cf8be15cd868b5344ccfd9b6708bf7fb)
+        ;
+
+        
+    
+    
+            circle_marker_3d61d9d8460abdfe290cc5280424bc9b.bindTooltip(
+                `<div>
+                     Oroua at Apiti Gorge Bridge (A)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_86d45516fead47272e6039983e46090f = L.circleMarker(
+                [-40.03764046216828, 175.9125911576775],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#29b6f6", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_888a487a4b974a85547c10d4739b1b51 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_844cb4e080b747ca3755277f7c47ef91 = $(`<div id="html_844cb4e080b747ca3755277f7c47ef91" style="width: 100.0%; height: 100.0%;"><b>Pohangina at Piripiri</b><br>NOF_Grade: A</div>`)[0];
+                popup_888a487a4b974a85547c10d4739b1b51.setContent(html_844cb4e080b747ca3755277f7c47ef91);
+            
+        
+
+        circle_marker_86d45516fead47272e6039983e46090f.bindPopup(popup_888a487a4b974a85547c10d4739b1b51)
+        ;
+
+        
+    
+    
+            circle_marker_86d45516fead47272e6039983e46090f.bindTooltip(
+                `<div>
+                     Pohangina at Piripiri (A)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_68ef87740d0260374bcb04766b8d1aec = L.circleMarker(
+                [-40.10645915933489, 176.0386984336779],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#29b6f6", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_cc79ba0904dbdcd6a019a161e382a304 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_96a9a3cd5bd0dca9e4c57e27aa6db734 = $(`<div id="html_96a9a3cd5bd0dca9e4c57e27aa6db734" style="width: 100.0%; height: 100.0%;"><b>Tamaki at Tamaki Reserve</b><br>NOF_Grade: A</div>`)[0];
+                popup_cc79ba0904dbdcd6a019a161e382a304.setContent(html_96a9a3cd5bd0dca9e4c57e27aa6db734);
+            
+        
+
+        circle_marker_68ef87740d0260374bcb04766b8d1aec.bindPopup(popup_cc79ba0904dbdcd6a019a161e382a304)
+        ;
+
+        
+    
+    
+            circle_marker_68ef87740d0260374bcb04766b8d1aec.bindTooltip(
+                `<div>
+                     Tamaki at Tamaki Reserve (A)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_f3d444fb418c8ee725154bd688b30a1d = L.circleMarker(
+                [-40.54358304287029, 175.6628476199875],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#9ccc65", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_018cd9d8676c112fd19ef374135b11a3 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_d415100cf4714b9269dd842bbb5d9e5b = $(`<div id="html_d415100cf4714b9269dd842bbb5d9e5b" style="width: 100.0%; height: 100.0%;"><b>Mangatainoka at Putara</b><br>NOF_Grade: B</div>`)[0];
+                popup_018cd9d8676c112fd19ef374135b11a3.setContent(html_d415100cf4714b9269dd842bbb5d9e5b);
+            
+        
+
+        circle_marker_f3d444fb418c8ee725154bd688b30a1d.bindPopup(popup_018cd9d8676c112fd19ef374135b11a3)
+        ;
+
+        
+    
+    
+            circle_marker_f3d444fb418c8ee725154bd688b30a1d.bindTooltip(
+                `<div>
+                     Mangatainoka at Putara (B)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_cdfb5cc45f682dcc2b1edb1a0404ab52 = L.circleMarker(
+                [-40.396564383087515, 175.59224415390932],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#9ccc65", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_d106519b43a47f75dc8448eb64a6c312 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_971b8a47d23116aaf8ddb6ca84e8e0a3 = $(`<div id="html_971b8a47d23116aaf8ddb6ca84e8e0a3" style="width: 100.0%; height: 100.0%;"><b>Kahuterawa at Johnstons Rata</b><br>NOF_Grade: B</div>`)[0];
+                popup_d106519b43a47f75dc8448eb64a6c312.setContent(html_971b8a47d23116aaf8ddb6ca84e8e0a3);
+            
+        
+
+        circle_marker_cdfb5cc45f682dcc2b1edb1a0404ab52.bindPopup(popup_d106519b43a47f75dc8448eb64a6c312)
+        ;
+
+        
+    
+    
+            circle_marker_cdfb5cc45f682dcc2b1edb1a0404ab52.bindTooltip(
+                `<div>
+                     Kahuterawa at Johnstons Rata (B)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_aeda47c3539f910d24eedbc8cd6eacc8 = L.circleMarker(
+                [-40.23729200085701, 176.19733360906935],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ffa726", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_79241a6cf4ca70f71a96df14272d0135 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_51e4f46102131d85ce5c70b4672059c3 = $(`<div id="html_51e4f46102131d85ce5c70b4672059c3" style="width: 100.0%; height: 100.0%;"><b>Manawatu at Weber Road</b><br>NOF_Grade: D</div>`)[0];
+                popup_79241a6cf4ca70f71a96df14272d0135.setContent(html_51e4f46102131d85ce5c70b4672059c3);
+            
+        
+
+        circle_marker_aeda47c3539f910d24eedbc8cd6eacc8.bindPopup(popup_79241a6cf4ca70f71a96df14272d0135)
+        ;
+
+        
+    
+    
+            circle_marker_aeda47c3539f910d24eedbc8cd6eacc8.bindTooltip(
+                `<div>
+                     Manawatu at Weber Road (D)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_1c450adb64514881a34dca1994fe1617 = L.circleMarker(
+                [-40.325272127129594, 175.93669630238094],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_4c68fffc1ad7dae958e8ee37cb60fd3e = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_ed63915fa361c6b4d13cf5d93b543cc6 = $(`<div id="html_ed63915fa361c6b4d13cf5d93b543cc6" style="width: 100.0%; height: 100.0%;"><b>Manawatu at Hopelands</b><br>NOF_Grade: E</div>`)[0];
+                popup_4c68fffc1ad7dae958e8ee37cb60fd3e.setContent(html_ed63915fa361c6b4d13cf5d93b543cc6);
+            
+        
+
+        circle_marker_1c450adb64514881a34dca1994fe1617.bindPopup(popup_4c68fffc1ad7dae958e8ee37cb60fd3e)
+        ;
+
+        
+    
+    
+            circle_marker_1c450adb64514881a34dca1994fe1617.bindTooltip(
+                `<div>
+                     Manawatu at Hopelands (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_da4a6cb6bb66e46e73dcad08466b1c08 = L.circleMarker(
+                [-40.42702325467113, 175.43428854135703],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_5a8a9ec348843404429c1061eaa2ea72 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_4b33f75291ee17b51209003870d211d0 = $(`<div id="html_4b33f75291ee17b51209003870d211d0" style="width: 100.0%; height: 100.0%;"><b>Manawatu at Opiki Bridge</b><br>NOF_Grade: E</div>`)[0];
+                popup_5a8a9ec348843404429c1061eaa2ea72.setContent(html_4b33f75291ee17b51209003870d211d0);
+            
+        
+
+        circle_marker_da4a6cb6bb66e46e73dcad08466b1c08.bindPopup(popup_5a8a9ec348843404429c1061eaa2ea72)
+        ;
+
+        
+    
+    
+            circle_marker_da4a6cb6bb66e46e73dcad08466b1c08.bindTooltip(
+                `<div>
+                     Manawatu at Opiki Bridge (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_6b8036b242a1fa5ceef1003924474b2f = L.circleMarker(
+                [-40.47562091005392, 175.25910663807835],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_3c1ee89ee2e19f3c72b7bc0c0a1a64f6 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_a119c1f2871259760d31ab3ff90f600a = $(`<div id="html_a119c1f2871259760d31ab3ff90f600a" style="width: 100.0%; height: 100.0%;"><b>Manawatu at Whirokino</b><br>NOF_Grade: E</div>`)[0];
+                popup_3c1ee89ee2e19f3c72b7bc0c0a1a64f6.setContent(html_a119c1f2871259760d31ab3ff90f600a);
+            
+        
+
+        circle_marker_6b8036b242a1fa5ceef1003924474b2f.bindPopup(popup_3c1ee89ee2e19f3c72b7bc0c0a1a64f6)
+        ;
+
+        
+    
+    
+            circle_marker_6b8036b242a1fa5ceef1003924474b2f.bindTooltip(
+                `<div>
+                     Manawatu at Whirokino (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_a96de07880cc6f91c8714174d9d32375 = L.circleMarker(
+                [-40.426892024351794, 175.83503715118775],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_c44acae4f6a9d36f9bd26e6066d49f5e = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_b328711f84f725e8cf50c700ed8ad039 = $(`<div id="html_b328711f84f725e8cf50c700ed8ad039" style="width: 100.0%; height: 100.0%;"><b>Mangatainoka at Pahiatua Bridge</b><br>NOF_Grade: E</div>`)[0];
+                popup_c44acae4f6a9d36f9bd26e6066d49f5e.setContent(html_b328711f84f725e8cf50c700ed8ad039);
+            
+        
+
+        circle_marker_a96de07880cc6f91c8714174d9d32375.bindPopup(popup_c44acae4f6a9d36f9bd26e6066d49f5e)
+        ;
+
+        
+    
+    
+            circle_marker_a96de07880cc6f91c8714174d9d32375.bindTooltip(
+                `<div>
+                     Mangatainoka at Pahiatua Bridge (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_d98f85af4e0eafd53ba86f38bc58cdb1 = L.circleMarker(
+                [-40.39738980006015, 175.75132810949646],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_374d129171d3ab796d395e74fc848dd1 = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_e70481ef14a40edf729f1ec4dc1e3cdb = $(`<div id="html_e70481ef14a40edf729f1ec4dc1e3cdb" style="width: 100.0%; height: 100.0%;"><b>Mangahao at Ballance</b><br>NOF_Grade: E</div>`)[0];
+                popup_374d129171d3ab796d395e74fc848dd1.setContent(html_e70481ef14a40edf729f1ec4dc1e3cdb);
+            
+        
+
+        circle_marker_d98f85af4e0eafd53ba86f38bc58cdb1.bindPopup(popup_374d129171d3ab796d395e74fc848dd1)
+        ;
+
+        
+    
+    
+            circle_marker_d98f85af4e0eafd53ba86f38bc58cdb1.bindTooltip(
+                `<div>
+                     Mangahao at Ballance (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+    
+            var circle_marker_a16c514667392f71df9ede8a74816af8 = L.circleMarker(
+                [-40.26749117150579, 175.52263114933464],
+                {"bubblingMouseEvents": true, "color": "#222222", "dashArray": null, "dashOffset": null, "fill": true, "fillColor": "#ff6666", "fillOpacity": 0.92, "fillRule": "evenodd", "lineCap": "round", "lineJoin": "round", "opacity": 1.0, "radius": 7.0, "stroke": true, "weight": 1.0}
+            ).addTo(map_c22fa09edea02770dcf00a3a1be88d87);
+        
+    
+        var popup_372b3df54fd88e9dcdc34b3098c8da5f = L.popup({
+  "maxWidth": 260,
+});
+
+        
+            
+                var html_94202762d897341bbf2cb3c14dfd8c1b = $(`<div id="html_94202762d897341bbf2cb3c14dfd8c1b" style="width: 100.0%; height: 100.0%;"><b>Oroua at Awahuri Bridge</b><br>NOF_Grade: E</div>`)[0];
+                popup_372b3df54fd88e9dcdc34b3098c8da5f.setContent(html_94202762d897341bbf2cb3c14dfd8c1b);
+            
+        
+
+        circle_marker_a16c514667392f71df9ede8a74816af8.bindPopup(popup_372b3df54fd88e9dcdc34b3098c8da5f)
+        ;
+
+        
+    
+    
+            circle_marker_a16c514667392f71df9ede8a74816af8.bindTooltip(
+                `<div>
+                     Oroua at Awahuri Bridge (E)
+                 </div>`,
+                {
+  "sticky": true,
+}
+            );
+        
+</script>
+</html>

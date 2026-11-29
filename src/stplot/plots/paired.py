@@ -167,12 +167,20 @@ def upstream_downstream_comparison(
         ax.set_xticklabels(work[site_col].astype(str), rotation=90, ha="center")
         ax.set_xlim(-0.6, len(work) - 0.4)
 
-        style_axes(ax, title=title, xlabel=None, ylabel=ylabel, config=cfg)
+        style_axes(ax, title=None, xlabel=None, ylabel=ylabel, config=cfg)
+        if title:
+            ax.set_title(
+                title,
+                fontsize=cfg.theme.title_size,
+                color=cfg.theme.text_color,
+                fontweight="semibold",
+                pad=32,
+            )
 
         if note:
             ax.text(
-                0.01,
-                1.03,
+                0.0,
+                1.025,
                 note,
                 transform=ax.transAxes,
                 fontsize=cfg.theme.caption_size,
@@ -206,7 +214,7 @@ def upstream_downstream_comparison(
         ax.legend(
             handles=handles,
             loc="upper right",
-            bbox_to_anchor=(1.0, 1.09),
+            bbox_to_anchor=(1.0, 1.095),
             ncol=2,
             frameon=False,
             fontsize=cfg.theme.legend_size,
@@ -369,7 +377,16 @@ def upstream_downstream_timeseries(
         ax.set_xticklabels(work[p_col].astype(str), rotation=90, ha="center")
         ax.set_xlim(-0.6, len(work) - 0.4)
 
-        style_axes(ax, title=title, xlabel=None, ylabel=ylabel, config=cfg)
+        style_axes(ax, title=None, xlabel=None, ylabel=ylabel, config=cfg)
+        if title:
+            ax.set_title(
+                title,
+                fontsize=cfg.theme.title_size,
+                color=cfg.theme.text_color,
+                fontweight="semibold",
+                loc="left",
+                pad=24 if note else 10,
+            )
 
         if note:
             ax.text(

@@ -166,9 +166,9 @@ def pass_fail_bar(
             rotation=x_rotation,
             ha="right" if x_rotation else "center",
         )
-        ax.set_ylim(0, 110 if show_n else 102)
+        ax.set_ylim(0, 108 if show_n else 102)
+        ax.set_yticks(range(0, 101, 10))
         ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=100, decimals=0))
-        ax.yaxis.set_major_locator(mtick.MultipleLocator(10))
 
         style_axes(ax, title=None, xlabel=xlabel, ylabel=ylabel, config=cfg)
         ax.xaxis.grid(False)
@@ -176,7 +176,7 @@ def pass_fail_bar(
         ax.legend(
             title=legend_title,
             loc="upper center",
-            bbox_to_anchor=(0.5, 1.12),
+            bbox_to_anchor=(0.5, 1.15),
             ncol=2,
             frameon=False,
             fontsize=cfg.theme.legend_size,
@@ -185,18 +185,27 @@ def pass_fail_bar(
 
         if title or subtitle:
             if title:
-                fig.suptitle(
+                ax.text(
+                    0.5,
+                    1.24 if subtitle else 1.19,
                     title,
+                    transform=ax.transAxes,
+                    ha="center",
+                    va="bottom",
                     fontsize=cfg.theme.title_size,
                     color=cfg.theme.text_color,
-                    y=0.99,
+                    fontweight="semibold",
                 )
             if subtitle:
-                ax.set_title(
+                ax.text(
+                    0.5,
+                    1.18,
                     subtitle,
+                    transform=ax.transAxes,
+                    ha="center",
+                    va="bottom",
                     fontsize=cfg.theme.subtitle_size,
                     color=cfg.theme.text_color,
-                    pad=30,
                 )
 
     return fig, ax

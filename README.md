@@ -124,6 +124,8 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `style_summary_table(...)` (`pandas.Styler`) — Semantic color-coded FMU vs Whole Region HTML summary tables.
 - `save_figure(...)` — Unified export helper for Matplotlib, Plotly, and Folium outputs.
 
+Browse runnable scripts and rendered plot previews in the [Examples Gallery](examples/README.md).
+
 ---
 
 ## Getting Started (Setup)

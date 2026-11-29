@@ -30,6 +30,8 @@ outputs/
 *.png
 *.pdf
 *.html
+!examples/**/*.png
+!examples/**/*.html
 
 # OS / IDE
 .DS_Store
