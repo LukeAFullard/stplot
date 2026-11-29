@@ -3,7 +3,7 @@
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.export import save_figure
 from stplot.plots.lollipop import state_lollipop, trend_lollipop
-from stplot.plots.maps import fmu_state_map
+from stplot.plots.maps import fmu_state_map, static_fmu_map
 from stplot.plots.matrix import grade_matrix
 from stplot.plots.one_plan import compliance_dot_matrix, pass_fail_bar, pass_fail_donuts
 from stplot.plots.paired import (
@@ -35,6 +35,7 @@ __all__ = [
     "state_distribution_plot",
     "state_lollipop",
     "state_trend_quadrant",
+    "static_fmu_map",
     "style_summary_table",
     "trend_diverging_bar",
     "trend_lollipop",

@@ -25,3 +25,4 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 19 | Site Value Distribution with NOF Bands | `stplot.plots.state_distribution_plot` | `matplotlib` | [19_state_distribution](19_state_distribution/README.md) |
 | 20 | Diverging Trend Summary Stacked Bar | `stplot.plots.trend_diverging_bar` | `matplotlib` | [20_trend_diverging_bar](20_trend_diverging_bar/README.md) |
 | 21 | State vs Trend Prioritization Quadrant | `stplot.plots.state_trend_quadrant` | `matplotlib` | [21_state_trend_quadrant](21_state_trend_quadrant/README.md) |
+| 22 | Static Publication FMU Map (300 DPI) | `stplot.plots.static_fmu_map` | `geopandas` | [22_static_fmu_map](22_static_fmu_map/README.md) |

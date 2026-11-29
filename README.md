@@ -111,7 +111,10 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `derive_pass_fail(...)` — Derive `"Pass"` / `"Fail"` / `"Insufficient data"` labels from One Plan `SitePasses` + `nOK`.
 - `derive_trend_direction_3level(...)` — Collapse IPCC/LWP 9-level confidence into `"Improving"` / `"Indeterminate"` / `"Degrading"`.
 - `build_fmu_vs_region_table(...)` — Build `"XX.X% (n)"` FMU vs Whole Region summary tables.
-- `assign_zones(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
+- `assign_zones(...)` & `assign_zones_spatial(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping).
+- `override_site_zones(...)` — Manually assign or correct specific sites whose coordinates fall slightly outside a boundary or into the wrong FMU.
+- `pair_upstream_downstream(...)` — Pair long-format `u/s` and `d/s` records into wide format for paired discharge plots.
+- `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
 
 ### Plot, Map & Table Templates (`stplot.plots`)
 - `state_band_bar(...)` (`matplotlib`) — Stacked state band counts or percentages by FMU/zone.
@@ -129,11 +132,16 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `upstream_downstream_comparison(...)` (`matplotlib`) — Paired Upstream (`▲`) vs Downstream (`▼`) log-scale comparison grouped by district with NOF grades inside markers.
 - `upstream_downstream_timeseries(...)` (`matplotlib`) — Rolling-period Upstream vs Downstream time series with pastel NOF band shading.
 - `fmu_state_map(...)` (`folium`) — Interactive Esri greyscale map with automatic NZTM (`EPSG:2193`) → WGS84 reprojection, optional FMU boundary overlay, grade-colored markers, title badge, and legend.
+- `static_fmu_map(...)` (`geopandas` / `matplotlib`) — 300-DPI static publication map (state circles or trend triangles) with north arrow and km scale bar.
 - `grade_matrix(...)` (`plotly`) — Single-site or side-by-side faceted tile grid of NOF grades across attributes and rolling 5-year periods.
 - `trend_timeseries(...)` (`plotly`) — Monitoring time series (with censored markers) overlaid with pre-computed Sen slope and CI lines.
 - `grade_summary_over_time(...)` (`plotly`) — 100% stacked NOF grade proportions across rolling periods with total site counts above bars.
 - `style_summary_table(...)` (`pandas.Styler`) — Semantic color-coded FMU vs Whole Region HTML summary tables.
 - `save_figure(...)` — Unified export helper for Matplotlib, Plotly, and Folium outputs.
+
+### Word Report Assembly (`stplot.reporting`)
+- `render_docx_report(...)` (`docxtpl` / `python-docx`) — Populate a Word (`.docx`) template with Jinja text variables, pre-generated PNG figures, and styled summary tables.
+- `add_styled_table(...)` (`python-docx`) — Append color-coded FMU vs Whole Region summary tables with semantic hex cell shading.
 
 Browse runnable scripts and rendered plot previews in the [Examples Gallery](examples/README.md).
 

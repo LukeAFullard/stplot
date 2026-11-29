@@ -1,4 +1,4 @@
-"""Pure DataFrame preprocessing and grouping transformations."""
+"""Pure DataFrame preprocessing, spatial zone assignment, pairing, and grouping helpers."""
 
 from stplot.transform.categories import order_categories
 from stplot.transform.columns import standardize_columns, validate_columns
@@ -9,15 +9,24 @@ from stplot.transform.filters import (
     filter_sites,
     split_by_site_group,
 )
-from stplot.transform.zones import assign_zones, summarise_by_group
+from stplot.transform.pairing import pair_upstream_downstream
+from stplot.transform.zones import (
+    assign_zones,
+    assign_zones_spatial,
+    override_site_zones,
+    summarise_by_group,
+)
 
 __all__ = [
     "assign_zones",
+    "assign_zones_spatial",
     "build_fmu_vs_region_table",
     "derive_pass_fail",
     "derive_trend_direction_3level",
     "filter_sites",
     "order_categories",
+    "override_site_zones",
+    "pair_upstream_downstream",
     "split_by_site_group",
     "standardize_columns",
     "summarise_by_group",
