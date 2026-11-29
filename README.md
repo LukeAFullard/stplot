@@ -9,6 +9,7 @@
 ### What `stplot` IS for
 1. **Processing results files** — Loading state and trends outputs (primarily CSV/Excel, plus optional shapefiles/GeoPackages or API lookups), standardizing column names, assigning sites to management zones or custom groupings, filtering, aggregating, and reshaping data for visualization.
 2. **Templated plotting** — Generating standardized static and interactive charts and maps with a consistent visual identity (palettes, category ordering, typography, annotations, and export settings).
+3. **Templated reporting (planned)** — Populating Word (`.docx`) report templates with pre-filled figures, captions, and summary tables so new regional/annual reports can be generated quickly and consistently.
 
 ### What `stplot` is NOT for
 - **Calculating state or trends** — Statistical calculations (e.g., percentiles, attribute grading/band assignment from raw time series, Mann-Kendall tests, Sen slopes) are performed upstream by dedicated tools. `stplot` consumes those results files.
@@ -43,7 +44,8 @@ stplot/
 │       ├── io/               # Readers for CSV/Excel, shapefiles/GeoPackage, and APIs
 │       ├── transform/        # Zone assignment, site grouping, filtering, reshaping
 │       ├── theme/            # Shared palettes, typography, and backend theme adapters
-│       └── plots/            # Templated plot & map functions (static, interactive, geo)
+│       ├── plots/            # Templated plot & map functions (static, interactive, geo)
+│       └── reporting/        # (Planned) Templated Word (.docx) report assembly
 ├── tests/                    # Pytest unit and smoke tests using synthetic fixtures
 └── examples/                 # Example configs, notebooks, and scripts
 ```

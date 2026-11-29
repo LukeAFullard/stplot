@@ -11,6 +11,7 @@ Instructions and architectural guidelines for AI coding agents working on `stplo
   - Pre-transformations: standardizing column names, assigning sites to management zones (via lookup tables or spatial joins), grouping/aggregating sites, ordering categories, and filtering/reshaping data for plotting.
   - Consistent, templated plotting and mapping across `matplotlib`, `seaborn`, `plotly`, `geopandas`, and `folium`.
   - Configuration management (YAML/TOML config files + function-level overrides) and shared visual themes.
+  - Templated report generation (`stplot.reporting`): populating Word (`.docx`) report templates with pre-generated figures, captions, and summary tables.
 - **OUT OF SCOPE (Do NOT implement)**:
   - Statistical calculation of state (e.g., computing summary statistics or grading bands from raw monitoring observations) or trends (e.g., Mann-Kendall, Seasonal Kendall, Sen slope, LWP/TimeTrends calculations). Always assume state and trend metrics are already computed in the input files.
 
@@ -34,15 +35,16 @@ stplot/
 │       ├── io/               # Tabular (CSV/Excel), spatial (GeoDataFrame), and API loaders
 │       ├── transform/        # Pure DataFrame/GeoDataFrame preprocessing & grouping helpers
 │       ├── theme/            # Central palettes, category orders, and per-backend theme adapters
-│       └── plots/            # Templated chart & map functions, plus unified export helpers
+│       ├── plots/            # Templated chart & map functions, plus unified export helpers
+│       └── reporting/        # (Planned) Templated Word (.docx) report assembly with figures
 ├── tests/                    # Pytest suite with synthetic fixtures
 └── examples/                 # Example configs and runnable scripts/notebooks
 ```
 
 ### Dependency Strategy
 - Keep core dependencies lightweight (`pandas`, `matplotlib`, `seaborn`, `pyyaml` / `tomli` if needed).
-- Group heavier or specialized dependencies as optional extras in `pyproject.toml` (e.g., `[project.optional-dependencies]` with `geo` for `geopandas`/`shapely`/`folium`, `interactive` for `plotly`, `excel` for `openpyxl`, `dev` for `pytest`/`ruff`).
-- For optional dependencies (`geopandas`, `folium`, `plotly`, `openpyxl`), import them lazily inside the relevant functions/modules and raise a clear `ImportError` telling the user which extra to install (e.g., `pip install "stplot[geo]"`).
+- Group heavier or specialized dependencies as optional extras in `pyproject.toml` (e.g., `[project.optional-dependencies]` with `geo` for `geopandas`/`shapely`/`folium`, `interactive` for `plotly`, `excel` for `openpyxl`, `report` for `python-docx`/`docxtpl`, `dev` for `pytest`/`ruff`).
+- For optional dependencies (`geopandas`, `folium`, `plotly`, `openpyxl`, `docx`/`docxtpl`), import them lazily inside the relevant functions/modules and raise a clear `ImportError` telling the user which extra to install (e.g., `pip install "stplot[geo]"` or `pip install "stplot[report]"`).
 
 ---
 

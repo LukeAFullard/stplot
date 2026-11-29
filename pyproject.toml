@@ -31,8 +31,12 @@ geo = [
     "shapely>=2.0",
     "folium>=0.16",
 ]
+report = [
+    "python-docx>=1.1",
+    "docxtpl>=0.18",
+]
 all = [
-    "stplot[excel,parquet,interactive,geo]",
+    "stplot[excel,parquet,interactive,geo,report]",
 ]
 dev = [
     "pytest>=8.0",
