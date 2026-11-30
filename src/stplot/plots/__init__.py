@@ -1,9 +1,15 @@
-"""Templated visualization, map, summary table, and export functions."""
+"""Templated visualization, map, executive graphic, summary table, and export functions."""
 
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
+from stplot.plots.executive import (
+    fmu_factsheet_panel,
+    fmu_indicator_heatmap,
+    grade_transition_sankey,
+    kpi_summary_cards,
+)
 from stplot.plots.export import save_figure
 from stplot.plots.lollipop import state_lollipop, trend_lollipop
-from stplot.plots.maps import fmu_state_map, static_fmu_map
+from stplot.plots.maps import fmu_state_map, publication_map, static_fmu_map
 from stplot.plots.matrix import grade_matrix
 from stplot.plots.one_plan import compliance_dot_matrix, pass_fail_bar, pass_fail_donuts
 from stplot.plots.paired import (
@@ -22,13 +28,18 @@ from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 __all__ = [
     "barbell_plot",
     "compliance_dot_matrix",
+    "fmu_factsheet_panel",
+    "fmu_indicator_heatmap",
     "fmu_state_map",
     "grade_matrix",
     "grade_summary_over_time",
+    "grade_transition_sankey",
     "horizontal_proportion_bar",
+    "kpi_summary_cards",
     "multi_node_barbell",
     "pass_fail_bar",
     "pass_fail_donuts",
+    "publication_map",
     "save_figure",
     "slopegraph",
     "state_band_bar",

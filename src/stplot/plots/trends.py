@@ -117,11 +117,19 @@ def trend_diverging_bar(
         ax.set_yticks(y_pos)
         ax.set_yticklabels(y_labels)
 
-        style_axes(ax, title=title, xlabel=xlabel, ylabel=None, config=cfg)
+        style_axes(ax, title=None, xlabel=xlabel, ylabel=None, config=cfg)
+        if title:
+            ax.set_title(
+                title,
+                fontsize=cfg.theme.title_size,
+                fontweight=cfg.theme.title_weight,
+                color=cfg.theme.text_color,
+                pad=28,
+            )
         ax.yaxis.grid(False)
         ax.legend(
             loc="upper center",
-            bbox_to_anchor=(0.5, 1.12),
+            bbox_to_anchor=(0.5, 1.13),
             ncol=3,
             frameon=False,
             fontsize=cfg.theme.legend_size,

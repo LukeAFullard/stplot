@@ -27,3 +27,8 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 21 | State vs Trend Prioritization Quadrant | `stplot.plots.state_trend_quadrant` | `matplotlib` | [21_state_trend_quadrant](21_state_trend_quadrant/README.md) |
 | 22 | Static Publication FMU Map (300 DPI) | `stplot.plots.static_fmu_map` | `geopandas` | [22_static_fmu_map](22_static_fmu_map/README.md) |
 | 23 | Starter Word (`.docx`) Report Template | `stplot.reporting.render_docx_report` | `docxtpl` | [23_word_report_template](23_word_report_template/README.md) |
+| 24 | Editorial Publication Map (Horizons Style) | `stplot.plots.publication_map` | `geopandas` | [24_publication_map](24_publication_map/README.md) |
+| 25 | Executive KPI Summary Cards | `stplot.plots.kpi_summary_cards` | `matplotlib` | [25_kpi_summary_cards](25_kpi_summary_cards/README.md) |
+| 26 | NPS-FM Grade Transition Sankey | `stplot.plots.grade_transition_sankey` | `plotly` | [26_grade_transition_sankey](26_grade_transition_sankey/README.md) |
+| 27 | Regional FMU × Indicator Scorecard Heatmap | `stplot.plots.fmu_indicator_heatmap` | `matplotlib` | [27_fmu_indicator_heatmap](27_fmu_indicator_heatmap/README.md) |
+| 28 | Multi-Panel FMU Fact Sheet | `stplot.plots.fmu_factsheet_panel` | `geopandas` / `matplotlib` | [28_fmu_factsheet_panel](28_fmu_factsheet_panel/README.md) |

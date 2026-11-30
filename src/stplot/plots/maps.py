@@ -437,3 +437,302 @@ def static_fmu_map(
             )
 
     return fig, ax
+
+
+def publication_map(
+    fmu_polygons: Any,
+    *,
+    context_polygons: Any = None,
+    rivers: Any = None,
+    towns: pd.DataFrame | None = None,
+    sites_df: pd.DataFrame | None = None,
+    mode: str = "state",
+    fmu_name_col: str | None = None,
+    highlight_fmu: str | None = None,
+    site_category_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    town_name_col: str = "Name",
+    town_x_col: str | None = None,
+    town_y_col: str | None = None,
+    crs: str | int | None = None,
+    context_color: str = "#2b3d4f",
+    fmu_facecolor: str = "#ffffff",
+    highlight_color: str = "#e6f5fa",
+    fmu_edgecolor: str = "#263742",
+    river_color: str = "#9ecae1",
+    town_color: str = "#e74c3c",
+    ocean_color: str = "#ffffff",
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    subtitle: str | None = None,
+    legend_title: str | None = None,
+    show_north_arrow: bool = True,
+    show_scale_bar: bool = True,
+    marker_size: float = 95.0,
+    figsize: tuple[float, float] | None = None,
+    ax: Any = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Any, Any]:
+    """Create a styled editorial/publication static map with high-contrast regional context.
+
+    Follows the clean Horizons print cartographic style: deep slate neighbouring landmass
+    (``context_polygons``), crisp white FMU polygons with dark slate outlines, optional
+    pale-blue river network, red town dots with haloed bold labels, and optional site
+    monitoring markers (state grades or trend arrows).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    try:
+        import geopandas as gpd
+    except ImportError as exc:
+        raise ImportError(
+            'Publication maps require geopandas. Install with: pip install "stplot[geo]"'
+        ) from exc
+
+    import matplotlib.patheffects as pe
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    from stplot.theme.mpl import mpl_theme
+    from stplot.transform.filters import derive_trend_direction_3level
+
+    cfg = ensure_config(config)
+    resolved_crs = crs if crs is not None else cfg.columns.get("crs", "EPSG:2193")
+    resolved_x = resolve_column(x_col, cfg, "x")
+    resolved_y = resolve_column(y_col, cfg, "y")
+
+    def _load_gdf(src: Any) -> Any:
+        if isinstance(src, (str, Path)):
+            return read_spatial(src, crs=resolved_crs, config=cfg)
+        if getattr(src, "crs", None) is not None:
+            return src.to_crs(resolved_crs)
+        return src.set_crs(resolved_crs)
+
+    fmu_gdf = _load_gdf(fmu_polygons)
+    minx, miny, maxx, maxy = fmu_gdf.total_bounds
+    pad_x = (maxx - minx) * 0.14
+    pad_y = (maxy - miny) * 0.08
+
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=figsize or (8.2, 9.2))
+        else:
+            fig = ax.figure
+
+        ax.set_facecolor(ocean_color)
+
+        # 1. Surrounding neighbouring regions in deep slate navy
+        if context_polygons is not None:
+            ctx_gdf = _load_gdf(context_polygons)
+            ctx_gdf.plot(
+                ax=ax,
+                facecolor=context_color,
+                edgecolor="#3d5166",
+                linewidth=0.5,
+                zorder=1,
+            )
+
+        # 2. Target FMU polygons in crisp white with dark slate boundaries
+        fmu_gdf.plot(
+            ax=ax,
+            facecolor=fmu_facecolor,
+            edgecolor=fmu_edgecolor,
+            linewidth=1.6,
+            zorder=2,
+        )
+        if highlight_fmu and fmu_name_col and fmu_name_col in fmu_gdf.columns:
+            hl = fmu_gdf[fmu_gdf[fmu_name_col].astype(str) == str(highlight_fmu)]
+            if len(hl) > 0:
+                hl.plot(
+                    ax=ax,
+                    facecolor=highlight_color,
+                    edgecolor=fmu_edgecolor,
+                    linewidth=2.0,
+                    zorder=2.5,
+                )
+
+        # 3. Optional delicate river network
+        if rivers is not None:
+            riv_gdf = _load_gdf(rivers)
+            riv_gdf.plot(ax=ax, color=river_color, linewidth=0.8, alpha=0.9, zorder=3)
+
+        # 4. Optional reference towns with coral dots and crisp white-haloed labels
+        if towns is not None and not towns.empty:
+            tx = town_x_col or resolved_x
+            ty = town_y_col or resolved_y
+            validate_columns(towns, [town_name_col, tx, ty], context="publication_map(towns)")
+            ax.scatter(
+                towns[tx],
+                towns[ty],
+                s=32,
+                color=town_color,
+                edgecolors="none",
+                zorder=5,
+            )
+            label_offset = (maxy - miny) * 0.014
+            for _, trow in towns.iterrows():
+                ax.text(
+                    float(trow[tx]),
+                    float(trow[ty]) + label_offset,
+                    str(trow[town_name_col]),
+                    ha="center",
+                    va="bottom",
+                    fontsize=cfg.theme.tick_size - 0.8,
+                    fontweight="bold",
+                    color="#1a252f",
+                    path_effects=[pe.withStroke(linewidth=2.8, foreground="#ffffff")],
+                    zorder=6,
+                )
+
+        # 5. Optional monitoring sites overlay (state or trend)
+        handles: list[Line2D] = []
+        default_legend = "NOF Grade"
+        if sites_df is not None and not sites_df.empty:
+            work = sites_df.copy()
+            if mode == "trend":
+                if site_category_col is not None:
+                    cat_col = site_category_col
+                elif (
+                    cfg.columns.get("trend_confidence") in work.columns
+                    or cfg.columns.get("trend_category") in work.columns
+                ):
+                    work = derive_trend_direction_3level(
+                        work, out_col="_stplot_trend_dir", config=cfg
+                    )
+                    cat_col = "_stplot_trend_dir"
+                else:
+                    cat_col = resolve_column(None, cfg, "trend_direction")
+                pal_key, ord_key, default_legend = (
+                    "trend_directions",
+                    "trend_directions",
+                    "Trend Direction",
+                )
+            else:
+                cat_col = resolve_column(site_category_col, cfg, "state_band")
+                pal_key, ord_key, default_legend = "state_bands", "state_bands", "NOF Grade"
+
+            validate_columns(work, [resolved_x, resolved_y, cat_col], context="publication_map")
+            work = work.dropna(subset=[resolved_x, resolved_y, cat_col])
+            resolved_pal = resolve_palette(palette, cfg, pal_key)
+            resolved_ord = resolve_category_order(None, cfg, ord_key)
+
+            pts = gpd.GeoDataFrame(
+                work,
+                geometry=gpd.points_from_xy(work[resolved_x], work[resolved_y]),
+                crs=resolved_crs,
+            )
+            present = set(pts[cat_col].astype(str).unique())
+            display_cats = [c for c in resolved_ord if c in present] + [
+                c for c in sorted(present) if c not in resolved_ord
+            ]
+            marker_map = {"Improving": "^", "Indeterminate": "o", "Degrading": "v"}
+
+            for cat in display_cats:
+                sub = pts[pts[cat_col].astype(str) == cat]
+                color = resolved_pal.get(cat, "#999999")
+                marker = marker_map.get(cat, "o") if mode == "trend" else "o"
+                sub.plot(
+                    ax=ax,
+                    color=color,
+                    edgecolor="#1a252f",
+                    linewidth=0.9,
+                    marker=marker,
+                    markersize=marker_size,
+                    zorder=7,
+                )
+                lbl = f"Grade {cat}" if (mode == "state" and len(cat) == 1) else cat
+                handles.append(
+                    Line2D(
+                        [0],
+                        [0],
+                        marker=marker,
+                        color="w",
+                        label=lbl,
+                        markerfacecolor=color,
+                        markeredgecolor="#1a252f",
+                        markersize=9.0,
+                    )
+                )
+
+        ax.set_xlim(minx - pad_x, maxx + pad_x)
+        ax.set_ylim(miny - pad_y, maxy + pad_y)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+
+        if show_north_arrow:
+            ax.annotate(
+                "N",
+                xy=(0.94, 0.96),
+                xytext=(0.94, 0.89),
+                xycoords="axes fraction",
+                textcoords="axes fraction",
+                ha="center",
+                va="center",
+                fontsize=10.5,
+                fontweight="bold",
+                color="#1a252f",
+                path_effects=[pe.withStroke(linewidth=2.5, foreground="#ffffff")],
+                arrowprops={"arrowstyle": "-|>", "color": "#1a252f", "lw": 1.6},
+                zorder=8,
+            )
+
+        if show_scale_bar and str(resolved_crs).upper() not in {"EPSG:4326", "4326", "WGS84"}:
+            xmin_v, xmax_v = ax.get_xlim()
+            ymin_v, ymax_v = ax.get_ylim()
+            width_m = xmax_v - xmin_v
+            if width_m > 0:
+                target_km = max(1, round((width_m * 0.18) / 1000.0 / 5.0) * 5) or 1
+                bar_m = target_km * 1000.0
+                x0 = xmin_v + width_m * 0.04
+                y0 = ymin_v + (ymax_v - ymin_v) * 0.04
+                ax.plot(
+                    [x0, x0 + bar_m],
+                    [y0, y0],
+                    color="#1a252f",
+                    lw=2.6,
+                    path_effects=[pe.withStroke(linewidth=4.5, foreground="#ffffff")],
+                    zorder=8,
+                )
+                ax.text(
+                    x0 + bar_m / 2.0,
+                    y0 + (ymax_v - ymin_v) * 0.015,
+                    f"{target_km} km",
+                    ha="center",
+                    va="bottom",
+                    fontsize=cfg.theme.caption_size,
+                    fontweight="bold",
+                    color="#1a252f",
+                    path_effects=[pe.withStroke(linewidth=2.5, foreground="#ffffff")],
+                    zorder=8,
+                )
+
+        if handles:
+            ax.legend(
+                handles=handles,
+                title=legend_title or default_legend,
+                loc="lower left",
+                bbox_to_anchor=(1.02, 0.0),
+                frameon=True,
+                facecolor="#ffffff",
+                edgecolor=cfg.theme.spine_color,
+                fontsize=cfg.theme.legend_size,
+                title_fontsize=cfg.theme.legend_size,
+            )
+
+        if title:
+            ax.set_title(
+                title if not subtitle else f"{title}\n{subtitle}",
+                fontsize=cfg.theme.title_size,
+                fontweight=cfg.theme.title_weight,
+                color=cfg.theme.text_color,
+                pad=10,
+            )
+
+    return fig, ax
