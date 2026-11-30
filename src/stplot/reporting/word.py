@@ -179,7 +179,7 @@ def render_docx_report(
         width_mm = float(widths.get(key, default_figure_width_mm))
         render_ctx[key] = InlineImage(tpl, str(img_file), width=Mm(width_mm))
 
-    tpl.render(render_ctx)
+    tpl.render(render_ctx, autoescape=True)
     tpl.save(str(out_path))
 
     if tables:
@@ -197,4 +197,148 @@ def render_docx_report(
             )
         doc.save(str(out_path))
 
+    return out_path
+
+
+def create_starter_docx_template(
+    output_path: str | Path,
+    *,
+    config: str | Path | Config | None = None,
+) -> Path:
+    """Generate a clean, ready-to-customize A4 Word (``.docx``) report template.
+
+    The created template contains Jinja2 placeholders compatible with
+    :func:`render_docx_report`:
+
+    - **Cover / Header**: ``{{ report_title }}``, ``{{ subtitle }}``,
+      ``{{ reporting_period }}``, ``{{ author }}``
+    - **Executive Summary**: ``{{ executive_summary }}``
+    - **Spatial Overview**: ``{{ fmu_map_fig }}``, ``{{ fmu_map_caption }}``
+    - **State Results**: ``{{ state_bar_fig }}``, ``{{ state_bar_caption }}``,
+      ``{{ state_commentary }}``
+    - **Trend Evaluation**: ``{{ trend_bar_fig }}``, ``{{ trend_bar_caption }}``,
+      ``{{ trend_commentary }}``
+    - **One Plan Compliance**: ``{{ one_plan_fig }}``, ``{{ one_plan_caption }}``
+
+    Open the generated ``.docx`` in Microsoft Word to apply your council's logo, fonts,
+    and brand styles while keeping the ``{{ ... }}`` placeholders intact.
+
+    Args:
+        output_path: Destination path for the starter ``.docx`` template.
+        config: Optional Config object, preset name, or path to YAML/TOML config.
+
+    Returns:
+        Resolved :class:`pathlib.Path` to the written template file.
+    """
+    Document, _, Mm, rgb_color = _import_docx()
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    cfg = ensure_config(config)
+    out_path = Path(output_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    doc = Document()
+
+    # Configure A4 page with clean 22 mm margins
+    for section in doc.sections:
+        section.page_width = Mm(210)
+        section.page_height = Mm(297)
+        section.top_margin = Mm(22)
+        section.bottom_margin = Mm(22)
+        section.left_margin = Mm(22)
+        section.right_margin = Mm(22)
+
+        header_p = section.header.paragraphs[0]
+        header_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        h_run = header_p.add_run("{{ report_title }} | {{ reporting_period }}")
+        h_run.font.size = Pt(8.5)
+        h_run.font.color.rgb = rgb_color(100, 110, 120)
+
+        footer_p = section.footer.paragraphs[0]
+        footer_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        f_run = footer_p.add_run("Generated with stplot — {{ author }}")
+        f_run.font.size = Pt(8.5)
+        f_run.font.color.rgb = rgb_color(120, 130, 140)
+
+    # Parse accent & text colors from active preset theme
+    accent_hex = cfg.theme.accent_color.lstrip("#")
+    accent_rgb = rgb_color(
+        int(accent_hex[0:2], 16),
+        int(accent_hex[2:4], 16),
+        int(accent_hex[4:6], 16),
+    )
+    text_hex = cfg.theme.text_color.lstrip("#")
+    text_rgb = rgb_color(
+        int(text_hex[0:2], 16),
+        int(text_hex[2:4], 16),
+        int(text_hex[4:6], 16),
+    )
+
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Calibri"
+    normal_style.font.size = Pt(10.5)
+    normal_style.font.color.rgb = text_rgb
+
+    def _add_section_heading(text: str) -> None:
+        h = doc.add_heading(text, level=1)
+        for run in h.runs:
+            run.font.color.rgb = accent_rgb
+
+    def _add_figure_block(fig_placeholder: str, caption_placeholder: str) -> None:
+        p_img = doc.add_paragraph()
+        p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p_img.add_run(fig_placeholder)
+        p_cap = doc.add_paragraph()
+        p_cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        cap_run = p_cap.add_run(caption_placeholder)
+        cap_run.italic = True
+        cap_run.font.size = Pt(9.5)
+        cap_run.font.color.rgb = rgb_color(90, 100, 110)
+
+    # Title block
+    title_p = doc.add_paragraph()
+    t_run = title_p.add_run("{{ report_title }}")
+    t_run.bold = True
+    t_run.font.size = Pt(22)
+    t_run.font.color.rgb = accent_rgb
+
+    sub_p = doc.add_paragraph()
+    s_run = sub_p.add_run("{{ subtitle }}")
+    s_run.font.size = Pt(13)
+    s_run.font.color.rgb = text_rgb
+
+    meta_p = doc.add_paragraph()
+    m_run = meta_p.add_run(
+        "Reporting Period: {{ reporting_period }}   |   Prepared by: {{ author }}"
+    )
+    m_run.font.size = Pt(9.5)
+    m_run.font.color.rgb = rgb_color(95, 105, 115)
+
+    # Section 1: Executive Summary
+    _add_section_heading("1. Executive Summary")
+    doc.add_paragraph("{{ executive_summary }}")
+
+    # Section 2: Spatial Overview
+    _add_section_heading("2. Spatial Overview")
+    _add_figure_block("{{ fmu_map_fig }}", "{{ fmu_map_caption }}")
+
+    # Section 3: State Results
+    _add_section_heading("3. State Results")
+    doc.add_paragraph("{{ state_commentary }}")
+    _add_figure_block("{{ state_bar_fig }}", "{{ state_bar_caption }}")
+
+    # Section 4: Trend Evaluation
+    _add_section_heading("4. Trend Evaluation")
+    doc.add_paragraph("{{ trend_commentary }}")
+    _add_figure_block("{{ trend_bar_fig }}", "{{ trend_bar_caption }}")
+
+    # Section 5: One Plan Compliance
+    _add_section_heading("5. One Plan Compliance")
+    _add_figure_block("{{ one_plan_fig }}", "{{ one_plan_caption }}")
+
+    # Section 6: Summary Tables (appended dynamically via render_docx_report(..., tables=[...]))
+    _add_section_heading("6. Summary Tables")
+
+    doc.save(str(out_path))
     return out_path

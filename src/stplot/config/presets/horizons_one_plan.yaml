@@ -45,7 +45,7 @@ palettes:
 
 spatial_sources:
   horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
-  # horizons_wms: ""  # TODO: Add Water Management Sub-areas endpoint/path when available
+  horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=4326&f=geojson"
 
 theme:
   background_color: "#ffffff"

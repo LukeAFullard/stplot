@@ -10,7 +10,7 @@ import pytest
 from docx import Document
 
 from stplot.plots import save_figure, state_band_bar
-from stplot.reporting import render_docx_report
+from stplot.reporting import create_starter_docx_template, render_docx_report
 from stplot.transform import build_fmu_vs_region_table
 
 
@@ -70,3 +70,27 @@ def test_render_docx_report_missing_files_raise(tmp_path: Path) -> None:
             tmp_path / "out.docx",
             figures={"fig": tmp_path / "missing.png"},
         )
+
+
+def test_create_starter_docx_template_roundtrip(tmp_path: Path) -> None:
+    tpl = create_starter_docx_template(
+        tmp_path / "starter.docx",
+        config="horizons_one_plan",
+    )
+    assert tpl.exists() and tpl.stat().st_size > 0
+
+    out = render_docx_report(
+        tpl,
+        tmp_path / "filled.docx",
+        context={
+            "report_title": "Horizons Annual Report",
+            "subtitle": "One Plan Summary",
+            "reporting_period": "2021 - 2025",
+            "author": "Science Team",
+            "executive_summary": "Overview text.",
+        },
+    )
+    doc = Document(str(out))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Horizons Annual Report" in text
+    assert "Overview text." in text

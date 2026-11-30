@@ -111,12 +111,15 @@ def test_spatial_sources_and_resolution() -> None:
     cfg = load_config("npsfm_lawa")
     assert "nz_regional_councils" in cfg.spatial_sources
     assert "horizons_fmu" in cfg.spatial_sources
+    assert "horizons_wms" in cfg.spatial_sources
     assert resolve_spatial_source(None, cfg, "horizons_fmu").startswith("https://")
+    assert resolve_spatial_source(None, cfg, "horizons_wms").startswith("https://")
     assert resolve_spatial_source("local.gpkg", cfg, "horizons_fmu") == "local.gpkg"
 
     hp = load_config("horizons_one_plan")
     assert "nz_regional_councils" in hp.spatial_sources  # inherited from default
     assert "horizons_fmu" in hp.spatial_sources
+    assert "horizons_wms" in hp.spatial_sources
 
     with pytest.raises(KeyError, match="Spatial source 'missing'"):
         resolve_spatial_source(None, cfg, "missing")
