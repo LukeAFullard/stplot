@@ -1,7 +1,7 @@
 """Pure DataFrame preprocessing, spatial zone assignment, pairing, and grouping helpers."""
 
 from stplot.transform.categories import order_categories
-from stplot.transform.columns import standardize_columns, validate_columns
+from stplot.transform.columns import apply_display_labels, standardize_columns, validate_columns
 from stplot.transform.filters import (
     build_fmu_vs_region_table,
     derive_pass_fail,
@@ -18,6 +18,7 @@ from stplot.transform.zones import (
 )
 
 __all__ = [
+    "apply_display_labels",
     "assign_zones",
     "assign_zones_spatial",
     "build_fmu_vs_region_table",

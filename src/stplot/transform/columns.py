@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from pathlib import Path
 
 import pandas as pd
+
+from stplot.config import Config, ensure_config
 
 
 def validate_columns(
@@ -55,3 +58,46 @@ def standardize_columns(
     out = df.copy()
     existing_map = {src: dst for src, dst in rename_map.items() if src in out.columns}
     return out.rename(columns=existing_map)
+
+
+def apply_display_labels(
+    df: pd.DataFrame,
+    *,
+    cols: Iterable[str] | None = None,
+    labels: dict[str, str] | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Replace raw indicator/place codes with clean display labels (including macrons).
+
+    Uses ``config.labels`` merged with any explicit ``labels`` overrides. By default
+    applies to indicator, FMU, zone, and catchment columns present in ``df``.
+
+    Args:
+        df: Input DataFrame (not mutated).
+        cols: Specific column names to transform. If omitted, transforms any present
+            columns matching ``indicator``, ``fmu``, ``zone``, or ``catchment`` in config.
+        labels: Optional explicit ``{raw_value: display_label}`` overrides.
+        config: Optional Config object, preset name, or path to YAML/TOML config.
+
+    Returns:
+        Copy of ``df`` with display labels applied.
+    """
+    cfg = ensure_config(config)
+    label_map = {**cfg.labels, **(labels or {})}
+    if not label_map:
+        return df.copy()
+
+    if cols is not None:
+        target_cols = [c for c in cols if c in df.columns]
+    else:
+        default_keys = ("indicator", "fmu", "zone", "catchment")
+        target_cols = [
+            cfg.columns[k]
+            for k in default_keys
+            if k in cfg.columns and cfg.columns[k] in df.columns
+        ]
+
+    out = df.copy()
+    for col in dict.fromkeys(target_cols):
+        out[col] = out[col].replace(label_map)
+    return out

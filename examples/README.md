@@ -32,3 +32,9 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 26 | NPS-FM Grade Transition Sankey | `stplot.plots.grade_transition_sankey` | `plotly` | [26_grade_transition_sankey](26_grade_transition_sankey/README.md) |
 | 27 | Regional FMU × Indicator Scorecard Heatmap | `stplot.plots.fmu_indicator_heatmap` | `matplotlib` | [27_fmu_indicator_heatmap](27_fmu_indicator_heatmap/README.md) |
 | 28 | Multi-Panel FMU Fact Sheet | `stplot.plots.fmu_factsheet_panel` | `geopandas` / `matplotlib` | [28_fmu_factsheet_panel](28_fmu_factsheet_panel/README.md) |
+| 29 | Mountains-to-Sea Catchment Profile | `stplot.plots.catchment_profile_infographic` | `matplotlib` | [29_catchment_profile](29_catchment_profile/README.md) |
+| 30 | Site Report Card Infographic | `stplot.plots.site_report_card` | `matplotlib` | [30_site_report_card](30_site_report_card/README.md) |
+| 31 | Catchment / FMU Report Card Infographic | `stplot.plots.catchment_report_card` | `matplotlib` | [31_catchment_report_card](31_catchment_report_card/README.md) |
+| 32 | 10×10 Waffle Infographic | `stplot.plots.waffle_infographic` | `matplotlib` | [32_waffle_infographic](32_waffle_infographic/README.md) |
+| 33 | Target Progress Gauge Strip | `stplot.plots.target_gauge_strip` | `matplotlib` | [33_target_gauge_strip](33_target_gauge_strip/README.md) |
+| 34 | 1-Page Regional Infographic Poster (A4) | `stplot.plots.regional_infographic_poster` | `geopandas` / `matplotlib` | [34_regional_infographic_poster](34_regional_infographic_poster/README.md) |

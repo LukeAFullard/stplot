@@ -8,6 +8,7 @@ from stplot.config.models import (
     merge_config_dicts,
     resolve_category_order,
     resolve_column,
+    resolve_label,
     resolve_palette,
     resolve_spatial_source,
 )
@@ -22,6 +23,7 @@ __all__ = [
     "merge_config_dicts",
     "resolve_category_order",
     "resolve_column",
+    "resolve_label",
     "resolve_palette",
     "resolve_spatial_source",
 ]

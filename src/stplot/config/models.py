@@ -65,12 +65,16 @@ class Config:
     category_orders: dict[str, list[str]] = field(default_factory=dict)
     palettes: dict[str, dict[str, str]] = field(default_factory=dict)
     spatial_sources: dict[str, str] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
+    figure_sizes: dict[str, tuple[float, float]] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Config:
         """Construct a Config instance from a parsed YAML/TOML dictionary."""
+        raw_sizes = data.get("figure_sizes", {})
+        parsed_sizes = {k: (float(v[0]), float(v[1])) for k, v in raw_sizes.items()}
         return cls(
             name=str(data.get("name", "custom")),
             description=str(data.get("description", "")),
@@ -80,6 +84,8 @@ class Config:
             },
             palettes={k: dict(v) for k, v in data.get("palettes", {}).items()},
             spatial_sources=dict(data.get("spatial_sources", {})),
+            labels=dict(data.get("labels", {})),
+            figure_sizes=parsed_sizes,
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
@@ -88,8 +94,8 @@ class Config:
 def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Merge an override config dict onto a base config dict.
 
-    - ``columns``, ``spatial_sources``, ``theme``, and ``export`` merge key-by-key so
-      unspecified keys are inherited.
+    - ``columns``, ``spatial_sources``, ``labels``, ``figure_sizes``, ``theme``, and
+      ``export`` merge key-by-key so unspecified keys are inherited.
     - ``palettes`` and ``category_orders`` merge at the named-palette/order level, replacing
       an individual palette or category order completely when specified in ``override``.
     """
@@ -109,6 +115,8 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **base.get("spatial_sources", {}),
             **override.get("spatial_sources", {}),
         },
+        "labels": {**base.get("labels", {}), **override.get("labels", {})},
+        "figure_sizes": {**base.get("figure_sizes", {}), **override.get("figure_sizes", {})},
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }
@@ -230,3 +238,14 @@ def resolve_spatial_source(
         f"Spatial source '{key}' not found in config '{config.name}'. "
         f"Available spatial sources: [{available}]."
     )
+
+
+def resolve_label(
+    value: str,
+    config: Config,
+    overrides: dict[str, str] | None = None,
+) -> str:
+    """Resolve a human-readable display label (including macrons) for a raw code/name."""
+    if overrides and value in overrides:
+        return overrides[value]
+    return config.labels.get(value, value)

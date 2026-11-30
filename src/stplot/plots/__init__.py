@@ -1,4 +1,4 @@
-"""Templated visualization, map, executive graphic, summary table, and export functions."""
+"""Templated visualization, map, infographic, summary table, and export helpers."""
 
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.batch import batch_export_by_group, slugify
@@ -9,6 +9,14 @@ from stplot.plots.executive import (
     kpi_summary_cards,
 )
 from stplot.plots.export import save_figure
+from stplot.plots.infographics import (
+    catchment_profile_infographic,
+    catchment_report_card,
+    regional_infographic_poster,
+    site_report_card,
+    target_gauge_strip,
+    waffle_infographic,
+)
 from stplot.plots.lollipop import state_lollipop, trend_lollipop
 from stplot.plots.maps import fmu_state_map, publication_map, static_fmu_map
 from stplot.plots.matrix import grade_matrix
@@ -29,6 +37,8 @@ from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 __all__ = [
     "barbell_plot",
     "batch_export_by_group",
+    "catchment_profile_infographic",
+    "catchment_report_card",
     "compliance_dot_matrix",
     "fmu_factsheet_panel",
     "fmu_indicator_heatmap",
@@ -42,7 +52,9 @@ __all__ = [
     "pass_fail_bar",
     "pass_fail_donuts",
     "publication_map",
+    "regional_infographic_poster",
     "save_figure",
+    "site_report_card",
     "slopegraph",
     "slugify",
     "state_band_bar",
@@ -51,9 +63,11 @@ __all__ = [
     "state_trend_quadrant",
     "static_fmu_map",
     "style_summary_table",
+    "target_gauge_strip",
     "trend_diverging_bar",
     "trend_lollipop",
     "trend_timeseries",
     "upstream_downstream_comparison",
     "upstream_downstream_timeseries",
+    "waffle_infographic",
 ]

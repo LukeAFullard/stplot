@@ -138,6 +138,36 @@ theme:
   show_grid: true
   despine: true
 
+labels:
+  DRP: "Dissolved Reactive Phosphorus"
+  ECOLI: "E. coli"
+  Ecoli: "E. coli"
+  CLAR: "Visual Clarity"
+  NO3: "Nitrate-N"
+  SIN: "Soluble Inorganic Nitrogen"
+  NH4N_adj: "Ammoniacal-N"
+  NH4-N_raw: "Ammoniacal-N"
+  TN: "Total Nitrogen"
+  TP: "Total Phosphorus"
+  TURB: "Turbidity"
+  DO_Conc: "Dissolved Oxygen"
+  DO_Sat: "Dissolved Oxygen Saturation"
+  MCI: "MCI"
+  Manawatu: "Manawatū"
+  Rangitikei: "Rangitīkei"
+  Rangitikei/Turakina: "Rangitīkei/Turakina"
+  Akitio: "Ākitio"
+  Oroua: "Ōroua"
+  Ohau: "Ōhau"
+  Taupo: "Taupō"
+
+figure_sizes:
+  full_width: [11.0, 5.8]
+  half_width: [6.0, 4.5]
+  square: [7.5, 7.5]
+  tall: [8.0, 11.0]
+  a4_poster: [8.27, 11.69]
+
 export:
   dpi: 300
   bbox_inches: "tight"
