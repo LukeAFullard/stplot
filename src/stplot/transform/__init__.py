@@ -11,6 +11,11 @@ from stplot.transform.filters import (
 )
 from stplot.transform.pairing import pair_upstream_downstream
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
+from stplot.transform.tables import (
+    build_data_sufficiency_table,
+    build_indicator_coverage_table,
+    build_network_summary_table,
+)
 from stplot.transform.zones import (
     assign_zones,
     assign_zones_spatial,
@@ -24,7 +29,10 @@ __all__ = [
     "assign_zones",
     "assign_zones_spatial",
     "audit_results_data",
+    "build_data_sufficiency_table",
     "build_fmu_vs_region_table",
+    "build_indicator_coverage_table",
+    "build_network_summary_table",
     "derive_pass_fail",
     "derive_trend_direction_3level",
     "filter_sites",

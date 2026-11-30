@@ -151,6 +151,8 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `render_docx_report(...)` (`docxtpl` / `python-docx`) — Populate a Word (`.docx`) template with Jinja text variables, top-level & nested per-FMU PNG figures, and styled summary tables.
 - `add_styled_table(...)` (`python-docx`) — Append color-coded FMU vs Whole Region summary tables with semantic hex cell shading.
 - `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
+- `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
+- `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)` (`stplot.transform`) — Monitoring network breakdowns (sites, indicators, full/preliminary counts, total & median samples, and FMU × Indicator coverage).
 
 Browse runnable scripts and rendered plot previews in the [Examples Gallery](examples/README.md).
 

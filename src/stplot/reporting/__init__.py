@@ -1,5 +1,6 @@
 """Templated Word (.docx) report generation helpers."""
 
+from stplot.reporting.captions import CaptionTracker, generate_figure_caption
 from stplot.reporting.html_companion import build_html_companion
 from stplot.reporting.templates import (
     create_npsfm_report_template,
@@ -12,10 +13,12 @@ from stplot.reporting.word import (
 )
 
 __all__ = [
+    "CaptionTracker",
     "add_styled_table",
     "build_html_companion",
     "create_npsfm_report_template",
     "create_one_plan_report_template",
     "create_starter_docx_template",
+    "generate_figure_caption",
     "render_docx_report",
 ]
