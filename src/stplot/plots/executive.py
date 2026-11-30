@@ -250,13 +250,17 @@ def fmu_indicator_heatmap(
     *,
     fmu_col: str | None = None,
     indicator_col: str | None = None,
-    value_col: str = "PctGood",
+    value_col: str | None = None,
+    pass_values: list[Any] | tuple[Any, ...] | None = None,
     vmin: float = 0.0,
     vmax: float = 100.0,
     cmap: str = "YlGnBu",
     fmt: str = ".0f",
     suffix: str = "%",
     title: str | None = None,
+    subtitle: str | None = None,
+    xlabel: str | None = None,
+    ylabel: str | None = None,
     colorbar_label: str = "Sites achieving target (%)",
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
@@ -264,18 +268,60 @@ def fmu_indicator_heatmap(
 ) -> tuple[Figure, Axes]:
     """Plot a regional FMU × Indicator scorecard heatmap with annotated percentage cells.
 
+    Works with:
+    1. **Pre-aggregated percentages** (e.g., numeric ``value_col="PctGood"``),
+    2. **Raw One Plan Pass/Fail rows** (boolean ``SitePasses`` or ``"Pass"``/``"Fail"`` strings),
+       automatically computing ``% Passing`` per ``(FMU, Indicator)``, or
+    3. **Raw NPS-FM NOF Grade rows** by passing ``pass_values=["A", "B"]`` (computes
+       ``% in Band A or B`` per cell).
+
     Returns:
         Tuple of ``(fig, ax)``.
     """
     cfg = ensure_config(config)
     resolved_fmu = resolve_column(fmu_col, cfg, "fmu")
-    resolved_ind = resolve_column(indicator_col, cfg, "indicator")
-    validate_columns(df, [resolved_fmu, resolved_ind, value_col], context="fmu_indicator_heatmap")
+    if indicator_col is not None:
+        resolved_ind = indicator_col
+    elif "attribute_label" in cfg.columns and cfg.columns["attribute_label"] in df.columns:
+        resolved_ind = cfg.columns["attribute_label"]
+    else:
+        resolved_ind = resolve_column(None, cfg, "indicator")
 
-    pivot = df.pivot_table(
+    if value_col is not None:
+        resolved_val = value_col
+    elif "PctGood" in df.columns:
+        resolved_val = "PctGood"
+    else:
+        resolved_val = resolve_column(None, cfg, "state_band")
+
+    validate_columns(
+        df, [resolved_fmu, resolved_ind, resolved_val], context="fmu_indicator_heatmap"
+    )
+
+    work = df[[resolved_fmu, resolved_ind, resolved_val]].dropna().copy()
+    val_series = work[resolved_val]
+
+    if pass_values is not None:
+        allowed = set(pass_values)
+        work["_metric"] = val_series.isin(allowed).astype(float) * 100.0
+        agg_col = "_metric"
+    elif pd.api.types.is_bool_dtype(val_series):
+        work["_metric"] = val_series.astype(float) * 100.0
+        agg_col = "_metric"
+    elif not pd.api.types.is_numeric_dtype(val_series):
+        # String Pass/Fail column (e.g., derived One Plan ComplianceResult)
+        work["_metric"] = (
+            val_series.astype(str).str.strip().str.lower().isin({"pass", "true", "1"}).astype(float)
+            * 100.0
+        )
+        agg_col = "_metric"
+    else:
+        agg_col = resolved_val
+
+    pivot = work.pivot_table(
         index=resolved_fmu,
         columns=resolved_ind,
-        values=value_col,
+        values=agg_col,
         aggfunc="mean",
     )
 
@@ -331,7 +377,8 @@ def fmu_indicator_heatmap(
         cbar = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.03)
         cbar.set_label(colorbar_label, fontsize=cfg.theme.tick_size, color=cfg.theme.text_color)
 
-        style_axes(ax, title=title, xlabel=None, ylabel=None, config=cfg)
+        full_title = title if not subtitle else f"{title}\n{subtitle}" if title else subtitle
+        style_axes(ax, title=full_title, xlabel=xlabel, ylabel=ylabel, config=cfg)
         ax.grid(which="major", visible=False)
         for spine in ax.spines.values():
             spine.set_visible(False)

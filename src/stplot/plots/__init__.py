@@ -1,6 +1,7 @@
 """Templated visualization, map, executive graphic, summary table, and export functions."""
 
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
+from stplot.plots.batch import batch_export_by_group, slugify
 from stplot.plots.executive import (
     fmu_factsheet_panel,
     fmu_indicator_heatmap,
@@ -27,6 +28,7 @@ from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 
 __all__ = [
     "barbell_plot",
+    "batch_export_by_group",
     "compliance_dot_matrix",
     "fmu_factsheet_panel",
     "fmu_indicator_heatmap",
@@ -42,6 +44,7 @@ __all__ = [
     "publication_map",
     "save_figure",
     "slopegraph",
+    "slugify",
     "state_band_bar",
     "state_distribution_plot",
     "state_lollipop",
