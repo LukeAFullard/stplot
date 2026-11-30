@@ -39,6 +39,14 @@ from stplot.plots.state import (
     state_band_bar,
     state_distribution_plot,
 )
+from stplot.plots.state_trends import (
+    state_trend_butterfly,
+    state_trend_heatmap,
+    state_trend_lollipop,
+    state_trend_map,
+    state_trend_risk_matrix,
+    state_trend_sparktable,
+)
 from stplot.plots.tables import style_summary_table
 from stplot.plots.timeseries import grade_summary_over_time, trend_timeseries
 from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
@@ -74,7 +82,13 @@ __all__ = [
     "state_band_bar",
     "state_distribution_plot",
     "state_lollipop",
+    "state_trend_butterfly",
+    "state_trend_heatmap",
+    "state_trend_lollipop",
+    "state_trend_map",
     "state_trend_quadrant",
+    "state_trend_risk_matrix",
+    "state_trend_sparktable",
     "static_fmu_map",
     "style_summary_table",
     "swim_season_calendar",

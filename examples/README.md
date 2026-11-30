@@ -45,3 +45,9 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 39 | FMU / Catchment Rank Bump Chart | `stplot.plots.rank_bump_chart` | `matplotlib` | [39_rank_bump_chart](39_rank_bump_chart/README.md) |
 | 40 | Swim Season / Monthly Calendar Strip | `stplot.plots.swim_season_calendar` | `matplotlib` | [40_swim_season_calendar](40_swim_season_calendar/README.md) |
 | 41 | Before-and-After Intervention Spotlight Card | `stplot.plots.intervention_spotlight_card` | `matplotlib` | [41_intervention_spotlight](41_intervention_spotlight/README.md) |
+| 42 | State + Trend Paired Butterfly Chart | `stplot.plots.state_trend_butterfly` | `matplotlib` | [42_state_trend_butterfly](42_state_trend_butterfly/README.md) |
+| 43 | State Lollipop with Trend Velocity Arrows | `stplot.plots.state_trend_lollipop` | `matplotlib` | [43_state_trend_lollipop](43_state_trend_lollipop/README.md) |
+| 44 | Combined State + Trend Publication Map | `stplot.plots.state_trend_map` | `geopandas` | [44_state_trend_map](44_state_trend_map/README.md) |
+| 45 | State × Trend Management Risk Matrix | `stplot.plots.state_trend_risk_matrix` | `matplotlib` | [45_state_trend_risk_matrix](45_state_trend_risk_matrix/README.md) |
+| 46 | FMU × Indicator State + Trend Overlay Heatmap | `stplot.plots.state_trend_heatmap` | `matplotlib` | [46_state_trend_heatmap](46_state_trend_heatmap/README.md) |
+| 47 | State Badge + Sparkline Trend Table | `stplot.plots.state_trend_sparktable` | `matplotlib` | [47_state_trend_sparktable](47_state_trend_sparktable/README.md) |
