@@ -137,6 +137,7 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `grade_matrix(...)` (`plotly`) — Single-site or side-by-side faceted tile grid of NOF grades across attributes and rolling 5-year periods.
 - `trend_timeseries(...)` (`plotly`) — Monitoring time series (with censored markers) overlaid with pre-computed Sen slope and CI lines.
 - `grade_summary_over_time(...)` (`plotly`) — 100% stacked NOF grade proportions across rolling periods with total site counts above bars.
+- `state_over_time(...)` & `state_over_time_comparison(...)` (`plotly`) — Single-site or multi-site rolling 5-year state trajectory over pastel NOF band zones with grade letters inside contrasting triangle markers (`▲` / `▼`).
 - `style_summary_table(...)` (`pandas.Styler`) — Semantic color-coded FMU vs Whole Region HTML summary tables.
 - `publication_map(...)`, `kpi_summary_cards(...)`, `grade_transition_sankey(...)`, `fmu_indicator_heatmap(...)`, `fmu_factsheet_panel(...)` — Editorial map and executive reporting templates.
 - `catchment_profile_infographic(...)`, `site_report_card(...)`, `catchment_report_card(...)`, `waffle_infographic(...)`, `target_gauge_strip(...)`, `regional_infographic_poster(...)` — Publication-ready infographic & report card templates.

@@ -25,7 +25,7 @@ def _import_plotly_go() -> Any:
         import plotly.graph_objects as go
     except ImportError as exc:
         raise ImportError(
-            'Interactive Plotly charts require plotly. '
+            "Interactive Plotly charts require plotly. "
             'Install with: pip install "stplot[interactive]"'
         ) from exc
     return go
@@ -305,3 +305,287 @@ def grade_summary_over_time(
         legend={"traceorder": "normal"},
     )
     return fig
+
+
+def state_over_time(
+    df: pd.DataFrame,
+    *,
+    period_col: str | None = None,
+    value_col: str | None = None,
+    band_col: str | None = None,
+    site_col: str | None = None,
+    sites: list[str] | None = None,
+    thresholds: list[tuple[str, float, float]] | None = None,
+    period_order: list[str] | None = None,
+    site_markers: dict[str, str] | None = None,
+    palette: dict[str, str] | None = None,
+    log_y: bool = False,
+    title: str | None = None,
+    xlabel: str = "",
+    ylabel: str | None = None,
+    height: int = 470,
+    width: int | None = 960,
+    config: str | Path | Config | None = None,
+) -> Any:
+    """Plot rolling-period state values over time over pastel NPS-FM NOF Band zones (Plotly).
+
+    Displays one or more monitoring sites as large charcoal markers (``▲`` for the first site,
+    ``▼`` for the second, then ``●`` / ``◆`` / ``■``) with the white NOF Grade letter centered
+    inside each marker, laid over horizontal NOF Band background shading (``A``–``E``).
+
+    Works seamlessly for both single-site history (1 site) and multi-site comparison (2+ sites).
+
+    Args:
+        df: DataFrame with rolling-period state results.
+        period_col: Rolling period column (defaults to ``config.columns["period"]``).
+        value_col: Numeric state metric column (defaults to ``config.columns["state_value"]``).
+        band_col: State band/grade column (defaults to ``config.columns["state_band"]``).
+        site_col: Site name column (defaults to ``config.columns["site_id"]``).
+        sites: Optional ordered subset of site names to plot.
+        thresholds: Optional list of ``(band_label, y_low, y_high)`` tuples defining horizontal
+            NOF band background zones.
+        period_order: Optional explicit chronological ordering of period labels.
+        site_markers: Optional mapping ``{site_name: plotly_marker_symbol}``.
+        palette: Optional state band hex color mapping override.
+        log_y: If True, use a logarithmic y-axis.
+        title: Optional chart title (auto-generated from site name(s) if omitted).
+        xlabel: Optional x-axis label.
+        ylabel: Optional y-axis label (defaults to ``value_col``).
+        height: Figure height in pixels.
+        width: Figure width in pixels (or None for responsive width).
+        config: Optional Config object, preset name, or path to YAML/TOML config.
+
+    Returns:
+        ``plotly.graph_objects.Figure`` instance.
+    """
+    go = _import_plotly_go()
+    cfg = ensure_config(config)
+    r_period = resolve_column(period_col, cfg, "period")
+    r_val = resolve_column(value_col, cfg, "state_value")
+    r_band = resolve_column(band_col, cfg, "state_band")
+    r_site = resolve_column(site_col, cfg, "site_id")
+    validate_columns(df, [r_period, r_val, r_band, r_site], context="state_over_time")
+
+    work = df.copy()
+    work["_val"] = pd.to_numeric(work[r_val], errors="coerce")
+    work = work.dropna(subset=["_val", r_period]).reset_index(drop=True)
+    if work.empty:
+        raise ValueError("state_over_time: No valid numeric rows to plot.")
+
+    work["_site"] = work[r_site].astype(str)
+    work["_period"] = work[r_period].astype(str)
+    work["_band"] = work[r_band].astype(str)
+
+    if sites is not None:
+        site_list = [str(s) for s in sites]
+        work = work[work["_site"].isin(site_list)].copy()
+        if work.empty:
+            raise ValueError(
+                f"state_over_time: None of the requested sites {site_list} were found."
+            )
+    else:
+        site_list = list(dict.fromkeys(work["_site"].tolist()))
+
+    periods = (
+        list(period_order)
+        if period_order is not None
+        else sorted(work["_period"].unique().tolist())
+    )
+    resolved_pal = resolve_palette(palette, cfg, "state_bands")
+    default_symbols = ["triangle-up", "triangle-down", "circle", "diamond", "square"]
+
+    fig = go.Figure()
+
+    # Determine y range
+    y_max_data = float(work["_val"].max())
+    y_min_data = float(work["_val"].min())
+    y_top = y_max_data * 1.08
+    if thresholds:
+        y_top = max(y_top, max(high for _, _, high in thresholds))
+
+    # Horizontal pastel NOF band background rectangles
+    band_legend_keys: list[str] = []
+    if thresholds:
+        for b_name, low, high in thresholds:
+            b_col = resolved_pal.get(str(b_name), "#d9dee6")
+            if str(b_name) not in band_legend_keys:
+                band_legend_keys.append(str(b_name))
+            fig.add_hrect(
+                y0=low,
+                y1=high,
+                fillcolor=b_col,
+                opacity=0.45,
+                line_width=0,
+                layer="below",
+            )
+    else:
+        band_order = resolve_category_order(None, cfg, "state_bands")
+        present = set(work["_band"].unique())
+        band_legend_keys = [b for b in band_order if b in present]
+
+    # Plot each site with its own marker shape & white grade letter inside
+    for s_idx, s_name in enumerate(site_list):
+        sub = (
+            work[work["_site"] == s_name]
+            .set_index("_period")
+            .reindex(periods)
+            .dropna(subset=["_val"])
+            .reset_index()
+        )
+        if sub.empty:
+            continue
+        symbol = (
+            site_markers[s_name]
+            if (site_markers and s_name in site_markers)
+            else default_symbols[s_idx % len(default_symbols)]
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=sub["_period"],
+                y=sub["_val"],
+                mode="markers+text",
+                name=s_name,
+                text=sub["_band"],
+                textposition="middle center",
+                textfont={"color": "#ffffff", "size": 10, "family": "Arial, sans-serif"},
+                marker={
+                    "symbol": symbol,
+                    "size": 22,
+                    "color": "rgba(72, 68, 62, 0.78)",
+                    "line": {"color": "rgba(255, 255, 255, 0.35)", "width": 0.6},
+                },
+                customdata=np.column_stack([sub["_site"], sub["_band"]]),
+                hovertemplate=(
+                    "<b>%{customdata[0]}</b><br>"
+                    "Period: %{x}<br>"
+                    f"{ylabel or r_val}: %{{y:.4g}}<br>"
+                    "NOF Grade: %{customdata[1]}<extra></extra>"
+                ),
+            )
+        )
+
+    # Legend-only square swatches for NOF Bands (matching reference style)
+    for b_name in band_legend_keys:
+        b_col = resolved_pal.get(str(b_name), "#d9dee6")
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="markers",
+                name=str(b_name),
+                marker={"symbol": "square", "size": 9, "color": b_col},
+                showlegend=True,
+                hoverinfo="skip",
+            )
+        )
+
+    if title is None:
+        if len(site_list) == 1:
+            resolved_title = site_list[0]
+        else:
+            resolved_title = "  -- and --  ".join(site_list[:3])
+    else:
+        resolved_title = title
+
+    y_axis_cfg: dict[str, Any] = {
+        "showgrid": True,
+        "gridcolor": "rgba(255, 255, 255, 0.65)",
+        "gridwidth": 1.1,
+        "zeroline": False,
+    }
+    if log_y:
+        y_axis_cfg["type"] = "log"
+    else:
+        y_axis_cfg["range"] = [min(0.0, y_min_data), y_top]
+
+    fig.update_layout(
+        template=build_plotly_template(cfg),
+        title={"text": f"<b>{resolved_title}</b>", "x": 0.01, "xanchor": "left"},
+        xaxis_title=xlabel or None,
+        yaxis_title=ylabel or r_val,
+        plot_bgcolor="#eceef1",
+        paper_bgcolor=cfg.theme.background_color,
+        height=height,
+        width=width,
+        margin={"t": 72, "b": 105, "l": 72, "r": 185},
+        xaxis={
+            "type": "category",
+            "categoryorder": "array",
+            "categoryarray": periods,
+            "tickangle": 90,
+            "showgrid": False,
+        },
+        yaxis=y_axis_cfg,
+        legend={
+            "x": 1.02,
+            "y": 0.98,
+            "xanchor": "left",
+            "yanchor": "top",
+            "bgcolor": "rgba(255,255,255,0)",
+            "traceorder": "normal",
+        },
+    )
+    return fig
+
+
+def state_over_time_comparison(
+    df: pd.DataFrame,
+    *,
+    sites: list[str] | None = None,
+    period_col: str | None = None,
+    value_col: str | None = None,
+    band_col: str | None = None,
+    site_col: str | None = None,
+    thresholds: list[tuple[str, float, float]] | None = None,
+    period_order: list[str] | None = None,
+    site_markers: dict[str, str] | None = None,
+    palette: dict[str, str] | None = None,
+    log_y: bool = False,
+    title: str | None = None,
+    xlabel: str = "",
+    ylabel: str | None = None,
+    height: int = 470,
+    width: int | None = 980,
+    config: str | Path | Config | None = None,
+) -> Any:
+    """Compare rolling-period state values over time for two or more sites on one chart (Plotly).
+
+    Convenience wrapper around :func:`state_over_time` tailored for multi-site comparison
+    (e.g., upstream vs downstream or two focal catchment sites) using contrasting triangle
+    orientations (``▲`` vs ``▼``) with NOF Grade letters inside each marker.
+
+    Returns:
+        ``plotly.graph_objects.Figure`` instance.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    validate_columns(df, [r_site], context="state_over_time_comparison")
+    unique_sites = (
+        [str(s) for s in sites]
+        if sites is not None
+        else list(dict.fromkeys(df[r_site].dropna().astype(str).tolist()))
+    )
+    if len(unique_sites) < 2:
+        raise ValueError(
+            "state_over_time_comparison requires at least 2 distinct sites. "
+            "Use state_over_time() for a single site."
+        )
+    return state_over_time(
+        df,
+        period_col=period_col,
+        value_col=value_col,
+        band_col=band_col,
+        site_col=site_col,
+        sites=sites,
+        thresholds=thresholds,
+        period_order=period_order,
+        site_markers=site_markers,
+        palette=palette,
+        log_y=log_y,
+        title=title,
+        xlabel=xlabel,
+        ylabel=ylabel,
+        height=height,
+        width=width,
+        config=cfg,
+    )
