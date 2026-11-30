@@ -9,6 +9,7 @@ from stplot.transform.filters import (
     filter_sites,
     split_by_site_group,
 )
+from stplot.transform.merge import combine_period_dataframes, merge_state_and_trends
 from stplot.transform.pairing import pair_upstream_downstream
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
 from stplot.transform.tables import (
@@ -42,9 +43,11 @@ __all__ = [
     "build_network_summary_table",
     "build_site_master_table",
     "build_top_movers_table",
+    "combine_period_dataframes",
     "derive_pass_fail",
     "derive_trend_direction_3level",
     "filter_sites",
+    "merge_state_and_trends",
     "order_categories",
     "override_site_zones",
     "pair_upstream_downstream",

@@ -109,6 +109,7 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `filter_sites(...)` — Filter by `site_type` (`River`/`Lake`/`Beach`/`Estuary`), `status` (`RepSite`/`Impact`), `fmu`, `catchment`, `zone`, `indicator`, `attribute`, `period`, and `valid_only=True` (`FilterOK` or `nOK == "OK"`).
 - `split_by_site_group(...)` — Split results into separate DataFrames by site status or site type.
 - `split_full_and_preliminary(...)` & `audit_results_data(...)` — Split full (`FilterOK=True` / `nOK="OK"`) vs preliminary/insufficient results without silently dropping records, and run pre-flight QA checks (duplicates, missing coords/FMUs, unmapped indicators).
+- `merge_state_and_trends(...)` & `stplot.io.merge_period_files(...)` / `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multiple historical period Excel/CSV files (e.g., One Plan `2015–2020`, `2020–2025`) with automatic filename period extraction.
 - `derive_pass_fail(...)` — Derive `"Pass"` / `"Fail"` / `"Insufficient data"` labels from One Plan `SitePasses` + `nOK`.
 - `derive_trend_direction_3level(...)` — Collapse IPCC/LWP 9-level confidence into `"Improving"` / `"Indeterminate"` / `"Degrading"`.
 - `build_fmu_vs_region_table(...)` — Build `"XX.X% (n)"` FMU vs Whole Region summary tables.

@@ -103,3 +103,4 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 55 | Interactive HTML Companion Pack | `stplot.reporting.build_html_companion` | `html` / `plotly` / `folium` | [55_html_companion_pack](55_html_companion_pack/README.md) |
 | 58 | Automated Captions & Monitoring Network Tables | `stplot.reporting.CaptionTracker` | `pandas` / `docxtpl` | [58_captions_and_network_tables](58_captions_and_network_tables/README.md) |
 | 59 | Report Summary Tables (Watchlist, Master, Shifts, Movers) | `stplot.transform.build_exceedance_watchlist_table` | `pandas` | [59_report_summary_tables](59_report_summary_tables/README.md) |
+| 61 | Merging State + Trends & Multi-Period Historical Files | `stplot.io.merge_period_files` / `merge_state_and_trends` | `pandas` / `openpyxl` | [61_merge_state_trends_and_periods](61_merge_state_trends_and_periods/README.md) |
