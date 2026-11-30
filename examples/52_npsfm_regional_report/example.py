@@ -283,59 +283,47 @@ out_docx = stp.reporting.render_docx_report(
                 "summary": "Manawatū is the region's largest FMU, spanning Tararua headwaters to the Ramsar estuary at Foxton.",
                 "overview_fig": fmu_flowers["Manawatū"],
                 "overview_caption": "Figure 2.1: Manawatū FMU Ecosystem Health Flower.",
-                "domain_notes": "SoE river sites are 64% Band A/B; major STP upgrades are lifting downstream DRP grades.",
+                "rivers_soe": {
+                    "commentary": "64% of Representative (SoE) river sites achieved Band A or B across key attributes.",
+                },
+                "rivers_impact": {
+                    "commentary": "Impact sites downstream of urban and industrial discharges achieved 42% Band A/B.",
+                },
+                "estuaries": {
+                    "commentary": "Manawatū Estuary (Foxton Beach) achieved an overall Grade B with high dissolved oxygen.",
+                    "main_fig": estuary_png,
+                    "caption": "Figure 2.2: Manawatū Estuary ecological and recreational health card.",
+                },
+                "discharges": {
+                    "commentary": "Major municipal STP upgrades are driving measurable downstream DRP reductions.",
+                    "main_fig": discharge_png,
+                    "caption": "Figure 2.3: Feilding WWTP upstream vs downstream impact summary.",
+                },
                 "metrics": [
-                    {
-                        "metric": "Rivers (SoE / RepSite)",
-                        "n_sites": 32,
-                        "state": "64% Band A/B",
-                        "trend": "Improving",
-                    },
-                    {
-                        "metric": "Rivers (Impact)",
-                        "n_sites": 12,
-                        "state": "42% Band A/B",
-                        "trend": "Indeterminate",
-                    },
-                    {
-                        "metric": "Estuaries & Coastal",
-                        "n_sites": 4,
-                        "state": "Grade B",
-                        "trend": "Improving",
-                    },
-                    {
-                        "metric": "Consented Discharges",
-                        "n_sites": 8,
-                        "state": "63% Compliant",
-                        "trend": "Improving",
-                    },
+                    {"metric": "Rivers (SoE / RepSite)", "n_sites": 32, "state": "64% Band A/B", "trend": "Improving"},
+                    {"metric": "Rivers (Impact)", "n_sites": 12, "state": "42% Band A/B", "trend": "Indeterminate"},
+                    {"metric": "Estuaries & Coastal", "n_sites": 4, "state": "Grade B", "trend": "Improving"},
+                    {"metric": "Consented Discharges", "n_sites": 8, "state": "63% Compliant", "trend": "Improving"},
                 ],
             },
             {
                 "name": "Rangitīkei",
                 "summary": "Rangitīkei maintains high visual clarity and strong Band A/B compliance across upland and mid-reach sites.",
                 "overview_fig": fmu_flowers["Rangitīkei"],
-                "overview_caption": "Figure 2.2: Rangitīkei FMU Ecosystem Health Flower.",
-                "domain_notes": "82% of SoE river sites achieve Band A/B; coastal dune lakes remain a focus for nutrient management.",
+                "overview_caption": "Figure 2.4: Rangitīkei FMU Ecosystem Health Flower.",
+                "rivers_soe": {
+                    "commentary": "82% of Rangitīkei SoE river sites achieved Band A or B.",
+                },
+                "lakes": {
+                    "commentary": "Coastal dune lakes remain a focus for nutrient reduction and willow control.",
+                },
+                "coastal": {
+                    "commentary": "Coastal bathing beaches achieved 90% summer suitability.",
+                },
                 "metrics": [
-                    {
-                        "metric": "Rivers (SoE / RepSite)",
-                        "n_sites": 18,
-                        "state": "82% Band A/B",
-                        "trend": "Improving",
-                    },
-                    {
-                        "metric": "Lakes",
-                        "n_sites": 5,
-                        "state": "40% Band A/B",
-                        "trend": "Indeterminate",
-                    },
-                    {
-                        "metric": "Coastal / Swim",
-                        "n_sites": 4,
-                        "state": "90% Suitable",
-                        "trend": "Improving",
-                    },
+                    {"metric": "Rivers (SoE / RepSite)", "n_sites": 18, "state": "82% Band A/B", "trend": "Improving"},
+                    {"metric": "Lakes", "n_sites": 5, "state": "40% Band A/B", "trend": "Indeterminate"},
+                    {"metric": "Coastal / Swim", "n_sites": 4, "state": "90% Suitable", "trend": "Improving"},
                 ],
             },
         ],

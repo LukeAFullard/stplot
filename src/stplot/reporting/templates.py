@@ -71,7 +71,6 @@ def _add_cover_page(
     """Build a crisp, modern A4 cover page with top color banner and metadata table."""
     from docx.shared import Pt
 
-    # Shaded top cover banner table (single cell full width)
     banner_tbl = doc.add_table(rows=1, cols=1)
     banner_cell = banner_tbl.rows[0].cells[0]
     _set_cell_shading(banner_cell, banner_hex, xml_helpers)
@@ -99,11 +98,9 @@ def _add_cover_page(
     r_sub.font.size = Pt(12.5)
     r_sub.font.color.rgb = rgb_color(230, 242, 248)
 
-    # Spacer
     sp = doc.add_paragraph()
     sp.paragraph_format.space_before = Pt(18)
 
-    # Metadata box
     meta_tbl = doc.add_table(rows=4, cols=2)
     meta_rows = [
         ("Region / Jurisdiction", "{{ region_name }}"),
@@ -124,7 +121,6 @@ def _add_cover_page(
         for run in c1.paragraphs[0].runs:
             run.font.size = Pt(10)
 
-    # Optional cover hero figure
     p_cov = doc.add_paragraph()
     p_cov.paragraph_format.space_before = Pt(18)
     p_cov.add_run("{% if cover_fig %}{{ cover_fig }}{% endif %}")
@@ -142,6 +138,12 @@ def _add_h2(doc: Any, text: str, rgb_color: Any) -> None:
     h = doc.add_heading(text, level=2)
     for run in h.runs:
         run.font.color.rgb = rgb_color(40, 58, 78)
+
+
+def _add_h3(doc: Any, text: str, rgb_color: Any) -> None:
+    h = doc.add_heading(text, level=3)
+    for run in h.runs:
+        run.font.color.rgb = rgb_color(55, 75, 95)
 
 
 def _add_fig(doc: Any, fig_expr: str, cap_expr: str, rgb_color: Any) -> None:
@@ -163,6 +165,35 @@ def _add_fig(doc: Any, fig_expr: str, cap_expr: str, rgb_color: Any) -> None:
     r_cap.font.color.rgb = rgb_color(95, 105, 118)
 
 
+def _add_opt_fig(doc: Any, var_name: str, cap_var: str, rgb_color: Any) -> None:
+    """Insert a figure + caption block only when ``var_name`` is truthy in the render context."""
+    doc.add_paragraph(f"{{%p if {var_name} %}}")
+    _add_fig(doc, f"{{{{ {var_name} }}}}", f"{{{{ {cap_var} }}}}", rgb_color)
+    doc.add_paragraph("{%p endif %}")
+
+
+_FMU_DOMAINS: list[tuple[str, str]] = [
+    ("rivers_soe", "Rivers — State of Environment (SoE / RepSite)"),
+    ("rivers_impact", "Rivers — Impact Sites"),
+    ("lakes", "Lakes"),
+    ("estuaries", "Estuaries"),
+    ("coastal", "Coastal & Recreational Bathing"),
+    ("discharges", "Consented Point-Source Discharges"),
+]
+
+
+def _add_fmu_domain_subsections(doc: Any, rgb_color: Any) -> None:
+    """Add conditional per-domain subsections inside an FMU loop (omitted if not present)."""
+    for key, label in _FMU_DOMAINS:
+        doc.add_paragraph(f"{{%p if fmu.{key} %}}")
+        _add_h3(doc, label, rgb_color)
+        doc.add_paragraph(f"{{%p if fmu.{key}.commentary %}}")
+        doc.add_paragraph(f"{{{{ fmu.{key}.commentary }}}}")
+        doc.add_paragraph("{%p endif %}")
+        _add_opt_fig(doc, f"fmu.{key}.main_fig", f"fmu.{key}.caption", rgb_color)
+        doc.add_paragraph("{%p endif %}")
+
+
 def create_npsfm_report_template(
     output_path: str | Path,
     *,
@@ -170,19 +201,22 @@ def create_npsfm_report_template(
 ) -> Path:
     """Create a multi-domain NPS-FM Regional State & Trends Word (``.docx``) report template.
 
-    Structured for regional council reporting:
+    Structured by domain at both Regional and FMU levels:
       - **Cover Page**: Banner, region, reporting period, domains covered, author, hero graphic.
       - **Executive Summary**: Narrative, Regional KPI Cards, Multi-Domain Snapshot Strip,
-        and Key Findings bullets (``{%p for bullet in key_findings %}``).
-      - **Section 1 — Regional Overview (All Domains)**:
-        - 1.1 Rivers — State of Environment (SoE / RepSite) vs Impact Sites
-        - 1.2 Lakes (TLI & Lake Attribute Grades)
-        - 1.3 Estuaries & Coastal / Recreational Bathing
-        - 1.4 Consented Discharges (Upstream vs Downstream)
+        and Key Findings bullets (``{%p for item in key_findings %}``).
+      - **Section 1 — Regional Overview by Domain**:
+        - 1.1 Rivers — State of Environment (SoE / RepSite)
+        - 1.2 Rivers — Impact Sites
+        - 1.3 Lakes
+        - 1.4 Estuaries
+        - 1.5 Coastal & Recreational Bathing
+        - 1.6 Consented Point-Source Discharges
       - **Section 2 — FMU Chapters** (``{%p for fmu in fmus %}``): Automatic page-broken chapter
-        per FMU covering Ecosystem Health Flower / Fact Sheet, Rivers SoE vs Impact, Lakes /
-        Estuaries / Discharges notes, and FMU metrics summary table.
-      - **Appendix**: Methodology & appended styled summary tables.
+        per FMU with overview figure, conditional per-domain subsections (``fmu.rivers_soe``,
+        ``fmu.rivers_impact``, ``fmu.lakes``, ``fmu.estuaries``, ``fmu.coastal``,
+        ``fmu.discharges``), and FMU metrics summary table.
+      - **Appendix**: Methodology, Preliminary Results & appended styled summary tables.
 
     Returns:
         Resolved :class:`pathlib.Path` to the written ``.docx`` template.
@@ -211,8 +245,8 @@ def create_npsfm_report_template(
     # Executive Summary
     _add_h1(doc, "Executive Summary", accent_rgb)
     doc.add_paragraph("{{ executive_summary }}")
-    _add_fig(doc, "{{ kpi_fig }}", "{{ kpi_caption }}", rgb_color)
-    _add_fig(doc, "{{ domain_strip_fig }}", "{{ domain_strip_caption }}", rgb_color)
+    _add_opt_fig(doc, "kpi_fig", "kpi_caption", rgb_color)
+    _add_opt_fig(doc, "domain_strip_fig", "domain_strip_caption", rgb_color)
 
     _add_h2(doc, "Key Regional Findings", rgb_color)
     doc.add_paragraph("{%p for item in key_findings %}")
@@ -221,33 +255,40 @@ def create_npsfm_report_template(
     doc.add_paragraph("{%p endfor %}")
     doc.add_page_break()
 
-    # Section 1: Regional Overview by Domain
-    _add_h1(doc, "1. Regional Overview — All Freshwater & Coastal Domains", accent_rgb)
+    # Section 1: Regional Overview split cleanly by Domain
+    _add_h1(doc, "1. Regional Overview — By Environmental Domain", accent_rgb)
     doc.add_paragraph("{{ regional_overview_intro }}")
 
-    _add_h2(doc, "1.1 Rivers — State of Environment (SoE) & Impact Sites", rgb_color)
-    doc.add_paragraph("{{ rivers_commentary }}")
-    _add_fig(doc, "{{ regional_map_fig }}", "{{ regional_map_caption }}", rgb_color)
-    _add_fig(
-        doc, "{{ state_trend_butterfly_fig }}", "{{ state_trend_butterfly_caption }}", rgb_color
-    )
-    _add_fig(doc, "{{ regional_heatmap_fig }}", "{{ regional_heatmap_caption }}", rgb_color)
-    _add_fig(doc, "{{ risk_matrix_fig }}", "{{ risk_matrix_caption }}", rgb_color)
+    _add_h2(doc, "1.1 Rivers — State of Environment (SoE / RepSite)", rgb_color)
+    doc.add_paragraph("{{ rivers_soe_commentary or rivers_commentary }}")
+    _add_opt_fig(doc, "regional_map_fig", "regional_map_caption", rgb_color)
+    _add_opt_fig(doc, "state_trend_butterfly_fig", "state_trend_butterfly_caption", rgb_color)
+    _add_opt_fig(doc, "regional_heatmap_fig", "regional_heatmap_caption", rgb_color)
+    _add_opt_fig(doc, "risk_matrix_fig", "risk_matrix_caption", rgb_color)
 
-    _add_h2(doc, "1.2 Lakes — Trophic Status & Attribute Grades", rgb_color)
+    doc.add_paragraph("{%p if rivers_impact_commentary or rivers_impact_fig %}")
+    _add_h2(doc, "1.2 Rivers — Impact Sites", rgb_color)
+    doc.add_paragraph("{{ rivers_impact_commentary }}")
+    _add_opt_fig(doc, "rivers_impact_fig", "rivers_impact_caption", rgb_color)
+    doc.add_paragraph("{%p endif %}")
+
+    _add_h2(doc, "1.3 Lakes — Trophic Status & Attribute Grades", rgb_color)
     doc.add_paragraph("{{ lakes_commentary }}")
-    _add_fig(doc, "{{ lakes_fig }}", "{{ lakes_caption }}", rgb_color)
+    _add_opt_fig(doc, "lakes_fig", "lakes_caption", rgb_color)
 
-    _add_h2(doc, "1.3 Estuaries & Coastal / Recreational Bathing", rgb_color)
-    doc.add_paragraph("{{ estuaries_coastal_commentary }}")
-    _add_fig(doc, "{{ estuary_coastal_fig }}", "{{ estuary_coastal_caption }}", rgb_color)
-    _add_fig(doc, "{{ swim_calendar_fig }}", "{{ swim_calendar_caption }}", rgb_color)
+    _add_h2(doc, "1.4 Estuaries", rgb_color)
+    doc.add_paragraph("{{ estuaries_commentary or estuaries_coastal_commentary }}")
+    _add_opt_fig(doc, "estuary_coastal_fig", "estuary_coastal_caption", rgb_color)
 
-    _add_h2(doc, "1.4 Consented Point-Source Discharges", rgb_color)
+    _add_h2(doc, "1.5 Coastal & Recreational Bathing", rgb_color)
+    doc.add_paragraph("{{ coastal_commentary }}")
+    _add_opt_fig(doc, "swim_calendar_fig", "swim_calendar_caption", rgb_color)
+
+    _add_h2(doc, "1.6 Consented Point-Source Discharges", rgb_color)
     doc.add_paragraph("{{ discharges_commentary }}")
-    _add_fig(doc, "{{ discharges_fig }}", "{{ discharges_caption }}", rgb_color)
+    _add_opt_fig(doc, "discharges_fig", "discharges_caption", rgb_color)
 
-    # Section 2: FMU-by-FMU Chapters
+    # Section 2: FMU-by-FMU Chapters with Conditional Domain Subsections
     doc.add_page_break()
     _add_h1(doc, "2. Freshwater Management Unit (FMU) Results", accent_rgb)
     doc.add_paragraph("{{ fmu_section_intro }}")
@@ -255,14 +296,19 @@ def create_npsfm_report_template(
     doc.add_paragraph("{%p for fmu in fmus %}")
     _add_h2(doc, "2.{{ loop.index }} {{ fmu.name }} FMU", rgb_color)
     doc.add_paragraph("{{ fmu.summary }}")
-    _add_fig(doc, "{{ fmu.overview_fig }}", "{{ fmu.overview_caption }}", rgb_color)
+    _add_opt_fig(doc, "fmu.overview_fig", "fmu.overview_caption", rgb_color)
 
+    # Conditional per-domain subsections inside this FMU
+    _add_fmu_domain_subsections(doc, rgb_color)
+
+    doc.add_paragraph("{%p if fmu.domain_notes %}")
     p_dom = doc.add_paragraph()
-    r_dom = p_dom.add_run("Domain Highlights (Rivers SoE/Impact, Lakes, Estuaries, Discharges): ")
+    r_dom = p_dom.add_run("FMU Domain Summary: ")
     r_dom.bold = True
     p_dom.add_run("{{ fmu.domain_notes }}")
+    doc.add_paragraph("{%p endif %}")
 
-    # Per-FMU summary metrics table (docxtpl {%tr ... %} row loop)
+    # Per-FMU summary metrics table
     tbl = doc.add_table(rows=4, cols=4)
     headers = ["Domain / Metric", "Sites (n)", "Current State", "10-Yr Trend"]
     for idx, htxt in enumerate(headers):
@@ -287,7 +333,7 @@ def create_npsfm_report_template(
 
     # Appendix
     doc.add_page_break()
-    _add_h1(doc, "Appendix — Methods & Regional Summary Tables", accent_rgb)
+    _add_h1(doc, "Appendix — Methods, Preliminary Results & Summary Tables", accent_rgb)
     doc.add_paragraph("{{ appendix_methods }}")
 
     doc.save(str(out_path))
@@ -301,20 +347,23 @@ def create_one_plan_report_template(
 ) -> Path:
     """Create a Horizons One Plan Compliance Word (``.docx``) report template.
 
-    Structured for regional One Plan (Schedule E) compliance reporting:
+    Structured by domain at both Regional and FMU/WMS levels:
       - **Cover Page**: Horizons navy/teal cover banner, reporting period, domains, author.
       - **Executive Summary**: Narrative, Regional Compliance KPI Cards, Multi-Domain
         Compliance Strip, Pass/Fail Donut Grid, and Key Findings bullets.
       - **Section 1 — Regional One Plan Compliance by Domain**:
-        - 1.1 Rivers — Representative (SoE) vs Impact Sites (Pass/Fail Bars, Bullet
-          Scorecard vs Targets, Compliance Dot Matrix, Regional Publication Map)
-        - 1.2 Lakes, Estuaries & Coastal / Bathing Compliance
-        - 1.3 Consented Discharges (Upstream/Downstream Impact Cards)
+        - 1.1 Rivers — Representative (SoE) Sites
+        - 1.2 Rivers — Impact Sites
+        - 1.3 Lakes
+        - 1.4 Estuaries
+        - 1.5 Coastal & Recreational Bathing
+        - 1.6 Consented Point-Source Discharges
       - **Section 2 — FMU & Water Management Subzone (WMS) Chapters** (``{%p for fmu in fmus %}``):
-        Per-FMU compliance narrative, FMU × Attribute Pass/Fail Heatmap / Fact Sheet,
-        WMS subzone compliance table, and multi-domain highlights.
+        Per-FMU overview, conditional per-domain subsections (``fmu.rivers_soe``,
+        ``fmu.rivers_impact``, ``fmu.lakes``, ``fmu.estuaries``, ``fmu.coastal``,
+        ``fmu.discharges``), and WMS subzone compliance table.
       - **Appendix**: Data Sufficiency (``nOK``: ``OK`` vs ``Insufficient data`` /
-        ``Insufficient FLOW data``) & appended FMU vs Whole Region summary tables.
+        ``Insufficient FLOW data``) & appended summary tables.
 
     Returns:
         Resolved :class:`pathlib.Path` to the written ``.docx`` template.
@@ -343,9 +392,9 @@ def create_one_plan_report_template(
     # Executive Summary
     _add_h1(doc, "Executive Summary", accent_rgb)
     doc.add_paragraph("{{ executive_summary }}")
-    _add_fig(doc, "{{ kpi_fig }}", "{{ kpi_caption }}", rgb_color)
-    _add_fig(doc, "{{ domain_strip_fig }}", "{{ domain_strip_caption }}", rgb_color)
-    _add_fig(doc, "{{ donuts_fig }}", "{{ donuts_caption }}", rgb_color)
+    _add_opt_fig(doc, "kpi_fig", "kpi_caption", rgb_color)
+    _add_opt_fig(doc, "domain_strip_fig", "domain_strip_caption", rgb_color)
+    _add_opt_fig(doc, "donuts_fig", "donuts_caption", rgb_color)
 
     _add_h2(doc, "Key Compliance Findings", rgb_color)
     doc.add_paragraph("{%p for item in key_findings %}")
@@ -354,25 +403,37 @@ def create_one_plan_report_template(
     doc.add_paragraph("{%p endfor %}")
     doc.add_page_break()
 
-    # Section 1: Regional Compliance by Domain
-    _add_h1(doc, "1. Regional One Plan Compliance — All Domains", accent_rgb)
+    # Section 1: Regional Compliance split cleanly by Domain
+    _add_h1(doc, "1. Regional One Plan Compliance — By Environmental Domain", accent_rgb)
     doc.add_paragraph("{{ regional_overview_intro }}")
 
-    _add_h2(doc, "1.1 Rivers — Representative (SoE) & Impact Sites", rgb_color)
-    doc.add_paragraph("{{ rivers_commentary }}")
-    _add_fig(doc, "{{ pass_fail_bar_fig }}", "{{ pass_fail_bar_caption }}", rgb_color)
-    _add_fig(doc, "{{ bullet_scorecard_fig }}", "{{ bullet_scorecard_caption }}", rgb_color)
-    _add_fig(doc, "{{ regional_map_fig }}", "{{ regional_map_caption }}", rgb_color)
+    _add_h2(doc, "1.1 Rivers — Representative (SoE) Sites", rgb_color)
+    doc.add_paragraph("{{ rivers_soe_commentary or rivers_commentary }}")
+    _add_opt_fig(doc, "pass_fail_bar_fig", "pass_fail_bar_caption", rgb_color)
+    _add_opt_fig(doc, "bullet_scorecard_fig", "bullet_scorecard_caption", rgb_color)
+    _add_opt_fig(doc, "regional_map_fig", "regional_map_caption", rgb_color)
 
-    _add_h2(doc, "1.2 Lakes, Estuaries & Coastal / Bathing", rgb_color)
-    doc.add_paragraph("{{ lakes_coastal_commentary }}")
-    _add_fig(doc, "{{ lakes_coastal_fig }}", "{{ lakes_coastal_caption }}", rgb_color)
+    doc.add_paragraph("{%p if rivers_impact_commentary or rivers_impact_fig %}")
+    _add_h2(doc, "1.2 Rivers — Impact Sites", rgb_color)
+    doc.add_paragraph("{{ rivers_impact_commentary }}")
+    _add_opt_fig(doc, "rivers_impact_fig", "rivers_impact_caption", rgb_color)
+    doc.add_paragraph("{%p endif %}")
 
-    _add_h2(doc, "1.3 Consented Point-Source Discharges", rgb_color)
+    doc.add_paragraph("{%p if lakes_commentary or lakes_fig %}")
+    _add_h2(doc, "1.3 Lakes", rgb_color)
+    doc.add_paragraph("{{ lakes_commentary }}")
+    _add_opt_fig(doc, "lakes_fig", "lakes_caption", rgb_color)
+    doc.add_paragraph("{%p endif %}")
+
+    _add_h2(doc, "1.4 Estuaries & Coastal / Recreational Bathing", rgb_color)
+    doc.add_paragraph("{{ lakes_coastal_commentary or coastal_commentary }}")
+    _add_opt_fig(doc, "lakes_coastal_fig", "lakes_coastal_caption", rgb_color)
+
+    _add_h2(doc, "1.5 Consented Point-Source Discharges", rgb_color)
     doc.add_paragraph("{{ discharges_commentary }}")
-    _add_fig(doc, "{{ discharge_card_fig }}", "{{ discharge_card_caption }}", rgb_color)
+    _add_opt_fig(doc, "discharge_card_fig", "discharge_card_caption", rgb_color)
 
-    # Section 2: FMU & Water Management Subzone (WMS) Chapters
+    # Section 2: FMU & Water Management Subzone (WMS) Chapters with Conditional Domains
     doc.add_page_break()
     _add_h1(doc, "2. FMU & Water Management Subzone (WMS) Results", accent_rgb)
     doc.add_paragraph("{{ fmu_section_intro }}")
@@ -380,14 +441,19 @@ def create_one_plan_report_template(
     doc.add_paragraph("{%p for fmu in fmus %}")
     _add_h2(doc, "2.{{ loop.index }} {{ fmu.name }} FMU", rgb_color)
     doc.add_paragraph("{{ fmu.summary }}")
-    _add_fig(doc, "{{ fmu.overview_fig }}", "{{ fmu.overview_caption }}", rgb_color)
+    _add_opt_fig(doc, "fmu.overview_fig", "fmu.overview_caption", rgb_color)
 
+    # Conditional per-domain subsections inside this FMU
+    _add_fmu_domain_subsections(doc, rgb_color)
+
+    doc.add_paragraph("{%p if fmu.domain_notes %}")
     p_dom = doc.add_paragraph()
-    r_dom = p_dom.add_run("Domain & Subzone Highlights (Rivers, Lakes, Estuaries, Discharges): ")
+    r_dom = p_dom.add_run("FMU Domain & Subzone Summary: ")
     r_dom.bold = True
     p_dom.add_run("{{ fmu.domain_notes }}")
+    doc.add_paragraph("{%p endif %}")
 
-    # Per-FMU WMS Subzone compliance table (docxtpl {%tr ... %} row loop)
+    # Per-FMU WMS Subzone compliance table
     tbl = doc.add_table(rows=4, cols=4)
     headers = ["Water Management Subzone", "Site Group", "% Passing", "Status"]
     for idx, htxt in enumerate(headers):

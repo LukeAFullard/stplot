@@ -275,47 +275,37 @@ out_docx = stp.reporting.render_docx_report(
                 "summary": "Manawatū FMU achieved 66% overall compliance across 14 Water Management Subzones.",
                 "overview_fig": fmu_heat_png,
                 "overview_caption": "Figure 2.1: FMU × Attribute One Plan compliance overview.",
-                "domain_notes": "Upper Manawatū RepSites meet DRP & SIN; lower Ōroua Impact sites fail E. coli.",
+                "rivers_soe": {
+                    "commentary": "Upper Manawatū Representative (SoE) sites meet DRP, SIN, and Ammoniacal-N targets.",
+                },
+                "rivers_impact": {
+                    "commentary": "Lower Ōroua Impact sites fail Schedule E E. coli targets under elevated flow.",
+                },
+                "discharges": {
+                    "commentary": "Consented municipal discharges show improving phosphorus compliance.",
+                    "main_fig": discharge_png,
+                    "caption": "Figure 2.2: Municipal STP upstream vs downstream One Plan compliance.",
+                },
                 "subzones": [
-                    {
-                        "subzone": "Mana_1a (Upper Manawatū)",
-                        "site_group": "RepSite (SoE)",
-                        "pct_pass": "84%",
-                        "status": "Pass",
-                    },
-                    {
-                        "subzone": "Mana_9b (Manawatū at Opiki)",
-                        "site_group": "RepSite (SoE)",
-                        "pct_pass": "71%",
-                        "status": "Pass",
-                    },
-                    {
-                        "subzone": "Mana_11a (Lower Ōroua)",
-                        "site_group": "Impact",
-                        "pct_pass": "52%",
-                        "status": "Fail",
-                    },
+                    {"subzone": "Mana_1a (Upper Manawatū)", "site_group": "RepSite (SoE)", "pct_pass": "84%", "status": "Pass"},
+                    {"subzone": "Mana_9b (Manawatū at Opiki)", "site_group": "RepSite (SoE)", "pct_pass": "71%", "status": "Pass"},
+                    {"subzone": "Mana_11a (Lower Ōroua)", "site_group": "Impact", "pct_pass": "52%", "status": "Fail"},
                 ],
             },
             {
                 "name": "Rangitīkei",
                 "summary": "Rangitīkei FMU achieved 84% overall compliance across upland and coastal subzones.",
                 "overview_fig": fmu_heat_png,
-                "overview_caption": "Figure 2.2: Rangitīkei FMU compliance context.",
-                "domain_notes": "Strong river compliance across RepSites; coastal dune lakes remain under restoration.",
+                "overview_caption": "Figure 2.3: Rangitīkei FMU compliance context.",
+                "rivers_soe": {
+                    "commentary": "Strong river compliance (84%+) across upland and mid-reach RepSites.",
+                },
+                "lakes": {
+                    "commentary": "Coastal dune lakes remain nutrient-pressured under Schedule E.",
+                },
                 "subzones": [
-                    {
-                        "subzone": "Rang_2a (Upper Rangitīkei)",
-                        "site_group": "RepSite (SoE)",
-                        "pct_pass": "92%",
-                        "status": "Pass",
-                    },
-                    {
-                        "subzone": "Rang_4a (Lower Rangitīkei)",
-                        "site_group": "RepSite (SoE)",
-                        "pct_pass": "78%",
-                        "status": "Pass",
-                    },
+                    {"subzone": "Rang_2a (Upper Rangitīkei)", "site_group": "RepSite (SoE)", "pct_pass": "92%", "status": "Pass"},
+                    {"subzone": "Rang_4a (Lower Rangitīkei)", "site_group": "RepSite (SoE)", "pct_pass": "78%", "status": "Pass"},
                 ],
             },
         ],

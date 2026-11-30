@@ -126,6 +126,19 @@ def test_npsfm_report_template_end_to_end(tmp_path: Path) -> None:
                     "summary": "Largest FMU with active wastewater & riparian upgrades.",
                     "overview_fig": flower_png,
                     "overview_caption": "Manawatū Ecosystem Health Flower.",
+                    "rivers_soe": {
+                        "commentary": "Manawatū SoE river sites achieved 64% Band A/B.",
+                        "main_fig": dummy_png,
+                        "caption": "Manawatū SoE Rivers summary.",
+                    },
+                    "estuaries": {
+                        "commentary": "Manawatū Estuary (Foxton) rated Grade B.",
+                        "main_fig": dummy_png,
+                        "caption": "Manawatū Estuary health card.",
+                    },
+                    "discharges": {
+                        "commentary": "6 municipal STP discharges monitored u/s and d/s.",
+                    },
                     "domain_notes": "Rivers SoE improving; 1 Ramsar estuary; 6 STP discharges.",
                     "metrics": [
                         {
@@ -147,6 +160,12 @@ def test_npsfm_report_template_end_to_end(tmp_path: Path) -> None:
                     "summary": "High-clarity upland catchment with strong Band A/B compliance.",
                     "overview_fig": flower_png,
                     "overview_caption": "Rangitīkei Ecosystem Health Flower.",
+                    "rivers_soe": {
+                        "commentary": "Rangitīkei SoE river sites achieved 82% Band A/B.",
+                    },
+                    "lakes": {
+                        "commentary": "Coastal dune lakes remain nutrient-enriched.",
+                    },
                     "domain_notes": "82% SoE river sites in Band A/B; low discharge pressure.",
                     "metrics": [
                         {
@@ -179,8 +198,11 @@ def test_npsfm_report_template_end_to_end(tmp_path: Path) -> None:
     full_text = "\n".join(p.text for p in doc.paragraphs)
     assert "Manawatū FMU" in full_text
     assert "Rangitīkei FMU" in full_text
+    assert "Manawatū SoE river sites achieved 64% Band A/B." in full_text
+    assert "Manawatū Estuary (Foxton) rated Grade B." in full_text
+    assert "Coastal dune lakes remain nutrient-enriched." in full_text
     assert "74% of SoE river sites achieved Band A or B." in full_text
-    assert len(doc.inline_shapes) >= 10
+    assert len(doc.inline_shapes) >= 12
 
 
 def test_one_plan_report_template_end_to_end(tmp_path: Path) -> None:
