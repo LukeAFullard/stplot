@@ -137,7 +137,10 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `trend_timeseries(...)` (`plotly`) — Monitoring time series (with censored markers) overlaid with pre-computed Sen slope and CI lines.
 - `grade_summary_over_time(...)` (`plotly`) — 100% stacked NOF grade proportions across rolling periods with total site counts above bars.
 - `style_summary_table(...)` (`pandas.Styler`) — Semantic color-coded FMU vs Whole Region HTML summary tables.
-- `save_figure(...)` — Unified export helper for Matplotlib, Plotly, and Folium outputs.
+- `publication_map(...)`, `kpi_summary_cards(...)`, `grade_transition_sankey(...)`, `fmu_indicator_heatmap(...)`, `fmu_factsheet_panel(...)` — Editorial map and executive reporting templates.
+- `catchment_profile_infographic(...)`, `site_report_card(...)`, `catchment_report_card(...)`, `waffle_infographic(...)`, `target_gauge_strip(...)`, `regional_infographic_poster(...)` — Publication-ready infographic & report card templates.
+- `ecosystem_flower_plot(...)`, `water_quality_stripes(...)`, `bullet_scorecard(...)`, `beeswarm_nof_plot(...)`, `rank_bump_chart(...)`, `swim_season_calendar(...)`, `intervention_spotlight_card(...)` — Waterway flower/petal plots, river quality stripes, multi-metric bullet scorecards, NOF beeswarms, FMU rank bump charts, swim-season calendars, and intervention spotlight cards.
+- `save_figure(...)` & `batch_export_by_group(...)` — Unified export helpers for Matplotlib, Plotly, and Folium outputs.
 
 ### Word Report Assembly (`stplot.reporting`)
 - `render_docx_report(...)` (`docxtpl` / `python-docx`) — Populate a Word (`.docx`) template with Jinja text variables, pre-generated PNG figures, and styled summary tables.

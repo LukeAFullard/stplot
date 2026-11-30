@@ -25,6 +25,15 @@ from stplot.plots.paired import (
     upstream_downstream_comparison,
     upstream_downstream_timeseries,
 )
+from stplot.plots.scorecards import (
+    beeswarm_nof_plot,
+    bullet_scorecard,
+    ecosystem_flower_plot,
+    intervention_spotlight_card,
+    rank_bump_chart,
+    swim_season_calendar,
+    water_quality_stripes,
+)
 from stplot.plots.state import (
     horizontal_proportion_bar,
     state_band_bar,
@@ -37,9 +46,12 @@ from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 __all__ = [
     "barbell_plot",
     "batch_export_by_group",
+    "beeswarm_nof_plot",
+    "bullet_scorecard",
     "catchment_profile_infographic",
     "catchment_report_card",
     "compliance_dot_matrix",
+    "ecosystem_flower_plot",
     "fmu_factsheet_panel",
     "fmu_indicator_heatmap",
     "fmu_state_map",
@@ -47,11 +59,13 @@ __all__ = [
     "grade_summary_over_time",
     "grade_transition_sankey",
     "horizontal_proportion_bar",
+    "intervention_spotlight_card",
     "kpi_summary_cards",
     "multi_node_barbell",
     "pass_fail_bar",
     "pass_fail_donuts",
     "publication_map",
+    "rank_bump_chart",
     "regional_infographic_poster",
     "save_figure",
     "site_report_card",
@@ -63,6 +77,7 @@ __all__ = [
     "state_trend_quadrant",
     "static_fmu_map",
     "style_summary_table",
+    "swim_season_calendar",
     "target_gauge_strip",
     "trend_diverging_bar",
     "trend_lollipop",
@@ -70,4 +85,5 @@ __all__ = [
     "upstream_downstream_comparison",
     "upstream_downstream_timeseries",
     "waffle_infographic",
+    "water_quality_stripes",
 ]

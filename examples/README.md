@@ -38,3 +38,10 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 32 | 10×10 Waffle Infographic | `stplot.plots.waffle_infographic` | `matplotlib` | [32_waffle_infographic](32_waffle_infographic/README.md) |
 | 33 | Target Progress Gauge Strip | `stplot.plots.target_gauge_strip` | `matplotlib` | [33_target_gauge_strip](33_target_gauge_strip/README.md) |
 | 34 | 1-Page Regional Infographic Poster (A4) | `stplot.plots.regional_infographic_poster` | `geopandas` / `matplotlib` | [34_regional_infographic_poster](34_regional_infographic_poster/README.md) |
+| 35 | Ecosystem Health Flower / Petal Plot | `stplot.plots.ecosystem_flower_plot` | `matplotlib` | [35_ecosystem_flower](35_ecosystem_flower/README.md) |
+| 36 | Water Quality Stripes ("River Stripes") | `stplot.plots.water_quality_stripes` | `matplotlib` | [36_water_quality_stripes](36_water_quality_stripes/README.md) |
+| 37 | Multi-Metric Bullet Chart Scorecard | `stplot.plots.bullet_scorecard` | `matplotlib` | [37_bullet_scorecard](37_bullet_scorecard/README.md) |
+| 38 | Beeswarm Distribution with NOF Bands | `stplot.plots.beeswarm_nof_plot` | `matplotlib` | [38_beeswarm_nof_plot](38_beeswarm_nof_plot/README.md) |
+| 39 | FMU / Catchment Rank Bump Chart | `stplot.plots.rank_bump_chart` | `matplotlib` | [39_rank_bump_chart](39_rank_bump_chart/README.md) |
+| 40 | Swim Season / Monthly Calendar Strip | `stplot.plots.swim_season_calendar` | `matplotlib` | [40_swim_season_calendar](40_swim_season_calendar/README.md) |
+| 41 | Before-and-After Intervention Spotlight Card | `stplot.plots.intervention_spotlight_card` | `matplotlib` | [41_intervention_spotlight](41_intervention_spotlight/README.md) |
