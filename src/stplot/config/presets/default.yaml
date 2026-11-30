@@ -161,6 +161,40 @@ labels:
   Ohau: "Ōhau"
   Taupo: "Taupō"
 
+indicator_directions:
+  # Indicators where INCREASING values mean IMPROVING environmental state
+  CLAR: "higher_is_better"
+  Clarity: "higher_is_better"
+  Visual Clarity: "higher_is_better"
+  BDISC: "higher_is_better"
+  MCI: "higher_is_better"
+  QMCI: "higher_is_better"
+  SQMCI: "higher_is_better"
+  ASPM: "higher_is_better"
+  DO: "higher_is_better"
+  DO_Conc: "higher_is_better"
+  DO_Sat: "higher_is_better"
+  Dissolved Oxygen: "higher_is_better"
+  # Indicators where DECREASING values mean IMPROVING environmental state
+  DRP: "lower_is_better"
+  ECOLI: "lower_is_better"
+  Ecoli: "lower_is_better"
+  E. coli: "lower_is_better"
+  NO3: "lower_is_better"
+  NO3N: "lower_is_better"
+  SIN: "lower_is_better"
+  NH4N: "lower_is_better"
+  NH4N_adj: "lower_is_better"
+  NH4-N_raw: "lower_is_better"
+  TN: "lower_is_better"
+  TP: "lower_is_better"
+  TURB: "lower_is_better"
+  Turbidity: "lower_is_better"
+  SUSP: "lower_is_better"
+  PERI: "lower_is_better"
+  CHLA: "lower_is_better"
+  ChlA: "lower_is_better"
+
 figure_sizes:
   full_width: [11.0, 5.8]
   half_width: [6.0, 4.5]

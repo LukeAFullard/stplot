@@ -145,8 +145,10 @@ def state_trend_quadrant(
     trend_col: str | None = None,
     band_col: str | None = None,
     label_col: str | None = None,
+    indicator: str | None = None,
+    indicator_directions: dict[str, str] | None = None,
     state_threshold: float | None = None,
-    higher_state_is_worse: bool = True,
+    higher_state_is_worse: bool | None = None,
     log_x: bool = True,
     annotate_top_n: int = 6,
     palette: dict[str, str] | None = None,
@@ -164,13 +166,34 @@ def state_trend_quadrant(
     *Good & Improving*, *Good but Degrading (Watchlist)*, *Poor but Improving*, and
     *Poor & Degrading (Priority)*.
 
+    When ``higher_state_is_worse`` is ``None``, polarity is resolved automatically from
+    ``indicator`` (or a single unique value in ``config.columns["indicator"]``) via
+    ``indicator_directions`` / ``config.indicator_directions`` (defaulting to ``True``).
+
     Returns:
         Tuple of ``(fig, ax)``.
     """
+    from stplot.config import is_lower_better
+
     cfg = ensure_config(config)
     resolved_state = resolve_column(state_col, cfg, "state_value")
     resolved_trend = resolve_column(trend_col, cfg, "pct_annual_change")
     validate_columns(df, [resolved_state, resolved_trend], context="state_trend_quadrant")
+
+    inferred_ind = indicator
+    if inferred_ind is None:
+        ind_col = cfg.columns.get("indicator")
+        if ind_col and ind_col in df.columns:
+            uniq = df[ind_col].dropna().astype(str).unique()
+            if len(uniq) == 1:
+                inferred_ind = str(uniq[0])
+    resolved_higher_worse = is_lower_better(
+        inferred_ind,
+        cfg,
+        lower_is_better=higher_state_is_worse,
+        overrides=indicator_directions,
+        default=True,
+    )
 
     resolved_band = band_col if band_col is not None else cfg.columns.get("state_band")
     resolved_label = label_col if label_col is not None else cfg.columns.get("site_id")
@@ -223,7 +246,7 @@ def state_trend_quadrant(
         ax.axhline(0.0, color=cfg.theme.text_color, linestyle="--", linewidth=1.1, zorder=2)
 
         # Subtle quadrant corner labels
-        if higher_state_is_worse:
+        if resolved_higher_worse:
             q_tl, q_tr = "Good & Degrading\n(Watchlist)", "Poor & Degrading\n(Priority)"
             q_bl, q_br = "Good & Improving", "Poor & Improving"
         else:

@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from stplot.config import Config, ensure_config, resolve_category_order, resolve_column
+from stplot.config import (
+    Config,
+    ensure_config,
+    resolve_category_order,
+    resolve_column,
+    resolve_indicator_direction,
+)
 from stplot.transform.columns import validate_columns
 
 _IMPROVING_CONF = {
@@ -203,16 +209,21 @@ def derive_trend_direction_3level(
     *,
     confidence_col: str | None = None,
     category_col: str | None = None,
+    indicator_col: str | None = None,
+    indicator: str | None = None,
+    indicator_directions: dict[str, str] | None = None,
     out_col: str = "TrendSummary",
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Collapse IPCC/LWP 9-band trend likelihoods into 3-level Improving/Indeterminate/Degrading.
 
-    - ``Virtually certain``, ``Extremely likely``, ``Very likely``, ``Likely`` -> ``"Improving"``
-    - ``As likely as not`` -> ``"Indeterminate"``
-    - ``Unlikely``, ``Very unlikely``, ``Extremely unlikely``, ``Exceptionally unlikely``
-      -> ``"Degrading"``
-    - ``Not Analysed`` (or missing) -> ``"Not Analysed"``
+    - For pre-oriented LWP labels (e.g., ``"Very likely improving"``, ``"Likely"``):
+      ``Virtually certain``–``Likely`` -> ``"Improving"``; ``As likely as not`` ->
+      ``"Indeterminate"``; ``Unlikely``–``Exceptionally unlikely`` -> ``"Degrading"``.
+    - For raw directional labels (``"... increasing"`` / ``"... decreasing"``):
+      uses ``indicator_directions`` (explicit dict > ``config.indicator_directions`` >
+      ``"lower_is_better"``) so increasing Clarity/MCI maps to ``"Improving"`` while
+      increasing DRP/E. coli maps to ``"Degrading"``.
 
     Args:
         df: Input trends DataFrame (not mutated).
@@ -220,6 +231,11 @@ def derive_trend_direction_3level(
             ``config.columns["trend_confidence"]``).
         category_col: Optional fallback column (e.g., ``Improving_Confidence``) used if
             ``confidence_col`` is absent.
+        indicator_col: Optional indicator column (defaults to ``config.columns["indicator"]``
+            when present in ``df``) used to resolve per-row polarity.
+        indicator: Optional single indicator name override when ``df`` has no indicator column.
+        indicator_directions: Optional per-call mapping overriding ``config.indicator_directions``
+            (e.g., ``{"MY_METRIC": "higher_is_better"}``).
         out_col: Output column name (default ``"TrendSummary"``).
         config: Optional Config object, preset name, or path to YAML/TOML config.
 
@@ -229,27 +245,72 @@ def derive_trend_direction_3level(
     cfg = ensure_config(config)
     conf = resolve_column(confidence_col, cfg, "trend_confidence")
     cat = resolve_column(category_col, cfg, "trend_category")
+    r_ind = indicator_col if indicator_col is not None else cfg.columns.get("indicator")
 
     source_col = conf if conf in df.columns else cat
     validate_columns(df, [source_col], context="derive_trend_direction_3level")
 
-    def _classify(val: object) -> str:
+    def _classify(val: object, ind_name: str | None) -> str:
         if pd.isna(val):
             return "Not Analysed"
         text = str(val).strip().lower()
-        for suffix in (" improving", " increasing", " degrading", " decreasing"):
-            if text.endswith(suffix):
-                text = text[: -len(suffix)].strip()
+        if text in {"improving", "degrading", "indeterminate"}:
+            return text.capitalize()
+
+        # Detect raw increasing/decreasing polarity suffixes
+        raw_dir: str | None = None
+        if text == "increasing" or text.endswith(" increasing"):
+            raw_dir = "increasing"
+            text = text[: -len("increasing")].strip()
+        elif text == "decreasing" or text.endswith(" decreasing"):
+            raw_dir = "decreasing"
+            text = text[: -len("decreasing")].strip()
+        elif text.endswith(" improving"):
+            text = text[: -len(" improving")].strip()
+        elif text.endswith(" degrading"):
+            text = text[: -len(" degrading")].strip()
+            # "Likely degrading" -> Degrading; "Unlikely degrading" -> Improving
+            if text in _IMPROVING_CONF:
+                return "Degrading"
+            if text in _DEGRADING_CONF:
+                return "Improving"
+            if text == "as likely as not":
+                return "Indeterminate"
+            return "Not Analysed"
+
+        if text in {"as likely as not", "indeterminate"}:
+            return "Indeterminate"
+
+        if raw_dir is not None:
+            direction = resolve_indicator_direction(
+                ind_name,
+                cfg,
+                overrides=indicator_directions,
+            )
+            higher_good = direction == "higher_is_better"
+            is_inc = raw_dir == "increasing"
+            positive_means_improving = is_inc == higher_good
+            if text == "" or text in _IMPROVING_CONF:
+                return "Improving" if positive_means_improving else "Degrading"
+            if text in _DEGRADING_CONF:
+                return "Degrading" if positive_means_improving else "Improving"
+            return "Not Analysed"
+
         if text in _IMPROVING_CONF:
             return "Improving"
-        if text == "as likely as not" or text == "indeterminate":
-            return "Indeterminate"
         if text in _DEGRADING_CONF:
             return "Degrading"
         return "Not Analysed"
 
     out = df.copy()
-    out[out_col] = out[source_col].map(_classify)
+    has_ind_col = r_ind is not None and r_ind in out.columns
+    if has_ind_col:
+        out[out_col] = [
+            _classify(v, str(i) if pd.notna(i) else indicator)
+            for v, i in zip(out[source_col], out[r_ind], strict=True)
+        ]
+    else:
+        out[out_col] = [_classify(v, indicator) for v in out[source_col]]
     return out
 
 

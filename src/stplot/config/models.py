@@ -66,6 +66,7 @@ class Config:
     palettes: dict[str, dict[str, str]] = field(default_factory=dict)
     spatial_sources: dict[str, str] = field(default_factory=dict)
     labels: dict[str, str] = field(default_factory=dict)
+    indicator_directions: dict[str, str] = field(default_factory=dict)
     figure_sizes: dict[str, tuple[float, float]] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
@@ -85,6 +86,7 @@ class Config:
             palettes={k: dict(v) for k, v in data.get("palettes", {}).items()},
             spatial_sources=dict(data.get("spatial_sources", {})),
             labels=dict(data.get("labels", {})),
+            indicator_directions=dict(data.get("indicator_directions", {})),
             figure_sizes=parsed_sizes,
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
@@ -94,8 +96,9 @@ class Config:
 def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     """Merge an override config dict onto a base config dict.
 
-    - ``columns``, ``spatial_sources``, ``labels``, ``figure_sizes``, ``theme``, and
-      ``export`` merge key-by-key so unspecified keys are inherited.
+    - ``columns``, ``spatial_sources``, ``labels``, ``indicator_directions``,
+      ``figure_sizes``, ``theme``, and ``export`` merge key-by-key so unspecified
+      keys are inherited.
     - ``palettes`` and ``category_orders`` merge at the named-palette/order level, replacing
       an individual palette or category order completely when specified in ``override``.
     """
@@ -116,6 +119,10 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **override.get("spatial_sources", {}),
         },
         "labels": {**base.get("labels", {}), **override.get("labels", {})},
+        "indicator_directions": {
+            **base.get("indicator_directions", {}),
+            **override.get("indicator_directions", {}),
+        },
         "figure_sizes": {**base.get("figure_sizes", {}), **override.get("figure_sizes", {})},
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
@@ -249,3 +256,73 @@ def resolve_label(
     if overrides and value in overrides:
         return overrides[value]
     return config.labels.get(value, value)
+
+
+_VALID_DIRECTIONS = {"higher_is_better", "lower_is_better"}
+
+
+def resolve_indicator_direction(
+    indicator: str | None,
+    config: Config,
+    *,
+    override: str | None = None,
+    overrides: dict[str, str] | None = None,
+    default: str = "lower_is_better",
+) -> str:
+    """Resolve whether higher or lower values represent improvement for an indicator.
+
+    Precedence:
+      1. Explicit ``override`` (``"higher_is_better"`` or ``"lower_is_better"``)
+      2. Explicit ``overrides`` mapping (per-call dict)
+      3. ``config.indicator_directions`` (exact or case-insensitive lookup)
+      4. ``default`` (``"lower_is_better"``)
+
+    Raises:
+        ValueError: If the resolved direction is not ``"higher_is_better"`` or
+            ``"lower_is_better"``.
+    """
+
+    def _validate(val: str) -> str:
+        norm = str(val).strip().lower()
+        if norm not in _VALID_DIRECTIONS:
+            raise ValueError(
+                f"Invalid indicator direction '{val}'. "
+                f"Expected one of {sorted(_VALID_DIRECTIONS)}."
+            )
+        return norm
+
+    if override is not None:
+        return _validate(override)
+
+    if indicator is not None:
+        key = str(indicator).strip()
+        key_lower = key.lower()
+        for mapping in (overrides or {}, config.indicator_directions):
+            if key in mapping:
+                return _validate(mapping[key])
+            for m_key, m_val in mapping.items():
+                if str(m_key).strip().lower() == key_lower:
+                    return _validate(m_val)
+
+    return _validate(default)
+
+
+def is_lower_better(
+    indicator: str | None,
+    config: Config,
+    *,
+    lower_is_better: bool | None = None,
+    overrides: dict[str, str] | None = None,
+    default: bool = True,
+) -> bool:
+    """Return True if lower numeric values are better for ``indicator``."""
+    if lower_is_better is not None:
+        return bool(lower_is_better)
+    default_dir = "lower_is_better" if default else "higher_is_better"
+    resolved = resolve_indicator_direction(
+        indicator,
+        config,
+        overrides=overrides,
+        default=default_dir,
+    )
+    return resolved == "lower_is_better"

@@ -1430,7 +1430,9 @@ def intervention_spotlight_card(
     unit: str = "",
     before_period: str = "Before",
     after_period: str = "After",
-    lower_is_better: bool = True,
+    indicator: str | None = None,
+    indicator_directions: dict[str, str] | None = None,
+    lower_is_better: bool | None = None,
     timeseries_df: pd.DataFrame | None = None,
     period_col: str | None = None,
     value_col: str | None = None,
@@ -1447,16 +1449,28 @@ def intervention_spotlight_card(
     callout with a mini trend sparkline (when ``timeseries_df`` is provided) or a
     Before/After comparison bar.
 
+    When ``lower_is_better`` is ``None``, polarity is resolved from ``indicator`` (or
+    ``indicator_label``) via ``indicator_directions`` / ``config.indicator_directions``.
+
     Returns:
         Tuple of ``(fig, ax)`` where ``ax`` is the primary card canvas.
     """
+    from stplot.config import is_lower_better
+
     cfg = ensure_config(config)
     resolved_pal = resolve_palette(palette, cfg, "state_bands")
+    resolved_lower_better = is_lower_better(
+        indicator or indicator_label,
+        cfg,
+        lower_is_better=lower_is_better,
+        overrides=indicator_directions,
+        default=True,
+    )
 
     pct_change = (
         100.0 * (after_value - before_value) / abs(before_value) if before_value != 0 else 0.0
     )
-    improved = (pct_change < 0) if lower_is_better else (pct_change > 0)
+    improved = (pct_change < 0) if resolved_lower_better else (pct_change > 0)
     kpi_color = "#2e7d32" if improved else ("#c62828" if pct_change != 0 else "#475569")
     kpi_text = f"{pct_change:+.0f}%"
 

@@ -304,7 +304,9 @@ def state_trend_lollipop(
     slope_col: str | None = None,
     trend_col: str | None = None,
     horizon_years: float = 5.0,
-    lower_is_better: bool = True,
+    indicator: str | None = None,
+    indicator_directions: dict[str, str] | None = None,
+    lower_is_better: bool | None = None,
     thresholds: list[tuple[str, float, float]] | None = None,
     nbl_value: float | None = None,
     nbl_label: str = "National Bottom Line",
@@ -324,9 +326,16 @@ def state_trend_lollipop(
     arrow extends to ``value * (1 + pct_annual_change / 100 * horizon_years)`` so readers
     immediately see both current state and trajectory toward/away from band thresholds.
 
+    When ``lower_is_better`` is ``None`` and no ``trend_col`` is present, polarity is
+    resolved automatically from ``indicator`` (or a single unique value in
+    ``config.columns["indicator"]``) via ``indicator_directions`` /
+    ``config.indicator_directions``.
+
     Returns:
         Tuple of ``(fig, ax)``.
     """
+    from stplot.config import is_lower_better
+
     cfg = ensure_config(config)
     r_site = resolve_column(site_col, cfg, "site_id")
     r_val = resolve_column(value_col, cfg, "state_value")
@@ -341,6 +350,21 @@ def state_trend_lollipop(
     if work.empty:
         raise ValueError("state_trend_lollipop: No valid numeric rows to plot.")
 
+    inferred_ind = indicator
+    if inferred_ind is None:
+        ind_col = cfg.columns.get("indicator")
+        if ind_col and ind_col in work.columns:
+            uniq = work[ind_col].dropna().astype(str).unique()
+            if len(uniq) == 1:
+                inferred_ind = str(uniq[0])
+    resolved_lower_better = is_lower_better(
+        inferred_ind,
+        cfg,
+        lower_is_better=lower_is_better,
+        overrides=indicator_directions,
+        default=True,
+    )
+
     r_trend = resolve_column(trend_col, cfg, "trend_direction")
     if r_trend in work.columns:
         work["_trend"] = _normalize_trend_3level(work, r_trend, cfg)
@@ -349,7 +373,7 @@ def state_trend_lollipop(
             np.abs(work["_slope"]) < 0.5,
             "Indeterminate",
             np.where(
-                (work["_slope"] < 0) if lower_is_better else (work["_slope"] > 0),
+                (work["_slope"] < 0) if resolved_lower_better else (work["_slope"] > 0),
                 "Improving",
                 "Degrading",
             ),
