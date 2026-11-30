@@ -1,0 +1,83 @@
+# Publish stplot to PyPI using Trusted Publishing (OIDC).
+#
+# No API token is stored on GitHub: PyPI trusts this repository/workflow/
+# environment combination (configured at pypi.org -> Your projects ->
+# Publishing -> Add a new pending publisher) and issues a short-lived upload
+# credential for each run.
+#
+# Triggers:
+#   * automatically when a GitHub release is published;
+#   * manually from the Actions tab ("Run workflow").
+#
+# The `publish` job uses the `pypi` environment. Configure that environment
+# with a required reviewer (Settings -> Environments -> pypi) so every upload
+# waits for manual approval.
+
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test distribution
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Create virtual environment with Python 3.12
+        run: uv venv --python 3.12
+
+      - name: Check release tag matches package version
+        if: github.event_name == 'release'
+        run: |
+          version=$(.venv/bin/python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          tag="${GITHUB_REF_NAME#v}"
+          echo "pyproject version: $version, release tag: $GITHUB_REF_NAME"
+          if [ "$version" != "$tag" ]; then
+            echo "::error::Release tag $GITHUB_REF_NAME does not match pyproject.toml version $version"
+            exit 1
+          fi
+
+      - name: Install package, test, and packaging tools
+        run: uv pip install ".[all,dev]" twine
+
+      - name: Run tests
+        run: .venv/bin/pytest -q
+
+      - name: Build wheel and sdist
+        run: |
+          rm -rf dist
+          uv build
+          .venv/bin/twine check dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: Upload to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/stplot/
+    permissions:
+      id-token: write   # required for Trusted Publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
