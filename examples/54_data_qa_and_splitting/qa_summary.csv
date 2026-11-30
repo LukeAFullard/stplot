@@ -1,0 +1,10 @@
+Check,Result
+Total Rows,6
+Config Preset,horizons_one_plan
+Full Results (OK),3 (50.0%)
+Preliminary / Insufficient,3
+Duplicate Key Rows,2
+Unassigned / Missing FMUs,1
+Missing Coordinates (X/Y),1
+Unmapped Indicator Labels,CUSTOM_BIO_INDEX
+Unmapped Indicator Directions,CUSTOM_BIO_INDEX

@@ -57,3 +57,5 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 51 | Estuary & Coastal Health Card | `stplot.plots.estuary_coastal_card` | `matplotlib` | [51_estuary_coastal_card](51_estuary_coastal_card/README.md) |
 | 52 | NPS-FM Regional + FMU Word Report (`.docx`) | `stplot.reporting.create_npsfm_report_template` | `docxtpl` | [52_npsfm_regional_report](52_npsfm_regional_report/README.md) |
 | 53 | Horizons One Plan Regional + FMU/WMS Word Report (`.docx`) | `stplot.reporting.create_one_plan_report_template` | `docxtpl` | [53_one_plan_regional_report](53_one_plan_regional_report/README.md) |
+| 54 | Pre-Flight Data QA Audit & Full vs Preliminary Split | `stplot.transform.audit_results_data` | `pandas` | [54_data_qa_and_splitting](54_data_qa_and_splitting/README.md) |
+| 55 | Interactive HTML Companion Pack | `stplot.reporting.build_html_companion` | `html` / `plotly` / `folium` | [55_html_companion_pack](55_html_companion_pack/README.md) |
