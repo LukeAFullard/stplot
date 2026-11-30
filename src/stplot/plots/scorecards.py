@@ -946,7 +946,9 @@ def beeswarm_nof_plot(
                         )
 
         if log_scale:
-            ax.set_yscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "y")
 
         ax.set_xticks(range(len(groups)))
         ax.set_xticklabels(groups, fontsize=cfg.theme.tick_size, fontweight="bold")
@@ -1740,6 +1742,7 @@ def top_bottom_sites_plot(
     lower_is_better: bool | None = None,
     indicator_directions: dict[str, str] | None = None,
     unit: str = "",
+    log_scale: bool = False,
     show_median_line: bool = True,
     median_label: str = "Regional Median",
     palette: dict[str, str] | None = None,
@@ -1759,6 +1762,7 @@ def top_bottom_sites_plot(
     Returns:
         Tuple of ``(fig, (ax_best, ax_worst))``.
     """
+    from stplot.theme.mpl import format_log_axis
     from stplot.transform.tables import select_top_bottom_sites
 
     cfg = ensure_config(config)
@@ -1769,12 +1773,18 @@ def top_bottom_sites_plot(
     validate_columns(df, [r_site, r_val], context="top_bottom_sites_plot")
 
     all_vals = pd.to_numeric(df[r_val], errors="coerce").dropna()
+    if log_scale:
+        all_vals = all_vals[all_vals > 0]
     if all_vals.empty:
         raise ValueError("top_bottom_sites_plot: No valid numeric values to plot.")
     reg_median = float(all_vals.median())
 
+    work_df = df.copy()
+    if log_scale:
+        work_df = work_df[pd.to_numeric(work_df[r_val], errors="coerce") > 0].copy()
+
     selected = select_top_bottom_sites(
-        df,
+        work_df,
         n=n,
         value_col=r_val,
         indicator_col=indicator_col,
@@ -1794,7 +1804,9 @@ def top_bottom_sites_plot(
 
     pal = resolve_palette(palette, cfg, palette_name)
     sym_map = {"Improving": "↗", "Indeterminate": "→", "Degrading": "↘"}
-    xmax = float(pd.to_numeric(selected[r_val], errors="coerce").max()) * 1.24
+    sel_vals = pd.to_numeric(selected[r_val], errors="coerce")
+    xmin = float(sel_vals.min()) * 0.5 if log_scale else 0.0
+    xmax = float(sel_vals.max()) * (2.6 if log_scale else 1.24)
 
     with mpl_theme(cfg):
         n_rows = max(len(best_df), 1) + max(len(worst_df), 1)
@@ -1820,7 +1832,21 @@ def top_bottom_sites_plot(
                 pal.get(str(b), cfg.theme.accent_color)
                 for b in (sub[r_band] if (r_band and r_band in sub.columns) else [None] * len(sub))
             ]
-            ax_p.barh(ys, vals, height=0.62, color=colors, edgecolor="#ffffff", lw=0.8, zorder=3)
+            if log_scale:
+                ax_p.barh(
+                    ys,
+                    vals - xmin,
+                    left=xmin,
+                    height=0.62,
+                    color=colors,
+                    edgecolor="#ffffff",
+                    lw=0.8,
+                    zorder=3,
+                )
+            else:
+                ax_p.barh(
+                    ys, vals, height=0.62, color=colors, edgecolor="#ffffff", lw=0.8, zorder=3
+                )
             if show_median_line:
                 ax_p.axvline(
                     reg_median,
@@ -1837,8 +1863,9 @@ def top_bottom_sites_plot(
                     tr = str(sub[r_trend].iloc[idx])
                     if tr in sym_map:
                         parts.append(sym_map[tr])
+                txt_x = v * 1.12 if log_scale else (v + xmax * 0.015)
                 ax_p.text(
-                    v + xmax * 0.015,
+                    txt_x,
                     y,
                     " ".join(parts),
                     ha="left",
@@ -1854,7 +1881,9 @@ def top_bottom_sites_plot(
                 fontsize=cfg.theme.tick_size,
                 fontweight="bold",
             )
-            ax_p.set_xlim(0, xmax)
+            ax_p.set_xlim(xmin, xmax)
+            if log_scale:
+                format_log_axis(ax_p, "x")
             ax_p.set_title(
                 header,
                 loc="left",
@@ -1870,8 +1899,9 @@ def top_bottom_sites_plot(
         _plot_panel(ax_bot, worst_df, f"Worst {len(worst_df)} Sites", "#c62828")
 
         if show_median_line and not best_df.empty:
+            med_x = reg_median * 1.10 if log_scale else (reg_median + xmax * 0.012)
             ax_top.text(
-                reg_median + xmax * 0.012,
+                med_x,
                 len(best_df) - 0.55,
                 f"{median_label}: {reg_median:g} {unit}".strip(),
                 ha="left",

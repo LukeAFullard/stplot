@@ -24,7 +24,7 @@ def _import_plotly() -> tuple[Any, Any]:
         from plotly.subplots import make_subplots
     except ImportError as exc:
         raise ImportError(
-            'Interactive Plotly charts require plotly. '
+            "Interactive Plotly charts require plotly. "
             'Install with: pip install "stplot[interactive]"'
         ) from exc
     return go, make_subplots
@@ -115,9 +115,7 @@ def grade_matrix(
     shown_in_legend: set[str] = set()
     for col_idx, facet_val in enumerate(facets, start=1):
         sub_facet = (
-            work[work[facet_col].astype(str) == facet_val]
-            if facet_col is not None
-            else work
+            work[work[facet_col].astype(str) == facet_val] if facet_col is not None else work
         )
 
         for band in ordered_bands:

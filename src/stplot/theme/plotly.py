@@ -59,3 +59,72 @@ def build_plotly_template(config: str | Path | Config | None = None) -> dict[str
             },
         }
     }
+
+
+def build_plotly_log_axis(
+    values: Any = None,
+    *,
+    title: str | None = None,
+    showgrid: bool = True,
+    gridcolor: str | None = None,
+    gridwidth: float | None = None,
+    min_val: float | None = None,
+    max_val: float | None = None,
+) -> dict[str, Any]:
+    """Build a Plotly log-axis layout dict with clean plain-number decade ticks.
+
+    Avoids Plotly's awkward ``10k`` / ``2`` / ``5`` / ``1e-3`` log ticks by generating
+    explicit ``tickvals`` and plain ``ticktext`` (e.g., ``0.001``, ``0.01``, ``0.1``,
+    ``1``, ``10``, ``100``, ``1,000``). Adds ``2×`` and ``5×`` intermediate ticks when
+    the data spans fewer than 2 orders of magnitude.
+    """
+    import math
+
+    import numpy as np
+
+    from stplot.theme.mpl import format_log_value
+
+    cfg_axis: dict[str, Any] = {
+        "type": "log",
+        "showgrid": showgrid,
+        "zeroline": False,
+        "minor": {"ticks": "outside", "showgrid": False},
+    }
+    if title is not None:
+        cfg_axis["title"] = title
+    if gridcolor is not None:
+        cfg_axis["gridcolor"] = gridcolor
+    if gridwidth is not None:
+        cfg_axis["gridwidth"] = gridwidth
+
+    pos_vals: list[float] = []
+    if values is not None:
+        arr = np.asarray(values, dtype=float)
+        arr = arr[np.isfinite(arr) & (arr > 0)]
+        pos_vals.extend(arr.tolist())
+    if min_val is not None and min_val > 0:
+        pos_vals.append(float(min_val))
+    if max_val is not None and max_val > 0:
+        pos_vals.append(float(max_val))
+
+    if pos_vals:
+        lo = min(pos_vals)
+        hi = max(pos_vals)
+        d_lo = math.floor(math.log10(lo))
+        d_hi = math.ceil(math.log10(hi))
+        span = d_hi - d_lo
+        subs = (1.0, 2.0, 5.0) if span <= 2 else (1.0,)
+        tickvals: list[float] = []
+        for exp in range(d_lo, d_hi + 1):
+            base = 10.0**exp
+            for s in subs:
+                v = base * s
+                if lo * 0.5 <= v <= hi * 2.0:
+                    tickvals.append(v)
+        if not tickvals:
+            tickvals = [10.0**exp for exp in range(d_lo, d_hi + 1)]
+        cfg_axis["tickmode"] = "array"
+        cfg_axis["tickvals"] = tickvals
+        cfg_axis["ticktext"] = [format_log_value(v) for v in tickvals]
+
+    return cfg_axis

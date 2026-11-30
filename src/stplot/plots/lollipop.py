@@ -24,7 +24,7 @@ def _import_plotly_go() -> Any:
         import plotly.graph_objects as go
     except ImportError as exc:
         raise ImportError(
-            'Interactive Plotly charts require plotly. '
+            "Interactive Plotly charts require plotly. "
             'Install with: pip install "stplot[interactive]"'
         ) from exc
     return go
@@ -44,6 +44,7 @@ def state_lollipop(
     ylabel: str = "Site Name",
     legend_title: str = "NOF Grade",
     marker_size: int = 11,
+    log_scale: bool = False,
     height: int | None = None,
     config: str | Path | Config | None = None,
 ) -> Any:
@@ -57,6 +58,8 @@ def state_lollipop(
     Returns:
         ``plotly.graph_objects.Figure`` instance.
     """
+    from stplot.theme.plotly import build_plotly_log_axis
+
     go = _import_plotly_go()
     cfg = ensure_config(config)
 
@@ -69,16 +72,23 @@ def state_lollipop(
     resolved_order = resolve_category_order(band_order, cfg, "state_bands")
 
     work = df[[resolved_site, resolved_val, resolved_band]].dropna(subset=[resolved_val]).copy()
+    if log_scale:
+        work = work[pd.to_numeric(work[resolved_val], errors="coerce") > 0].copy()
     # Sort so smallest/best values appear at top when y-axis is reversed (or vice versa)
     work = work.sort_values(by=resolved_val, ascending=not sort_ascending)
 
     fig = go.Figure()
 
-    # Grey lollipop stems from 0 to value
+    # Grey lollipop stems from baseline to value
+    stem_base = (
+        float(pd.to_numeric(work[resolved_val], errors="coerce").min()) * 0.5
+        if (log_scale and not work.empty)
+        else 0.0
+    )
     stem_x: list[float | None] = []
     stem_y: list[str | None] = []
     for _, row in work.iterrows():
-        stem_x.extend([0.0, float(row[resolved_val]), None])
+        stem_x.extend([stem_base, float(row[resolved_val]), None])
         stem_y.extend([str(row[resolved_site]), str(row[resolved_site]), None])
 
     fig.add_trace(
@@ -119,20 +129,32 @@ def state_lollipop(
         )
 
     auto_height = max(420, 24 * len(work) + 140)
-    fig.update_layout(
-        template=build_plotly_template(cfg),
-        title=title,
-        xaxis_title=xlabel or resolved_val,
-        yaxis_title=ylabel,
-        height=height or auto_height,
-        legend={
+    layout_kwargs: dict[str, Any] = {
+        "template": build_plotly_template(cfg),
+        "title": title,
+        "xaxis_title": xlabel or resolved_val,
+        "yaxis_title": ylabel,
+        "height": height or auto_height,
+        "legend": {
             "title": {"text": legend_title},
             "bordercolor": cfg.theme.spine_color,
             "borderwidth": 1,
         },
-        yaxis={"categoryorder": "array", "categoryarray": work[resolved_site].astype(str).tolist()},
-    )
-    fig.add_vline(x=0, line_width=1.2, line_color="#444444")
+        "yaxis": {
+            "categoryorder": "array",
+            "categoryarray": work[resolved_site].astype(str).tolist(),
+        },
+    }
+    if log_scale:
+        layout_kwargs["xaxis"] = build_plotly_log_axis(
+            work[resolved_val],
+            title=xlabel or resolved_val,
+            gridcolor=cfg.theme.grid_color,
+            gridwidth=cfg.theme.grid_width,
+        )
+    fig.update_layout(**layout_kwargs)
+    if not log_scale:
+        fig.add_vline(x=0, line_width=1.2, line_color="#444444")
     return fig
 
 

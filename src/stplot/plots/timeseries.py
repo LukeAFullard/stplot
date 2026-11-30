@@ -15,7 +15,7 @@ from stplot.config import (
     resolve_column,
     resolve_palette,
 )
-from stplot.theme.plotly import build_plotly_template
+from stplot.theme.plotly import build_plotly_log_axis, build_plotly_template
 from stplot.transform.columns import validate_columns
 from stplot.transform.zones import summarise_by_group
 
@@ -195,12 +195,20 @@ def trend_timeseries(
         paper_bgcolor=cfg.theme.background_color,
         height=height,
         xaxis={"showgrid": False},
-        yaxis={
-            "type": "log" if log_scale else "linear",
-            "showgrid": True,
-            "gridcolor": cfg.theme.grid_color,
-            "gridwidth": cfg.theme.grid_width,
-        },
+        yaxis=(
+            build_plotly_log_axis(
+                work[value_col],
+                gridcolor=cfg.theme.grid_color,
+                gridwidth=cfg.theme.grid_width,
+            )
+            if log_scale
+            else {
+                "type": "linear",
+                "showgrid": True,
+                "gridcolor": cfg.theme.grid_color,
+                "gridwidth": cfg.theme.grid_width,
+            }
+        ),
     )
     return fig
 
@@ -487,16 +495,24 @@ def state_over_time(
     else:
         resolved_title = title
 
-    y_axis_cfg: dict[str, Any] = {
-        "showgrid": True,
-        "gridcolor": "rgba(255, 255, 255, 0.65)",
-        "gridwidth": 1.1,
-        "zeroline": False,
-    }
     if log_y:
-        y_axis_cfg["type"] = "log"
+        from stplot.theme.plotly import build_plotly_log_axis
+
+        y_axis_cfg = build_plotly_log_axis(
+            work["_val"],
+            showgrid=True,
+            gridcolor="rgba(255, 255, 255, 0.65)",
+            gridwidth=1.1,
+            max_val=y_top,
+        )
     else:
-        y_axis_cfg["range"] = [min(0.0, y_min_data), y_top]
+        y_axis_cfg = {
+            "showgrid": True,
+            "gridcolor": "rgba(255, 255, 255, 0.65)",
+            "gridwidth": 1.1,
+            "zeroline": False,
+            "range": [min(0.0, y_min_data), y_top],
+        }
 
     fig.update_layout(
         template=build_plotly_template(cfg),

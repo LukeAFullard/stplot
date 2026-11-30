@@ -54,7 +54,7 @@ def build_legend_html(
         f'<div style="position:fixed;bottom:30px;left:30px;z-index:9999;'
         f"background:{escape(t.background_color)};color:{escape(t.text_color)};"
         f"font-family:{escape(t.font_family)},sans-serif;font-size:{int(t.legend_size)}px;"
-        f'padding:10px 12px;border:1px solid {escape(t.spine_color)};border-radius:4px;'
+        f"padding:10px 12px;border:1px solid {escape(t.spine_color)};border-radius:4px;"
         f'box-shadow:0 1px 4px rgba(0,0,0,0.15);">'
         f'<div style="font-weight:600;margin-bottom:6px;">{escape(title)}</div>'
         f"{items_html}"

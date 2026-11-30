@@ -275,7 +275,9 @@ def multi_node_barbell(
             )
 
         if log_scale:
-            ax.set_xscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "x")
 
         ax.set_yticks(range(len(labels)))
         ax.set_yticklabels(labels)

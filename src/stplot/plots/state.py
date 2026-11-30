@@ -346,7 +346,9 @@ def state_distribution_plot(
             )
 
         if log_scale:
-            ax.set_yscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "y")
 
         style_axes(
             ax,

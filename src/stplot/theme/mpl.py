@@ -93,3 +93,89 @@ def style_axes(
 
     ax.set_axisbelow(True)
     return ax
+
+
+def format_log_value(val: float, _pos: int | None = None) -> str:
+    """Format a positive log-axis tick value as a clean human-readable number.
+
+    Examples:
+      - ``0.001`` -> ``"0.001"``
+      - ``0.01`` -> ``"0.01"``
+      - ``1.0`` -> ``"1"``
+      - ``100.0`` -> ``"100"``
+      - ``1000.0`` -> ``"1,000"``
+      - ``10000.0`` -> ``"10,000"``
+    """
+    import math
+
+    if val <= 0 or math.isnan(val):
+        return ""
+    if val >= 1000:
+        if abs(val - round(val)) < 1e-6:
+            return f"{int(round(val)):,}"
+        return f"{val:,.2g}"
+    if val >= 1:
+        if abs(val - round(val)) < 1e-6:
+            return f"{int(round(val))}"
+        return f"{val:g}"
+    # Sub-1 values: avoid scientific notation down to 1e-5
+    if val >= 1e-5:
+        formatted = f"{val:.6f}".rstrip("0").rstrip(".")
+        return formatted
+    return f"{val:.1e}"
+
+
+def format_log_axis(
+    ax: Axes,
+    axis: str = "y",
+    *,
+    show_minor_ticks: bool = True,
+    show_minor_grid: bool = False,
+    style: str = "plain",
+) -> Axes:
+    """Apply clean, publication-ready base-10 logarithmic scaling and tick labels to an Axes.
+
+    Replaces scientific ``10^x`` / ``1e-03`` Matplotlib defaults with clean plain numbers
+    (``0.001``, ``0.01``, ``0.1``, ``1``, ``10``, ``100``, ``1,000``) plus crisp unlabeled
+    minor log ticks at 2–9× decades.
+
+    Args:
+        ax: Target Matplotlib Axes.
+        axis: ``"x"``, ``"y"``, or ``"both"``.
+        show_minor_ticks: If True (default), display unlabeled minor log ticks at 2..9.
+        show_minor_grid: If True, draw subtle dotted minor gridlines.
+        style: ``"plain"`` (default, human-readable numbers) or ``"scientific"``.
+
+    Returns:
+        The styled Axes.
+    """
+    import numpy as np
+    from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter
+
+    targets = ["x", "y"] if axis == "both" else [axis.lower()]
+    for target in targets:
+        if target == "x":
+            ax.set_xscale("log")
+            ax_obj = ax.xaxis
+        elif target == "y":
+            ax.set_yscale("log")
+            ax_obj = ax.yaxis
+        else:
+            raise ValueError(f"format_log_axis: axis must be 'x', 'y', or 'both', got '{axis}'.")
+
+        ax_obj.set_major_locator(LogLocator(base=10.0, numticks=12))
+        if style == "plain":
+            ax_obj.set_major_formatter(FuncFormatter(format_log_value))
+
+        if show_minor_ticks:
+            ax_obj.set_minor_locator(
+                LogLocator(base=10.0, subs=np.arange(2, 10) * 0.1, numticks=100)
+            )
+            ax_obj.set_minor_formatter(NullFormatter())
+            if show_minor_grid:
+                ax.grid(True, which="minor", axis=target, linestyle=":", linewidth=0.4, alpha=0.45)
+        else:
+            ax_obj.set_minor_formatter(NullFormatter())
+            ax.tick_params(axis=target, which="minor", length=0)
+
+    return ax

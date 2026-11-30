@@ -161,7 +161,9 @@ def upstream_downstream_comparison(
                         )
 
         if log_scale:
-            ax.set_yscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "y")
 
         ax.set_xticks(range(len(work)))
         ax.set_xticklabels(work[site_col].astype(str), rotation=90, ha="center")
@@ -371,7 +373,9 @@ def upstream_downstream_timeseries(
                         )
 
         if log_scale:
-            ax.set_yscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "y")
 
         ax.set_xticks(x_positions)
         ax.set_xticklabels(work[p_col].astype(str), rotation=90, ha="center")

@@ -87,9 +87,7 @@ def batch_export_by_group(
 
     sig = inspect.signature(plot_fn)
     accepted_params = set(sig.parameters.keys())
-    has_var_kw = any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-    )
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
 
     def _supports(param: str) -> bool:
         return has_var_kw or param in accepted_params

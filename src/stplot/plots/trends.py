@@ -239,7 +239,9 @@ def state_trend_quadrant(
             )
 
         if log_x:
-            ax.set_xscale("log")
+            from stplot.theme.mpl import format_log_axis
+
+            format_log_axis(ax, "x")
 
         ax.margins(x=0.14, y=0.18)
         ax.axvline(x_thresh, color=cfg.theme.text_color, linestyle="--", linewidth=1.1, zorder=2)
