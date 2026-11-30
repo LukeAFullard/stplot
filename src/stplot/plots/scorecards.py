@@ -1725,3 +1725,186 @@ def intervention_spotlight_card(
             )
 
     return fig, ax
+
+
+def top_bottom_sites_plot(
+    df: pd.DataFrame,
+    *,
+    n: int = 5,
+    site_col: str | None = None,
+    value_col: str | None = None,
+    band_col: str | None = None,
+    trend_col: str | None = None,
+    indicator_col: str | None = None,
+    indicator: str | None = None,
+    lower_is_better: bool | None = None,
+    indicator_directions: dict[str, str] | None = None,
+    unit: str = "",
+    show_median_line: bool = True,
+    median_label: str = "Regional Median",
+    palette: dict[str, str] | None = None,
+    palette_name: str = "state_bands",
+    title: str = "Best & Worst Performing Sites",
+    subtitle: str | None = None,
+    xlabel: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, tuple[Axes, Axes]]:
+    """Plot the Best ``n`` and Worst ``n`` sites on a shared scale with a Regional Median line.
+
+    Automatically resolves indicator polarity via ``config.indicator_directions`` (lowest values
+    = Best for DRP/E. coli; highest values = Best for Clarity/MCI) and plots each site colored
+    by its State Band alongside optional directional trend symbols (``↗`` / ``→`` / ``↘``).
+
+    Returns:
+        Tuple of ``(fig, (ax_best, ax_worst))``.
+    """
+    from stplot.transform.tables import select_top_bottom_sites
+
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_val = resolve_column(value_col, cfg, "state_value")
+    r_band = band_col if band_col is not None else cfg.columns.get("state_band")
+    r_trend = trend_col if trend_col is not None else cfg.columns.get("trend_direction")
+    validate_columns(df, [r_site, r_val], context="top_bottom_sites_plot")
+
+    all_vals = pd.to_numeric(df[r_val], errors="coerce").dropna()
+    if all_vals.empty:
+        raise ValueError("top_bottom_sites_plot: No valid numeric values to plot.")
+    reg_median = float(all_vals.median())
+
+    selected = select_top_bottom_sites(
+        df,
+        n=n,
+        value_col=r_val,
+        indicator_col=indicator_col,
+        indicator=indicator,
+        lower_is_better=lower_is_better,
+        indicator_directions=indicator_directions,
+        group_label_col="_rank_grp",
+        config=cfg,
+    )
+    groups = list(dict.fromkeys(selected["_rank_grp"].tolist()))
+    best_df = selected[selected["_rank_grp"] == groups[0]].reset_index(drop=True)
+    worst_df = (
+        selected[selected["_rank_grp"] == groups[1]].reset_index(drop=True)
+        if len(groups) > 1
+        else pd.DataFrame(columns=selected.columns)
+    )
+
+    pal = resolve_palette(palette, cfg, palette_name)
+    sym_map = {"Improving": "↗", "Indeterminate": "→", "Degrading": "↘"}
+    xmax = float(pd.to_numeric(selected[r_val], errors="coerce").max()) * 1.24
+
+    with mpl_theme(cfg):
+        n_rows = max(len(best_df), 1) + max(len(worst_df), 1)
+        fig_h = max(5.2, 0.48 * n_rows + 2.4)
+        fig, (ax_top, ax_bot) = plt.subplots(
+            2,
+            1,
+            figsize=figsize or (10.6, fig_h),
+            sharex=True,
+            gridspec_kw={
+                "height_ratios": [max(len(best_df), 1), max(len(worst_df), 1)],
+                "hspace": 0.34,
+            },
+        )
+
+        def _plot_panel(ax_p: Axes, sub: pd.DataFrame, header: str, accent: str) -> None:
+            if sub.empty:
+                ax_p.axis("off")
+                return
+            ys = np.arange(len(sub))[::-1]
+            vals = pd.to_numeric(sub[r_val], errors="coerce").to_numpy(dtype=float)
+            colors = [
+                pal.get(str(b), cfg.theme.accent_color)
+                for b in (sub[r_band] if (r_band and r_band in sub.columns) else [None] * len(sub))
+            ]
+            ax_p.barh(ys, vals, height=0.62, color=colors, edgecolor="#ffffff", lw=0.8, zorder=3)
+            if show_median_line:
+                ax_p.axvline(
+                    reg_median,
+                    color="#1e2a38",
+                    linestyle="--",
+                    linewidth=1.4,
+                    zorder=4,
+                )
+            for idx, (y, v) in enumerate(zip(ys, vals, strict=True)):
+                parts = [f"{v:g} {unit}".strip()]
+                if r_band and r_band in sub.columns and pd.notna(sub[r_band].iloc[idx]):
+                    parts.append(f"({sub[r_band].iloc[idx]})")
+                if r_trend and r_trend in sub.columns and pd.notna(sub[r_trend].iloc[idx]):
+                    tr = str(sub[r_trend].iloc[idx])
+                    if tr in sym_map:
+                        parts.append(sym_map[tr])
+                ax_p.text(
+                    v + xmax * 0.015,
+                    y,
+                    " ".join(parts),
+                    ha="left",
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    fontweight="bold",
+                    color=cfg.theme.text_color,
+                    zorder=5,
+                )
+            ax_p.set_yticks(ys)
+            ax_p.set_yticklabels(
+                sub[r_site].astype(str).tolist(),
+                fontsize=cfg.theme.tick_size,
+                fontweight="bold",
+            )
+            ax_p.set_xlim(0, xmax)
+            ax_p.set_title(
+                header,
+                loc="left",
+                fontsize=cfg.theme.label_size,
+                fontweight="bold",
+                color=accent,
+                pad=6,
+            )
+            style_axes(ax_p, title=None, config=cfg)
+            ax_p.yaxis.grid(False)
+
+        _plot_panel(ax_top, best_df, f"Best {len(best_df)} Sites", "#2e7d32")
+        _plot_panel(ax_bot, worst_df, f"Worst {len(worst_df)} Sites", "#c62828")
+
+        if show_median_line and not best_df.empty:
+            ax_top.text(
+                reg_median + xmax * 0.012,
+                len(best_df) - 0.55,
+                f"{median_label}: {reg_median:g} {unit}".strip(),
+                ha="left",
+                va="top",
+                fontsize=cfg.theme.caption_size - 0.5,
+                fontweight="bold",
+                color="#1e2a38",
+                bbox={"boxstyle": "round,pad=0.18", "facecolor": "#ffffff", "edgecolor": "#cbd5e1"},
+                zorder=6,
+            )
+
+        ax_bot.set_xlabel(
+            xlabel or f"{r_val} ({unit})" if unit else (xlabel or r_val),
+            fontsize=cfg.theme.label_size,
+            color=cfg.theme.text_color,
+        )
+        fig.suptitle(
+            title,
+            fontsize=cfg.theme.title_size + 1,
+            fontweight=cfg.theme.title_weight,
+            color=cfg.theme.text_color,
+            y=0.98,
+        )
+        if subtitle:
+            fig.text(
+                0.5,
+                0.925,
+                subtitle,
+                ha="center",
+                va="top",
+                fontsize=cfg.theme.subtitle_size,
+                color=cfg.theme.caption_color,
+            )
+        fig.subplots_adjust(left=0.28, right=0.96, top=0.84 if subtitle else 0.89, bottom=0.10)
+
+    return fig, (ax_top, ax_bot)

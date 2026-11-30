@@ -88,6 +88,7 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 47 | State Badge + Sparkline Trend Table | `stplot.plots.state_trend_sparktable` | `matplotlib` | [47_state_trend_sparktable](47_state_trend_sparktable/README.md) |
 | 49 | Point-Source Discharge Impact Card | `stplot.plots.discharge_impact_card` | `matplotlib` | [49_discharge_impact_card](49_discharge_impact_card/README.md) |
 | 57 | Multi-Site State Over Time Comparison | `stplot.plots.state_over_time_comparison` | `plotly` | [57_state_over_time_comparison](57_state_over_time_comparison/README.md) |
+| 60 | Best N & Worst N Sites Spotlight Plot | `stplot.plots.top_bottom_sites_plot` | `matplotlib` | [60_top_bottom_sites_plot](60_top_bottom_sites_plot/README.md) |
 
 ---
 
@@ -101,3 +102,4 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 54 | Pre-Flight Data QA Audit & Full vs Preliminary Split | `stplot.transform.audit_results_data` | `pandas` | [54_data_qa_and_splitting](54_data_qa_and_splitting/README.md) |
 | 55 | Interactive HTML Companion Pack | `stplot.reporting.build_html_companion` | `html` / `plotly` / `folium` | [55_html_companion_pack](55_html_companion_pack/README.md) |
 | 58 | Automated Captions & Monitoring Network Tables | `stplot.reporting.CaptionTracker` | `pandas` / `docxtpl` | [58_captions_and_network_tables](58_captions_and_network_tables/README.md) |
+| 59 | Report Summary Tables (Watchlist, Master, Shifts, Movers) | `stplot.transform.build_exceedance_watchlist_table` | `pandas` | [59_report_summary_tables](59_report_summary_tables/README.md) |

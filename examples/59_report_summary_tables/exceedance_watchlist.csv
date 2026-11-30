@@ -1,0 +1,6 @@
+Site,FMU,Indicator,State,Value,Trend,%/yr,Priority
+Hokio at Lake Horowhenua,Horowhenua,Dissolved Reactive Phosphorus,E,0.044,Degrading,+5.8%,Urgent Action
+Hokio at Lake Horowhenua,Horowhenua,Visual Clarity,D,0.6,Degrading,-4.9%,Urgent Action
+Ōroua at Awahuri,Manawatū,Dissolved Reactive Phosphorus,D,0.029,Degrading,+4.2%,Urgent Action
+Ōroua at Awahuri,Manawatū,Visual Clarity,D,0.9,Degrading,-3.5%,Urgent Action
+Manawatū at Opiki,Manawatū,Dissolved Reactive Phosphorus,D,0.019,Improving,-6.5%,Monitor

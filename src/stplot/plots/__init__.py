@@ -38,6 +38,7 @@ from stplot.plots.scorecards import (
     intervention_spotlight_card,
     rank_bump_chart,
     swim_season_calendar,
+    top_bottom_sites_plot,
     water_quality_stripes,
 )
 from stplot.plots.state import (
@@ -110,6 +111,7 @@ __all__ = [
     "style_summary_table",
     "swim_season_calendar",
     "target_gauge_strip",
+    "top_bottom_sites_plot",
     "trend_diverging_bar",
     "trend_lollipop",
     "trend_timeseries",

@@ -152,7 +152,8 @@ stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 - `add_styled_table(...)` (`python-docx`) — Append color-coded FMU vs Whole Region summary tables with semantic hex cell shading.
 - `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
-- `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)` (`stplot.transform`) — Monitoring network breakdowns (sites, indicators, full/preliminary counts, total & median samples, and FMU × Indicator coverage).
+- `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)` (`stplot.transform`) — Monitoring network, data sufficiency, exceedance watchlist, site master appendix, grade shift, top movers, and Best/Worst *N* site selectors.
+- `top_bottom_sites_plot(...)` (`stplot.plots`) — Best *N* & Worst *N* sites spotlight plot with Regional/FMU Median reference line and auto-detected indicator polarity.
 
 Browse runnable scripts and rendered plot previews in the [Examples Gallery](examples/README.md).
 
