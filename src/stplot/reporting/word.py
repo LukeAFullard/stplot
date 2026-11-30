@@ -169,9 +169,34 @@ def render_docx_report(
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     tpl = DocxTemplate(str(tpl_path))
-    render_ctx: dict[str, Any] = dict(context or {})
-
     widths = figure_widths_mm or {}
+
+    def _resolve_inline_images(obj: Any, key_hint: str = "") -> Any:
+        if isinstance(obj, Path):
+            if not obj.exists():
+                raise FileNotFoundError(f"Figure image for '{key_hint}' not found: {obj}")
+            w_mm = float(widths.get(key_hint, default_figure_width_mm))
+            return InlineImage(tpl, str(obj), width=Mm(w_mm))
+        if isinstance(obj, dict):
+            resolved: dict[str, Any] = {}
+            for k, v in obj.items():
+                if isinstance(v, (str, Path)) and str(k).endswith("_fig") and str(v).strip():
+                    img_p = Path(v)
+                    if not img_p.exists():
+                        raise FileNotFoundError(
+                            f"Figure image for placeholder '{k}' not found: {img_p}"
+                        )
+                    w_mm = float(widths.get(k, default_figure_width_mm))
+                    resolved[k] = InlineImage(tpl, str(img_p), width=Mm(w_mm))
+                else:
+                    resolved[k] = _resolve_inline_images(v, key_hint=str(k))
+            return resolved
+        if isinstance(obj, list):
+            return [_resolve_inline_images(item, key_hint=key_hint) for item in obj]
+        return obj
+
+    render_ctx: dict[str, Any] = _resolve_inline_images(dict(context or {}))
+
     for key, img_path in (figures or {}).items():
         img_file = Path(img_path)
         if not img_file.exists():

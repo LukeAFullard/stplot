@@ -1,9 +1,19 @@
 """Templated Word (.docx) report generation helpers."""
 
+from stplot.reporting.templates import (
+    create_npsfm_report_template,
+    create_one_plan_report_template,
+)
 from stplot.reporting.word import (
     add_styled_table,
     create_starter_docx_template,
     render_docx_report,
 )
 
-__all__ = ["add_styled_table", "create_starter_docx_template", "render_docx_report"]
+__all__ = [
+    "add_styled_table",
+    "create_npsfm_report_template",
+    "create_one_plan_report_template",
+    "create_starter_docx_template",
+    "render_docx_report",
+]

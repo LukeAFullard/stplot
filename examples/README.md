@@ -51,3 +51,9 @@ Self-contained examples for every plot, map, and summary table template in `stpl
 | 45 | State × Trend Management Risk Matrix | `stplot.plots.state_trend_risk_matrix` | `matplotlib` | [45_state_trend_risk_matrix](45_state_trend_risk_matrix/README.md) |
 | 46 | FMU × Indicator State + Trend Overlay Heatmap | `stplot.plots.state_trend_heatmap` | `matplotlib` | [46_state_trend_heatmap](46_state_trend_heatmap/README.md) |
 | 47 | State Badge + Sparkline Trend Table | `stplot.plots.state_trend_sparktable` | `matplotlib` | [47_state_trend_sparktable](47_state_trend_sparktable/README.md) |
+| 48 | Multi-Domain Regional Overview Strip | `stplot.plots.domain_summary_strip` | `matplotlib` | [48_domain_summary_strip](48_domain_summary_strip/README.md) |
+| 49 | Point-Source Discharge Impact Card | `stplot.plots.discharge_impact_card` | `matplotlib` | [49_discharge_impact_card](49_discharge_impact_card/README.md) |
+| 50 | Lake Health & Trophic Status Card | `stplot.plots.lake_health_card` | `matplotlib` | [50_lake_health_card](50_lake_health_card/README.md) |
+| 51 | Estuary & Coastal Health Card | `stplot.plots.estuary_coastal_card` | `matplotlib` | [51_estuary_coastal_card](51_estuary_coastal_card/README.md) |
+| 52 | NPS-FM Regional + FMU Word Report (`.docx`) | `stplot.reporting.create_npsfm_report_template` | `docxtpl` | [52_npsfm_regional_report](52_npsfm_regional_report/README.md) |
+| 53 | Horizons One Plan Regional + FMU/WMS Word Report (`.docx`) | `stplot.reporting.create_one_plan_report_template` | `docxtpl` | [53_one_plan_regional_report](53_one_plan_regional_report/README.md) |

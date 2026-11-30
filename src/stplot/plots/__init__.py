@@ -2,6 +2,12 @@
 
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.batch import batch_export_by_group, slugify
+from stplot.plots.domains import (
+    discharge_impact_card,
+    domain_summary_strip,
+    estuary_coastal_card,
+    lake_health_card,
+)
 from stplot.plots.executive import (
     fmu_factsheet_panel,
     fmu_indicator_heatmap,
@@ -59,7 +65,10 @@ __all__ = [
     "catchment_profile_infographic",
     "catchment_report_card",
     "compliance_dot_matrix",
+    "discharge_impact_card",
+    "domain_summary_strip",
     "ecosystem_flower_plot",
+    "estuary_coastal_card",
     "fmu_factsheet_panel",
     "fmu_indicator_heatmap",
     "fmu_state_map",
@@ -69,6 +78,7 @@ __all__ = [
     "horizontal_proportion_bar",
     "intervention_spotlight_card",
     "kpi_summary_cards",
+    "lake_health_card",
     "multi_node_barbell",
     "pass_fail_bar",
     "pass_fail_donuts",
