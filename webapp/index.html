@@ -1188,10 +1188,23 @@ def _init_state() -> None:
 _init_state()
 
 
+def _config_to_dict(cfg: stp.Config) -> dict[str, Any]:
+    from dataclasses import asdict
+
+    data = asdict(cfg)
+    if "theme" in data and "default_figsize" in data["theme"]:
+        data["theme"]["default_figsize"] = list(data["theme"]["default_figsize"])
+    if "figure_sizes" in data:
+        data["figure_sizes"] = {k: list(v) for k, v in data["figure_sizes"].items()}
+    return data
+
+
 def _get_config() -> stp.Config:
     if st.session_state["config_dict"] is not None:
         base = stp.load_config(st.session_state["preset_name"])
-        merged = stp.config.merge_config_dicts(base.to_dict(), st.session_state["config_dict"])
+        merged = stp.config.merge_config_dicts(
+            _config_to_dict(base), st.session_state["config_dict"]
+        )
         return stp.Config.from_dict(merged)
     return stp.load_config(st.session_state["preset_name"])
 
@@ -1442,26 +1455,26 @@ if step == "1. Config":
             "Default figure width (in)",
             min_value=4.0,
             max_value=24.0,
-            value=float(cfg.theme.figsize[0]),
+            value=float(cfg.theme.default_figsize[0]),
         )
         fig_h = ec3.number_input(
             "Default figure height (in)",
             min_value=3.0,
             max_value=20.0,
-            value=float(cfg.theme.figsize[1]),
+            value=float(cfg.theme.default_figsize[1]),
         )
 
     if st.button("Apply Config Changes", type="primary"):
-        updated = cfg.to_dict()
+        updated = _config_to_dict(cfg)
         updated["columns"] = cols_dict
         updated["indicator_directions"] = parsed_dirs
         updated["export"]["dpi"] = int(dpi)
-        updated["theme"]["figsize"] = [float(fig_w), float(fig_h)]
+        updated["theme"]["default_figsize"] = [float(fig_w), float(fig_h)]
         st.session_state["config_dict"] = updated
         st.success("Config updated!")
 
     cfg = _get_config()
-    yaml_str = yaml.safe_dump(cfg.to_dict(), sort_keys=False)
+    yaml_str = yaml.safe_dump(_config_to_dict(cfg), sort_keys=False)
     st.download_button(
         "Download Active Config (YAML)",
         data=yaml_str.encode("utf-8"),
@@ -1714,7 +1727,7 @@ elif step == "3. QA & Prep":
                         st.session_state["work_df"] = stp.transform.assign_zones_spatial(
                             df,
                             st.session_state["boundary_gdf"],
-                            nearest_fallback=snap,
+                            nearest_max_distance=5000.0 if snap else None,
                             config=cfg,
                         )
                         st.success("Assigned zones via spatial join.")
@@ -1754,7 +1767,10 @@ elif step == "3. QA & Prep":
                 st.error(str(exc))
         if dc3.button("Standardize Column Names"):
             try:
-                st.session_state["work_df"] = stp.transform.standardize_columns(df, config=cfg)
+                rename_map = {v: k for k, v in cfg.columns.items() if v in df.columns}
+                st.session_state["work_df"] = stp.transform.standardize_columns(
+                    df, rename_map=rename_map
+                )
                 st.success("Standardized columns.")
             except Exception as exc:
                 st.error(str(exc))

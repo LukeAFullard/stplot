@@ -101,3 +101,44 @@ def test_sample_data_and_headless_plot_smoke(tmp_path: Path) -> None:
         tpl, out_docx, context={"report_title": "Test", "summary_text": "OK"}
     )
     assert out_docx.exists() and out_docx.stat().st_size > 0
+
+
+def test_webapp_stplot_calls_and_registry_params_valid() -> None:
+    """Verify every stp.* call in webapp/app.py and every PlotSpec param matches real signatures."""
+    import ast
+    import inspect
+
+    for name, spec in registry.PLOT_SPECS.items():
+        fn = getattr(stp.plots, name)
+        sig = inspect.signature(fn)
+        valid = set(sig.parameters.keys())
+        has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        if not has_var_kw:
+            for cp in spec.col_params:
+                assert cp.param in valid, f"PlotSpec {name}: unknown col_param {cp.param!r}"
+            for ek in spec.extra_params:
+                assert ek in valid, f"PlotSpec {name}: unknown extra_param {ek!r}"
+
+    tree = ast.parse((WEBAPP_DIR / "app.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        src = ast.unparse(node.func)
+        if not src.startswith("stp."):
+            continue
+        obj = stp
+        for part in src.split(".")[1:]:
+            assert hasattr(obj, part), f"webapp/app.py:{node.lineno}: missing attribute {src}"
+            obj = getattr(obj, part)
+        if callable(obj):
+            sig = inspect.signature(obj)
+            valid = set(sig.parameters.keys())
+            has_var_kw = any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+            if not has_var_kw:
+                for kw in node.keywords:
+                    if kw.arg is not None:
+                        assert kw.arg in valid, (
+                            f"webapp/app.py:{node.lineno}: invalid kwarg {kw.arg!r} for {src}"
+                        )
