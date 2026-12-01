@@ -32,6 +32,7 @@ outputs/
 *.html
 !examples/**/*.png
 !examples/**/*.html
+!webapp/index.html
 
 # OS / IDE
 .DS_Store

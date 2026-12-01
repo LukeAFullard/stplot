@@ -1,0 +1,2490 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+  <title>stplot Studio — In-Browser State &amp; Trends Plotting and Reporting</title>
+  <link
+    rel="stylesheet"
+    href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build/stlite.css"
+  />
+  <script
+    type="module"
+    src="https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build/stlite.js"
+  ></script>
+</head>
+<body>
+  <streamlit-app>
+    <app-requirements>
+stplot[all]
+fiona
+    </app-requirements>
+    <app-file name="registry.py">
+"""Central registry of stplot public APIs for the stlite browser application.
+
+Every public symbol in ``stplot.io``, ``stplot.transform``, ``stplot.plots``, and
+``stplot.reporting`` must appear either in one of the registries below or in
+``NOT_APPLICABLE`` (with a reason). ``tests/test_webapp_registry.py`` enforces
+this invariant so new library features are never silently omitted from the app.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ColumnParam:
+    """Mapping from a function's column keyword argument to a config key."""
+
+    param: str
+    config_key: str | None = None
+    label: str = ""
+    optional: bool = True
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    """Declarative specification for a plot, map, infographic, or styled table."""
+
+    name: str
+    label: str
+    category: str
+    backend: str  # "matplotlib" | "plotly" | "folium" | "table"
+    description: str
+    data_kind: str = "state"  # "state" | "trend" | "paired" | "timeseries" | "spatial" | "custom"
+    col_params: tuple[ColumnParam, ...] = ()
+    extra_params: dict[str, Any] = field(default_factory=dict)
+
+
+PLOT_SPECS: dict[str, PlotSpec] = {
+    # ------------------------------------------------------------------
+    # State & Compliance
+    # ------------------------------------------------------------------
+    "state_band_bar": PlotSpec(
+        name="state_band_bar",
+        label="State Band Stacked Bar",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Stacked state band counts or percentages by FMU/zone.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"normalize": True, "horizontal": False},
+    ),
+    "pass_fail_bar": PlotSpec(
+        name="pass_fail_bar",
+        label="Pass / Fail Stacked Bar (One Plan)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="100% stacked Pass/Fail bars by variable with n totals and % labels.",
+        col_params=(
+            ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
+        ),
+        extra_params={"show_n": True},
+    ),
+    "pass_fail_donuts": PlotSpec(
+        name="pass_fail_donuts",
+        label="Pass / Fail Donut Grid",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Small-multiple Pass/Fail donut charts with wrapped center labels.",
+        col_params=(
+            ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
+        ),
+        extra_params={"ncols": 3},
+    ),
+    "compliance_dot_matrix": PlotSpec(
+        name="compliance_dot_matrix",
+        label="Compliance Dot Matrix",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Site x Indicator compliance dot matrix encoding Pass/Fail and Interim status.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Result / Band column", optional=False),
+            ColumnParam("interim_col", None, "Interim flag column (optional)", optional=True),
+        ),
+    ),
+    "horizontal_proportion_bar": PlotSpec(
+        name="horizontal_proportion_bar",
+        label="Horizontal Proportion Bar",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Sorted horizontal 100% stacked bar with (n = XX) labels.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group column", optional=False),
+            ColumnParam("category_col", "state_band", "Category / Band column", optional=False),
+        ),
+        extra_params={"show_n_in_label": True},
+    ),
+    "state_distribution_plot": PlotSpec(
+        name="state_distribution_plot",
+        label="State Distribution (Box + Strip over NOF Bands)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Box + strip distributions across groups overlaid on pastel NOF band shading.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "state_lollipop": PlotSpec(
+        name="state_lollipop",
+        label="State Lollipop (Interactive Plotly)",
+        category="State & Compliance",
+        backend="plotly",
+        description="Sorted horizontal state value lollipop colored by NOF grade.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"sort_ascending": True, "log_scale": False},
+    ),
+    "top_bottom_sites_plot": PlotSpec(
+        name="top_bottom_sites_plot",
+        label="Best N & Worst N Sites Spotlight",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Best N and Worst N performing sites with Regional/FMU Median reference line.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("trend_col", "trend_confidence", "Trend column (optional)", optional=True),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=True),
+        ),
+        extra_params={"n": 5, "log_scale": False, "show_median_line": True},
+    ),
+    "style_summary_table": PlotSpec(
+        name="style_summary_table",
+        label="Styled FMU vs Region Summary Table",
+        category="State & Compliance",
+        backend="table",
+        description="Semantic color-coded FMU vs Whole Region HTML summary table.",
+    ),
+    # ------------------------------------------------------------------
+    # Trends & Time Series
+    # ------------------------------------------------------------------
+    "trend_diverging_bar": PlotSpec(
+        name="trend_diverging_bar",
+        label="Trend Diverging Stacked Bar (LAWA-style)",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="LAWA-style diverging trend stacked bars centered around 0%.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("direction_col", "trend_confidence", "Trend column", optional=False),
+        ),
+        extra_params={"auto_derive_direction": True, "show_n": True},
+    ),
+    "trend_lollipop": PlotSpec(
+        name="trend_lollipop",
+        label="Trend Lollipop (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Diverging horizontal trend lollipop colored by 3-level trend direction.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "trend_slope", "Slope / % change column", optional=False),
+            ColumnParam("direction_col", "trend_confidence", "Trend column", optional=False),
+        ),
+        extra_params={"auto_derive_direction": True},
+    ),
+    "trend_timeseries": PlotSpec(
+        name="trend_timeseries",
+        label="Trend Time Series (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Observations (with censored markers) overlaid with pre-computed Sen slope & CI.",
+        data_kind="timeseries",
+        col_params=(
+            ColumnParam("date_col", None, "Date column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("censored_col", None, "Censored flag column (optional)", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "barbell_plot": PlotSpec(
+        name="barbell_plot",
+        label="2-Period Barbell Plot",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Horizontal 2-node barbell comparing Start vs End values per site/group.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("start_col", None, "Start value column", optional=False),
+            ColumnParam("end_col", None, "End value column", optional=False),
+        ),
+        extra_params={"show_delta": True},
+    ),
+    "multi_node_barbell": PlotSpec(
+        name="multi_node_barbell",
+        label="Multi-Period Barbell Plot",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Multi-node horizontal barbell across 3+ historical periods.",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "slopegraph": PlotSpec(
+        name="slopegraph",
+        label="2-Period Slopegraph",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Before/after slopegraph highlighting value and rank shifts.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("start_col", None, "Start value column", optional=False),
+            ColumnParam("end_col", None, "End value column", optional=False),
+        ),
+        extra_params={"higher_is_better": False},
+    ),
+    "grade_matrix": PlotSpec(
+        name="grade_matrix",
+        label="NOF Grade Matrix (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Single-site or faceted tile grid of NOF grades across attributes & rolling periods.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam(
+                "attribute_col", "indicator", "Attribute / Indicator column", optional=False
+            ),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("facet_col", "site_id", "Facet column (optional)", optional=True),
+        ),
+    ),
+    "grade_summary_over_time": PlotSpec(
+        name="grade_summary_over_time",
+        label="Grade Proportions Over Time (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="100% stacked NOF grade proportions across rolling periods with n totals.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"show_n": True},
+    ),
+    "state_over_time": PlotSpec(
+        name="state_over_time",
+        label="State Over Time Trajectory (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Rolling 5-year state trajectory over pastel NOF bands with grade markers.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"log_y": False},
+    ),
+    "state_over_time_comparison": PlotSpec(
+        name="state_over_time_comparison",
+        label="Multi-Site State Over Time Comparison (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Side-by-side multi-site rolling 5-year state trajectories over NOF bands.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+        ),
+        extra_params={"log_y": False},
+    ),
+    "grade_transition_sankey": PlotSpec(
+        name="grade_transition_sankey",
+        label="Grade Transition Sankey (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Sankey flow diagram of site grade changes between two periods.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("from_col", None, "Baseline grade column", optional=False),
+            ColumnParam("to_col", None, "Current grade column", optional=False),
+        ),
+    ),
+    # ------------------------------------------------------------------
+    # Combined State + Trend
+    # ------------------------------------------------------------------
+    "state_trend_quadrant": PlotSpec(
+        name="state_trend_quadrant",
+        label="State vs Trend Priority Quadrant",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="4-quadrant State vs Trend management prioritization scatter.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("state_col", "value", "State value column", optional=False),
+            ColumnParam("trend_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("label_col", "site_id", "Site label column", optional=True),
+        ),
+        extra_params={"log_x": False},
+    ),
+    "state_trend_butterfly": PlotSpec(
+        name="state_trend_butterfly",
+        label="State & Trend Butterfly Chart",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Mirrored butterfly showing State bands (left) and Trend directions (right).",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_lollipop": PlotSpec(
+        name="state_trend_lollipop",
+        label="State + Trend Velocity-Arrow Lollipop",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Site state lollipop with directional velocity arrows showing projected trend.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "State value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("slope_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend direction column", optional=True),
+        ),
+        extra_params={"horizon_years": 5.0},
+    ),
+    "state_trend_risk_matrix": PlotSpec(
+        name="state_trend_risk_matrix",
+        label="State x Trend Risk Triage Matrix",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="2D management risk triage matrix crossing NOF State bands with Trend directions.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_heatmap": PlotSpec(
+        name="state_trend_heatmap",
+        label="State + Trend Overlay Heatmap",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="FMU x Indicator pass-rate heatmap overlaid with net trend arrows.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_sparktable": PlotSpec(
+        name="state_trend_sparktable",
+        label="State & Trend Sparkline Summary Table",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Publication table combining current grade pill, trend arrow, and inline sparklines.",
+        data_kind="timeseries",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Site / Label column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("slope_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend direction column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+        ),
+    ),
+    # ------------------------------------------------------------------
+    # Discharges (Upstream / Downstream)
+    # ------------------------------------------------------------------
+    "upstream_downstream_comparison": PlotSpec(
+        name="upstream_downstream_comparison",
+        label="Upstream vs Downstream Paired Comparison",
+        category="Discharges",
+        backend="matplotlib",
+        description="Paired Upstream (▲) vs Downstream (▼) comparison with NOF grades inside markers.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("site_col", None, "Discharge site column", optional=False),
+            ColumnParam("upstream_val_col", None, "Upstream value column", optional=False),
+            ColumnParam("downstream_val_col", None, "Downstream value column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=True),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=True),
+            ColumnParam("group_col", "zone", "District / Group column (optional)", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "upstream_downstream_timeseries": PlotSpec(
+        name="upstream_downstream_timeseries",
+        label="Upstream vs Downstream Time Series",
+        category="Discharges",
+        backend="matplotlib",
+        description="Rolling-period Upstream vs Downstream trajectories over pastel NOF bands.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("upstream_val_col", None, "Upstream value column", optional=False),
+            ColumnParam("downstream_val_col", None, "Downstream value column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=True),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "discharge_impact_card": PlotSpec(
+        name="discharge_impact_card",
+        label="Consented Discharge Impact Card",
+        category="Discharges",
+        backend="matplotlib",
+        description="Executive impact card comparing Upstream vs Downstream grades per indicator.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=False),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=False),
+            ColumnParam("upstream_value_col", None, "Upstream value column", optional=True),
+            ColumnParam("downstream_value_col", None, "Downstream value column", optional=True),
+        ),
+        extra_params={
+            "discharge_name": "Consented Discharge",
+            "receiving_water": "Receiving River",
+        },
+    ),
+    # ------------------------------------------------------------------
+    # Maps
+    # ------------------------------------------------------------------
+    "fmu_state_map": PlotSpec(
+        name="fmu_state_map",
+        label="Interactive FMU State Map (Folium)",
+        category="Maps",
+        backend="folium",
+        description="Interactive Leaflet/Folium map with automatic NZTM -> WGS84 reprojection.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("x_col", "x", "X / Easting / Lon column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing / Lat column", optional=False),
+        ),
+    ),
+    "static_fmu_map": PlotSpec(
+        name="static_fmu_map",
+        label="Static Publication FMU Map (300 DPI)",
+        category="Maps",
+        backend="matplotlib",
+        description="Static 300-DPI publication map (state circles or trend triangles) with north arrow & scale bar.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("category_col", "state_band", "Category / Band column", optional=False),
+            ColumnParam("x_col", "x", "X / Easting column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=False),
+        ),
+        extra_params={"mode": "state", "show_north_arrow": True, "show_scale_bar": True},
+    ),
+    "state_trend_map": PlotSpec(
+        name="state_trend_map",
+        label="Combined State + Trend Map (Color + Shape)",
+        category="Maps",
+        backend="matplotlib",
+        description="Publication map encoding State grade by color and Trend direction by marker shape.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("x_col", "x", "X / Easting column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "publication_map": PlotSpec(
+        name="publication_map",
+        label="Editorial Publication Map (with Context & Callouts)",
+        category="Maps",
+        backend="matplotlib",
+        description="Editorial regional/FMU map with polygon highlighting, rivers, towns, and sites.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_category_col", "state_band", "Site category column", optional=True),
+            ColumnParam("x_col", "x", "X / Easting column", optional=True),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=True),
+        ),
+        extra_params={"mode": "state"},
+    ),
+    # ------------------------------------------------------------------
+    # Scorecards, Infographics & Executive Panels
+    # ------------------------------------------------------------------
+    "ecosystem_flower_plot": PlotSpec(
+        name="ecosystem_flower_plot",
+        label="Ecosystem Health Flower Plot",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Petal/flower infographic showing multi-indicator health scores around a center grade.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("score_col", "value", "Score (0-100) column", optional=True),
+            ColumnParam("grade_col", "state_band", "Grade column", optional=True),
+        ),
+    ),
+    "water_quality_stripes": PlotSpec(
+        name="water_quality_stripes",
+        label="Water Quality Stripes",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Warming-stripes style timeline of NOF grades per site or FMU.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("entity_col", "site_id", "Site / Entity column", optional=False),
+        ),
+        extra_params={"minimal": False, "show_legend": True},
+    ),
+    "bullet_scorecard": PlotSpec(
+        name="bullet_scorecard",
+        label="Multi-Metric Bullet Scorecard",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Compact bullet chart comparing indicator values against target benchmarks.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("target_col", None, "Target column (optional)", optional=True),
+        ),
+    ),
+    "beeswarm_nof_plot": PlotSpec(
+        name="beeswarm_nof_plot",
+        label="NOF Beeswarm Plot",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Non-overlapping site beeswarm overlaid on NOF band thresholds & NBL line.",
+        col_params=(
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=True),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "rank_bump_chart": PlotSpec(
+        name="rank_bump_chart",
+        label="FMU / Site Rank Bump Chart",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Ranking trajectory across historical periods for FMUs or sites.",
+        col_params=(
+            ColumnParam("entity_col", "zone", "Entity / FMU column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Value / Rank column", optional=False),
+        ),
+        extra_params={"higher_is_better": True},
+    ),
+    "swim_season_calendar": PlotSpec(
+        name="swim_season_calendar",
+        label="Swim Season Suitability Calendar",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Season x Month recreational bathing suitability heatmap calendar.",
+        data_kind="custom",
+        col_params=(
+            ColumnParam("season_col", None, "Season column", optional=False),
+            ColumnParam("month_col", None, "Month column", optional=False),
+            ColumnParam("status_col", "state_band", "Status / Grade column", optional=False),
+        ),
+        extra_params={"show_season_summary": True},
+    ),
+    "intervention_spotlight_card": PlotSpec(
+        name="intervention_spotlight_card",
+        label="Intervention Before/After Spotlight Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Before-and-after executive card highlighting a catchment intervention outcome.",
+        data_kind="custom",
+        extra_params={
+            "site_name": "Demo Site",
+            "intervention_title": "Riparian Planting & Upgrade",
+            "indicator_label": "E. coli",
+            "before_grade": "D",
+            "after_grade": "B",
+            "before_value": 620.0,
+            "after_value": 180.0,
+            "unit": "cfu/100mL",
+        },
+    ),
+    "catchment_profile_infographic": PlotSpec(
+        name="catchment_profile_infographic",
+        label="Longitudinal Catchment Profile",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Headwaters-to-coast longitudinal river profile colored by NOF grade.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("order_col", None, "Distance / Order column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+        ),
+    ),
+    "site_report_card": PlotSpec(
+        name="site_report_card",
+        label="Single-Site Report Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Clean single-site scorecard showing all indicator grades, values, and trends.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=True),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+        ),
+        extra_params={"site_name": "Site A", "fmu_name": "FMU", "period": "2020-2025"},
+    ),
+    "catchment_report_card": PlotSpec(
+        name="catchment_report_card",
+        label="Catchment / FMU Report Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Multi-indicator catchment summary report card with band distributions.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"catchment_name": "Catchment Summary", "period": "2020-2025"},
+    ),
+    "waffle_infographic": PlotSpec(
+        name="waffle_infographic",
+        label="10x10 Waffle Infographic",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="100-tile waffle chart showing proportional grade breakdown.",
+        data_kind="custom",
+        extra_params={"rows": 10, "cols": 10},
+    ),
+    "target_gauge_strip": PlotSpec(
+        name="target_gauge_strip",
+        label="Target Gauge Strip",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Row of semicircle compliance gauges against a target percentage.",
+        data_kind="custom",
+        extra_params={"target_pct": 80.0},
+    ),
+    "kpi_summary_cards": PlotSpec(
+        name="kpi_summary_cards",
+        label="KPI Summary Cards",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Executive headline KPI strip summarizing key network metrics.",
+        data_kind="custom",
+    ),
+    "fmu_indicator_heatmap": PlotSpec(
+        name="fmu_indicator_heatmap",
+        label="FMU x Indicator Compliance Heatmap",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Color-coded matrix of pass rates or summary metrics across FMUs & indicators.",
+        col_params=(
+            ColumnParam("fmu_col", "zone", "FMU column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("value_col", "state_band", "Band / Value column", optional=False),
+        ),
+    ),
+    "fmu_factsheet_panel": PlotSpec(
+        name="fmu_factsheet_panel",
+        label="FMU One-Page Factsheet Panel",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Combined map + state + trend one-page executive factsheet for an FMU.",
+        data_kind="spatial",
+    ),
+    "regional_infographic_poster": PlotSpec(
+        name="regional_infographic_poster",
+        label="Regional Infographic Poster",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Full-page regional poster combining KPIs, map, waffle chart, and key takeaways.",
+        data_kind="spatial",
+    ),
+    # ------------------------------------------------------------------
+    # Multi-Domain Reporting Cards
+    # ------------------------------------------------------------------
+    "domain_summary_strip": PlotSpec(
+        name="domain_summary_strip",
+        label="Multi-Domain Summary Strip",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Executive horizontal strip comparing Rivers, Lakes, Estuaries, Coastal & Discharges.",
+        data_kind="custom",
+    ),
+    "lake_health_card": PlotSpec(
+        name="lake_health_card",
+        label="Lake Health & TLI Card",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Dedicated Lake scorecard with Trophic Level Index (TLI) gauge and NOF attributes.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=True),
+        ),
+        extra_params={"lake_name": "Lake Horowhenua", "fmu_name": "Horowhenua", "tli_score": 5.4},
+    ),
+    "estuary_coastal_card": PlotSpec(
+        name="estuary_coastal_card",
+        label="Estuary / Coastal Health Card",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Dedicated Estuary or Coastal bathing scorecard with metric bars and swim strip.",
+        col_params=(
+            ColumnParam("metric_col", "indicator", "Metric column", optional=False),
+            ColumnParam("score_col", "value", "Score (0-100) column", optional=True),
+            ColumnParam("grade_col", "state_band", "Grade column", optional=True),
+        ),
+        extra_params={
+            "site_name": "Manawatū Estuary",
+            "domain_type": "Estuary",
+            "overall_grade": "C",
+        },
+    ),
+}
+
+# Public API registries for non-plot subpackages (used by coverage test & app steps)
+IO_REGISTRY: dict[str, str] = {
+    "read_results": "Step 2 — Upload CSV / Excel / Parquet results",
+    "merge_period_files": "Step 2 — Multi-period file uploader & merger",
+    "read_spatial": "Step 2 — Upload GeoJSON / GeoPackage / Shapefile boundary",
+}
+
+TRANSFORM_REGISTRY: dict[str, str] = {
+    "audit_results_data": "Step 3 — Pre-flight QA audit panel",
+    "split_full_and_preliminary": "Step 3 — Full vs Preliminary split toggle",
+    "filter_sites": "Step 3 — Interactive multi-facet filter controls",
+    "split_by_site_group": "Step 3 — Split dataset by site type or status",
+    "merge_state_and_trends": "Step 2 — Separate State + Trend file merger",
+    "combine_period_dataframes": "Step 2 — Multi-period DataFrame stacker",
+    "assign_zones": "Step 3 — Assign zones via lookup table upload",
+    "assign_zones_spatial": "Step 3 — Assign zones via spatial boundary join",
+    "override_site_zones": "Step 3 — Per-site manual zone override editor",
+    "derive_pass_fail": "Step 3 — Derive One Plan Pass/Fail/Insufficient labels",
+    "derive_trend_direction_3level": "Step 3 — Derive 3-level Improving/Indeterminate/Degrading",
+    "pair_upstream_downstream": "Step 3 — Pair long-format u/s & d/s records",
+    "order_categories": "Step 3 — Apply canonical category ordering",
+    "apply_display_labels": "Step 3 — Apply display labels from config",
+    "standardize_columns": "Step 3 — Standardize column names to canonical schema",
+    "summarise_by_group": "Step 3 — Group summary aggregation",
+    "validate_columns": "Step 3 — Column presence validation check",
+    "build_fmu_vs_region_table": "Step 5 — FMU vs Whole Region summary table",
+    "build_network_summary_table": "Step 5 — Monitoring network summary table",
+    "build_data_sufficiency_table": "Step 5 — Data sufficiency & sample count table",
+    "build_indicator_coverage_table": "Step 5 — Indicator coverage matrix",
+    "build_exceedance_watchlist_table": "Step 5 — Exceedance / D-band & Fail watchlist",
+    "build_site_master_table": "Step 5 — Site master appendix table",
+    "build_grade_change_table": "Step 5 — Period-to-period grade shift table",
+    "build_top_movers_table": "Step 5 — Top improving & degrading sites table",
+    "select_top_bottom_sites": "Step 5 — Best N & Worst N sites selector",
+}
+
+REPORTING_REGISTRY: dict[str, str] = {
+    "create_npsfm_report_template": "Step 6 — Generate/download NPS-FM Word template",
+    "create_one_plan_report_template": "Step 6 — Generate/download One Plan Word template",
+    "create_starter_docx_template": "Step 6 — Generate/download minimal starter Word template",
+    "render_docx_report": "Step 6 — Render populated Word (.docx) report for download",
+    "add_styled_table": "Step 6 — Append color-coded summary tables to Word report",
+    "build_html_companion": "Step 6 — Build & download interactive HTML Companion Pack",
+    "CaptionTracker": "Step 6 — Sequential Figure/Table caption numbering",
+    "generate_figure_caption": "Step 4 & 6 — Auto-generate data-driven figure captions",
+}
+
+PLOT_HELPERS_REGISTRY: dict[str, str] = {
+    "save_figure": "Step 4 & 7 — Export Matplotlib/Plotly/Folium figures",
+    "batch_export_by_group": "Step 7 — Batch-generate figures per FMU/group into ZIP",
+}
+
+# Explicit, justified exclusions from interactive UI controls
+NOT_APPLICABLE: dict[str, dict[str, str]] = {
+    "transform": {
+        "AuditReport": "Return dataclass of audit_results_data (displayed in Step 3 QA panel).",
+    },
+    "plots": {
+        "slugify": "Internal filename sanitization helper used automatically on downloads.",
+    },
+}
+
+
+def categories() -> list[str]:
+    """Return ordered unique plot categories."""
+    seen: list[str] = []
+    for spec in PLOT_SPECS.values():
+        if spec.category not in seen:
+            seen.append(spec.category)
+    return seen
+
+
+def specs_by_category(category: str) -> list[PlotSpec]:
+    """Return PlotSpecs belonging to ``category``."""
+    return [s for s in PLOT_SPECS.values() if s.category == category]
+
+    </app-file>
+    <app-file name="sample_data.py">
+"""Deterministic synthetic example datasets and configs for the stplot web app.
+
+Provides zero-upload starter datasets for both built-in presets
+(``npsfm_lawa`` and ``horizons_one_plan``) plus paired discharge,
+time-series, and synthetic FMU polygon fixtures.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+def make_npsfm_example() -> dict[str, object]:
+    """Return synthetic NPS-FM / LAWA state, trend, paired, timeseries, and boundary data."""
+    rng = np.random.default_rng(42)
+
+    fmus = [
+        ("Manawatū", 1815000, 5525000),
+        ("Rangitīkei", 1805000, 5565000),
+        ("Whanganui", 1775000, 5580000),
+        ("Horowhenua", 1790000, 5495000),
+    ]
+    indicators = [
+        ("DRP", "lower_is_better", [0.004, 0.012, 0.025, 0.048]),
+        ("ECOLI", "lower_is_better", [80, 220, 480, 920]),
+        ("NO3", "lower_is_better", [0.4, 1.5, 3.2, 7.8]),
+        ("CLAR", "higher_is_better", [3.2, 1.9, 1.2, 0.6]),
+        ("MCI", "higher_is_better", [132, 114, 96, 78]),
+    ]
+    periods = ["2015-2020", "2018-2023", "2020-2025"]
+    trend_confs = [
+        "Virtually certain improving",
+        "Very likely improving",
+        "Likely improving",
+        "As likely as not",
+        "Likely degrading",
+        "Very likely degrading",
+    ]
+    grades = ["A", "B", "C", "D"]
+
+    rows = []
+    site_counter = 1
+    for fmu, cx, cy in fmus:
+        for s_idx in range(4):
+            site_name = f"{fmu} Site {s_idx + 1}"
+            x = cx + rng.uniform(-12000, 12000)
+            y = cy + rng.uniform(-12000, 12000)
+            site_type = "Lake" if (fmu == "Horowhenua" and s_idx == 3) else "River"
+            status = "Impact" if s_idx == 3 else "RepSite"
+            base_g = min(3, s_idx)
+
+            for ind, direction, ref_vals in indicators:
+                for p_idx, period in enumerate(periods):
+                    shift = (
+                        -1 if (p_idx == 2 and s_idx in (1, 2) and ind in ("DRP", "ECOLI")) else 0
+                    )
+                    g_idx = int(np.clip(base_g + shift, 0, 3))
+                    grade = grades[g_idx]
+                    val = float(ref_vals[g_idx] * rng.uniform(0.85, 1.15))
+                    conf = trend_confs[(s_idx + p_idx) % len(trend_confs)]
+                    pct_change = float(rng.uniform(-6.5, 6.5))
+                    if "improving" in conf.lower():
+                        pct_change = (
+                            -abs(pct_change) if direction == "lower_is_better" else abs(pct_change)
+                        )
+                    elif "degrading" in conf.lower():
+                        pct_change = (
+                            abs(pct_change) if direction == "lower_is_better" else -abs(pct_change)
+                        )
+                    sen_slope = pct_change / 100.0 * val
+                    filter_ok = not (fmu == "Whanganui" and s_idx == 3 and ind == "MCI")
+                    rows.append(
+                        {
+                            "sID": site_name,
+                            "SiteID": f"S{site_counter:03d}",
+                            "Freshwater.Management.Unit.FMU": fmu,
+                            "Catchment": f"{fmu} Mainstem",
+                            "SiteType": site_type,
+                            "Status": status,
+                            "npID": ind,
+                            "Period": period,
+                            "NOF_Grade": grade,
+                            "Median": round(val, 4),
+                            "nObs": 60 if filter_ok else 24,
+                            "FilterOK": filter_ok,
+                            "DirectionConf": conf,
+                            "AnnualSenSlope": round(sen_slope, 5),
+                            "Percent.annual.change": round(pct_change, 2),
+                            "NZTM.X": round(x, 1),
+                            "NZTM.Y": round(y, 1),
+                            "DistanceKm": round(10.0 + s_idx * 22.5, 1),
+                        }
+                    )
+            site_counter += 1
+
+    state_df = pd.DataFrame(rows)
+
+    # Paired upstream / downstream discharge DataFrame
+    paired_df = pd.DataFrame(
+        [
+            {
+                "DischargeSite": "Palmerston North WWTP",
+                "Freshwater.Management.Unit.FMU": "Manawatū",
+                "Period": "2020-2025",
+                "npID": "DRP",
+                "UpstreamValue": 0.011,
+                "DownstreamValue": 0.024,
+                "UpstreamGrade": "B",
+                "DownstreamGrade": "D",
+            },
+            {
+                "DischargeSite": "Feilding WWTP",
+                "Freshwater.Management.Unit.FMU": "Manawatū",
+                "Period": "2020-2025",
+                "npID": "DRP",
+                "UpstreamValue": 0.014,
+                "DownstreamValue": 0.019,
+                "UpstreamGrade": "C",
+                "DownstreamGrade": "D",
+            },
+            {
+                "DischargeSite": "Marton WWTP",
+                "Freshwater.Management.Unit.FMU": "Rangitīkei",
+                "Period": "2020-2025",
+                "npID": "DRP",
+                "UpstreamValue": 0.008,
+                "DownstreamValue": 0.013,
+                "UpstreamGrade": "A",
+                "DownstreamGrade": "C",
+            },
+            {
+                "DischargeSite": "Levin WWTP",
+                "Freshwater.Management.Unit.FMU": "Horowhenua",
+                "Period": "2020-2025",
+                "npID": "DRP",
+                "UpstreamValue": 0.015,
+                "DownstreamValue": 0.022,
+                "UpstreamGrade": "C",
+                "DownstreamGrade": "D",
+            },
+        ]
+    )
+
+    # Observation time series for trend_timeseries
+    dates = pd.date_range("2016-01-15", periods=60, freq="ME")
+    ts_vals = np.exp(
+        np.linspace(np.log(0.028), np.log(0.014), len(dates)) + rng.normal(0, 0.18, len(dates))
+    )
+    ts_df = pd.DataFrame(
+        {
+            "Date": dates,
+            "Value": np.round(ts_vals, 4),
+            "Censored": ts_vals < 0.010,
+        }
+    )
+
+    # Synthetic FMU polygons (GeoJSON dict; works with or without geopandas)
+    features = []
+    for fmu, cx, cy in fmus:
+        d = 16000
+        coords = [
+            [
+                [cx - d, cy - d],
+                [cx + d, cy - d],
+                [cx + d, cy + d],
+                [cx - d, cy + d],
+                [cx - d, cy - d],
+            ]
+        ]
+        features.append(
+            {
+                "type": "Feature",
+                "properties": {"Freshwater.Management.Unit.FMU": fmu, "FMU": fmu},
+                "geometry": {"type": "Polygon", "coordinates": coords},
+            }
+        )
+    boundary_geojson = {
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "EPSG:2193"}},
+        "features": features,
+    }
+
+    return {
+        "preset": "npsfm_lawa",
+        "state_df": state_df,
+        "paired_df": paired_df,
+        "timeseries_df": ts_df,
+        "boundary_geojson": boundary_geojson,
+        "config_yaml": NPSFM_EXAMPLE_YAML,
+    }
+
+
+def make_one_plan_example() -> dict[str, object]:
+    """Return synthetic Horizons One Plan multi-period compliance dataset."""
+    rng = np.random.default_rng(101)
+    zones = [
+        ("Mana_10a", 1815000, 5525000),
+        ("Rang_3a", 1805000, 5565000),
+        ("Whan_5b", 1775000, 5580000),
+        ("Horo_1a", 1790000, 5495000),
+    ]
+    variables = ["DRP", "SIN", "E. coli", "Clarity", "MCI", "Periphyton"]
+    periods = ["2015-2020", "2020-2025"]
+
+    rows = []
+    for zone, cx, cy in zones:
+        for s_idx in range(4):
+            site_name = f"{zone} Site {s_idx + 1}"
+            x = cx + rng.uniform(-10000, 10000)
+            y = cy + rng.uniform(-10000, 10000)
+            for var in variables:
+                for p_idx, period in enumerate(periods):
+                    n_ok = "OK" if not (s_idx == 3 and var == "Periphyton") else "Insufficient"
+                    passes = bool(rng.random() > (0.38 - 0.08 * p_idx))
+                    val = float(rng.uniform(0.005, 0.05) if var == "DRP" else rng.uniform(10, 400))
+                    rows.append(
+                        {
+                            "Site.Name": site_name,
+                            "Water.management.subzone.One.Plan": zone,
+                            "VarName": var,
+                            "CriteriaName": f"One Plan {var} Target",
+                            "Period": period,
+                            "SitePasses": passes if n_ok == "OK" else None,
+                            "nOK": n_ok,
+                            "Median": round(val, 4),
+                            "nObs": 60 if n_ok == "OK" else 18,
+                            "NZTM.X": round(x, 1),
+                            "NZTM.Y": round(y, 1),
+                        }
+                    )
+
+    df = pd.DataFrame(rows)
+    return {
+        "preset": "horizons_one_plan",
+        "state_df": df,
+        "paired_df": None,
+        "timeseries_df": None,
+        "boundary_geojson": None,
+        "config_yaml": ONE_PLAN_EXAMPLE_YAML,
+    }
+
+
+NPSFM_EXAMPLE_YAML = """name: "npsfm_lawa"
+columns:
+  site_id: "sID"
+  indicator: "npID"
+  state_band: "NOF_Grade"
+  value: "Median"
+  trend_confidence: "DirectionConf"
+  trend_slope: "Percent.annual.change"
+  zone: "Freshwater.Management.Unit.FMU"
+  period: "Period"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+indicator_directions:
+  CLAR: "higher_is_better"
+  MCI: "higher_is_better"
+  QMCI: "higher_is_better"
+  DRP: "lower_is_better"
+  ECOLI: "lower_is_better"
+  NO3: "lower_is_better"
+"""
+
+ONE_PLAN_EXAMPLE_YAML = """name: "horizons_one_plan"
+columns:
+  site_id: "Site.Name"
+  indicator: "VarName"
+  state_band: "PassFail"
+  value: "Median"
+  zone: "Water.management.subzone.One.Plan"
+  period: "Period"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+"""
+
+    </app-file>
+    <app-file name="streamlit_app.py" entrypoint>
+"""stplot Browser App — Serverless Streamlit (stlite) UI for state & trends plotting and reporting.
+
+Runs 100% client-side in the browser via Pyodide/stlite (no data leaves the user's machine)
+or locally via ``streamlit run webapp/app.py``.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import tempfile
+import traceback
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+import yaml
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from registry import PLOT_SPECS, categories, specs_by_category  # noqa: E402
+from sample_data import make_npsfm_example, make_one_plan_example  # noqa: E402
+
+import stplot as stp  # noqa: E402
+
+st.set_page_config(
+    page_title="stplot — State & Trends Studio",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+# ---------------------------------------------------------------------------
+# Session state initialization & helpers
+# ---------------------------------------------------------------------------
+def _init_state() -> None:
+    defaults: dict[str, Any] = {
+        "preset_name": "npsfm_lawa",
+        "config_dict": None,
+        "raw_df": None,
+        "work_df": None,
+        "prelim_df": None,
+        "paired_df": None,
+        "timeseries_df": None,
+        "boundary_gdf": None,
+        "lookup_df": None,
+        "report_figures": [],  # list of dicts: {id, slot, title, caption, png_bytes, kind}
+        "report_tables": [],  # list of dicts: {id, title, caption, df}
+        "plotly_figures_html": [],  # list of dicts for HTML companion
+        "folium_maps_html": [],
+        "last_plotly_meta": None,
+        "plotly_capture_seq": 0,
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+_init_state()
+
+
+def _get_config() -> stp.Config:
+    if st.session_state["config_dict"] is not None:
+        base = stp.load_config(st.session_state["preset_name"])
+        merged = stp.config.merge_config_dicts(base.to_dict(), st.session_state["config_dict"])
+        return stp.Config.from_dict(merged)
+    return stp.load_config(st.session_state["preset_name"])
+
+
+def _read_uploaded_table(uploaded_file: Any, sheet_name: str | int = 0) -> pd.DataFrame:
+    name = uploaded_file.name.lower()
+    raw = uploaded_file.getvalue()
+    with tempfile.NamedTemporaryFile(suffix=Path(name).suffix, delete=False) as tmp:
+        tmp.write(raw)
+        tmp_path = Path(tmp.name)
+    try:
+        if name.endswith((".xlsx", ".xls")):
+            return stp.io.read_results(tmp_path, sheet_name=sheet_name)
+        return stp.io.read_results(tmp_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _read_uploaded_spatial(uploaded_file: Any) -> Any:
+    import geopandas as gpd
+
+    name = uploaded_file.name
+    raw = uploaded_file.getvalue()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="stplot_geo_"))
+    target = tmp_dir / name
+    target.write_bytes(raw)
+    read_target: Path | str = target
+    if name.lower().endswith(".zip"):
+        read_target = f"zip://{target}"
+    try:
+        return stp.io.read_spatial(read_target)
+    except Exception:
+        # Pyodide ships fiona instead of pyogrio
+        return gpd.read_file(read_target, engine="fiona")
+
+
+def _geojson_dict_to_gdf(geojson_dict: dict[str, Any]) -> Any:
+    try:
+        import geopandas as gpd
+
+        crs = geojson_dict.get("crs", {}).get("properties", {}).get("name", "EPSG:2193")
+        return gpd.GeoDataFrame.from_features(geojson_dict["features"], crs=crs)
+    except Exception:
+        return None
+
+
+def _fig_to_bytes(fig: Any, fmt: str = "png", dpi: int = 200) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, dpi=dpi, bbox_inches="tight")
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _extract_period_from_filename(filename: str) -> str:
+    m = re.search(r"(19\d{2}|20\d{2})\s*[-–_]\s*(19\d{2}|20\d{2})", filename)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    return Path(filename).stem
+
+
+def _load_example(preset: str) -> None:
+    bundle = make_npsfm_example() if preset == "npsfm_lawa" else make_one_plan_example()
+    st.session_state["preset_name"] = bundle["preset"]
+    st.session_state["config_dict"] = yaml.safe_load(str(bundle["config_yaml"]))
+    df = bundle["state_df"]
+    if preset == "horizons_one_plan":
+        df = stp.transform.derive_pass_fail(df, config=_get_config())
+    st.session_state["raw_df"] = df.copy()
+    st.session_state["work_df"] = df.copy()
+    st.session_state["prelim_df"] = None
+    st.session_state["paired_df"] = bundle["paired_df"]
+    st.session_state["timeseries_df"] = bundle["timeseries_df"]
+    if bundle["boundary_geojson"] is not None:
+        st.session_state["boundary_gdf"] = _geojson_dict_to_gdf(bundle["boundary_geojson"])
+    else:
+        st.session_state["boundary_gdf"] = None
+
+
+def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: str) -> None:
+    """Render Plotly figure with a 'Capture PNG for Word Report' button using Plotly.toImage."""
+    fig_json = fig.to_json()
+    safe_file = f"{stp.plots.slugify(plot_name)}.png"
+    st.session_state["last_plotly_meta"] = {
+        "slot": f"{stp.plots.slugify(plot_name)}_fig",
+        "title": title or plot_name,
+        "caption": caption,
+        "filename": safe_file,
+    }
+    html = f"""
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8"/>
+      <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+      <style>
+        body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; }}
+        .bar {{ display: flex; gap: 8px; align-items: center; padding: 4px 2px 8px 2px; }}
+        .btn {{
+          background: #1f6feb; color: #fff; border: none; border-radius: 6px;
+          padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+        }}
+        .btn:hover {{ background: #1158c7; }}
+        .msg {{ font-size: 12px; color: #2da44e; font-weight: 500; }}
+      </style>
+    </head>
+    <body>
+      <div class="bar">
+        <button class="btn" id="captureBtn">📸 Capture PNG to Word Report Basket</button>
+        <span class="msg" id="captureMsg"></span>
+      </div>
+      <div id="chart" style="width:100%;height:520px;"></div>
+      <script>
+        const spec = {fig_json};
+        Plotly.newPlot("chart", spec.data, spec.layout, {{responsive: true}});
+        document.getElementById("captureBtn").addEventListener("click", async () => {{
+          const msg = document.getElementById("captureMsg");
+          msg.textContent = "Rendering 2x PNG...";
+          try {{
+            const dataUrl = await Plotly.toImage("chart", {{format: "png", width: 1200, height: 700, scale: 2}});
+            window.parent.postMessage({{
+              type: "stplot-plotly-png",
+              filename: {json.dumps(safe_file)},
+              dataUrl: dataUrl
+            }}, "*");
+            msg.textContent = "Sent PNG to Word Report Basket!";
+          }} catch (err) {{
+            msg.style.color = "#cf222e";
+            msg.textContent = "Capture failed: " + err;
+          }}
+        }});
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html, height=580, scrolling=False)
+
+
+# ---------------------------------------------------------------------------
+# Sidebar Navigation & Quick Actions
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.title("📊 stplot Studio")
+    st.caption(f"v{stp.__version__} · Runs 100% locally in your browser")
+
+    step = st.radio(
+        "Workflow",
+        [
+            "1. Config",
+            "2. Data & Merging",
+            "3. QA & Prep",
+            "4. Plots & Maps",
+            "5. Summary Tables",
+            "6. Word & HTML Report",
+            "7. Batch Export (ZIP)",
+        ],
+    )
+
+    st.divider()
+    st.subheader("Quick Start Examples")
+    c1, c2 = st.columns(2)
+    if c1.button("NPS-FM Demo", use_container_width=True):
+        _load_example("npsfm_lawa")
+        st.success("Loaded NPS-FM demo data & config!")
+    if c2.button("One Plan Demo", use_container_width=True):
+        _load_example("horizons_one_plan")
+        st.success("Loaded One Plan demo data & config!")
+
+    st.divider()
+    work_df = st.session_state["work_df"]
+    if work_df is not None:
+        st.metric("Active rows", f"{len(work_df):,}")
+    st.caption(
+        f"Report basket: **{len(st.session_state['report_figures'])}** figures · "
+        f"**{len(st.session_state['report_tables'])}** tables"
+    )
+    if st.button("Reset Session", use_container_width=True):
+        for k in list(st.session_state.keys()):
+            del st.session_state[k]
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# STEP 1: CONFIG
+# ---------------------------------------------------------------------------
+if step == "1. Config":
+    st.header("1. Configuration & Presets")
+    st.info(
+        "Everything runs privately in your browser via WebAssembly (Pyodide). "
+        "No files or results are uploaded to any external server."
+    )
+
+    presets = stp.list_presets()
+    col_a, col_b = st.columns([1, 1])
+    with col_a:
+        chosen_preset = st.selectbox(
+            "Built-in preset",
+            presets,
+            index=presets.index(st.session_state["preset_name"])
+            if st.session_state["preset_name"] in presets
+            else 0,
+        )
+        if chosen_preset != st.session_state["preset_name"]:
+            st.session_state["preset_name"] = chosen_preset
+            st.session_state["config_dict"] = None
+
+    with col_b:
+        cfg_upload = st.file_uploader(
+            "Or upload custom YAML / TOML config", type=["yaml", "yml", "toml"]
+        )
+        if cfg_upload is not None:
+            raw_bytes = cfg_upload.getvalue()
+            if cfg_upload.name.lower().endswith(".toml"):
+                import tomllib
+
+                st.session_state["config_dict"] = tomllib.loads(raw_bytes.decode("utf-8"))
+            else:
+                st.session_state["config_dict"] = yaml.safe_load(raw_bytes.decode("utf-8"))
+            st.success(f"Loaded custom config: {cfg_upload.name}")
+
+    cfg = _get_config()
+
+    st.subheader("Edit Column Mappings & Indicator Directions")
+    with st.expander("Column mappings", expanded=True):
+        cols_dict = dict(cfg.columns)
+        edit_cols = st.columns(3)
+        for idx, (key, val) in enumerate(cols_dict.items()):
+            cols_dict[key] = edit_cols[idx % 3].text_input(
+                f"`{key}`", value=str(val), key=f"cfg_col_{key}"
+            )
+
+    with st.expander("Indicator polarity (`higher_is_better` / `lower_is_better`)"):
+        ind_dirs = dict(cfg.indicator_directions)
+        ind_text = st.text_area(
+            "YAML mapping (indicator: higher_is_better | lower_is_better)",
+            value=yaml.safe_dump(ind_dirs, sort_keys=True),
+            height=160,
+        )
+        try:
+            parsed_dirs = yaml.safe_load(ind_text) or {}
+        except Exception as exc:
+            st.error(f"Invalid YAML: {exc}")
+            parsed_dirs = ind_dirs
+
+    with st.expander("Export & Theme Settings"):
+        ec1, ec2, ec3 = st.columns(3)
+        dpi = ec1.number_input("Export DPI", min_value=72, max_value=600, value=int(cfg.export.dpi))
+        fig_w = ec2.number_input(
+            "Default figure width (in)",
+            min_value=4.0,
+            max_value=24.0,
+            value=float(cfg.theme.figsize[0]),
+        )
+        fig_h = ec3.number_input(
+            "Default figure height (in)",
+            min_value=3.0,
+            max_value=20.0,
+            value=float(cfg.theme.figsize[1]),
+        )
+
+    if st.button("Apply Config Changes", type="primary"):
+        updated = cfg.to_dict()
+        updated["columns"] = cols_dict
+        updated["indicator_directions"] = parsed_dirs
+        updated["export"]["dpi"] = int(dpi)
+        updated["theme"]["figsize"] = [float(fig_w), float(fig_h)]
+        st.session_state["config_dict"] = updated
+        st.success("Config updated!")
+
+    cfg = _get_config()
+    yaml_str = yaml.safe_dump(cfg.to_dict(), sort_keys=False)
+    st.download_button(
+        "Download Active Config (YAML)",
+        data=yaml_str.encode("utf-8"),
+        file_name=f"{cfg.name or 'stplot'}_config.yaml",
+        mime="text/yaml",
+    )
+    with st.expander("View resolved config YAML"):
+        st.code(yaml_str, language="yaml")
+
+
+# ---------------------------------------------------------------------------
+# STEP 2: DATA & MERGING
+# ---------------------------------------------------------------------------
+elif step == "2. Data & Merging":
+    st.header("2. Upload Data, Merge Files & Spatial References")
+    cfg = _get_config()
+
+    load_mode = st.radio(
+        "Primary results upload mode",
+        [
+            "Single results file (CSV / Excel / Parquet)",
+            "Separate State + Trend files (merge_state_and_trends)",
+            "Multiple historical period files (merge_period_files / combine_period_dataframes)",
+        ],
+        horizontal=True,
+    )
+
+    if load_mode.startswith("Single"):
+        up = st.file_uploader("Upload results file", type=["csv", "xlsx", "xls", "parquet"])
+        sheet = st.text_input("Excel sheet name or index (if Excel)", value="0")
+        if up is not None and st.button("Load Results File", type="primary"):
+            try:
+                sheet_val: str | int = int(sheet) if sheet.isdigit() else sheet
+                df = _read_uploaded_table(up, sheet_name=sheet_val)
+                st.session_state["raw_df"] = df.copy()
+                st.session_state["work_df"] = df.copy()
+                st.success(f"Loaded {len(df):,} rows × {len(df.columns)} columns from {up.name}")
+            except Exception as exc:
+                st.error(f"Failed to read file: {exc}")
+
+    elif load_mode.startswith("Separate"):
+        c1, c2 = st.columns(2)
+        up_state = c1.file_uploader(
+            "State file", type=["csv", "xlsx", "xls", "parquet"], key="up_state"
+        )
+        up_trend = c2.file_uploader(
+            "Trend file", type=["csv", "xlsx", "xls", "parquet"], key="up_trend"
+        )
+        trend_period = st.text_input(
+            "Filter trend period (optional, e.g. 10yr or 2015-2025)", value=""
+        )
+        how = st.selectbox("Join type", ["left", "inner", "outer"], index=0)
+        if (
+            up_state is not None
+            and up_trend is not None
+            and st.button("Merge State & Trends", type="primary")
+        ):
+            try:
+                s_df = _read_uploaded_table(up_state)
+                t_df = _read_uploaded_table(up_trend)
+                merged = stp.transform.merge_state_and_trends(
+                    s_df,
+                    t_df,
+                    trend_period=trend_period or None,
+                    how=how,
+                    config=cfg,
+                )
+                st.session_state["raw_df"] = merged.copy()
+                st.session_state["work_df"] = merged.copy()
+                st.success(f"Merged into {len(merged):,} rows × {len(merged.columns)} columns.")
+            except Exception as exc:
+                st.error(f"Merge failed: {exc}")
+
+    else:
+        ups = st.file_uploader(
+            "Upload 2+ historical period files (e.g. One Plan 2015-2020.xlsx, 2020-2025.xlsx)",
+            type=["csv", "xlsx", "xls", "parquet"],
+            accept_multiple_files=True,
+        )
+        if ups:
+            st.caption("Edit auto-extracted period labels if needed:")
+            period_labels = {}
+            for idx, f in enumerate(ups):
+                period_labels[f.name] = st.text_input(
+                    f"Period for `{f.name}`",
+                    value=_extract_period_from_filename(f.name),
+                    key=f"per_{idx}_{f.name}",
+                )
+            if st.button("Combine Period Files", type="primary"):
+                try:
+                    tmp_dir = Path(tempfile.mkdtemp(prefix="stplot_periods_"))
+                    period_map: dict[str, Path] = {}
+                    for f in ups:
+                        p = tmp_dir / f.name
+                        p.write_bytes(f.getvalue())
+                        period_map[period_labels[f.name]] = p
+                    combined = stp.io.merge_period_files(period_map, config=cfg)
+                    st.session_state["raw_df"] = combined.copy()
+                    st.session_state["work_df"] = combined.copy()
+                    st.success(f"Combined {len(ups)} files → {len(combined):,} rows.")
+                except Exception as exc:
+                    st.error(f"Period merge failed: {exc}")
+
+    st.divider()
+    st.subheader("Optional Auxiliary Files")
+    ac1, ac2, ac3, ac4 = st.columns(4)
+    with ac1:
+        up_geo = st.file_uploader(
+            "Boundary (GeoJSON / GPKG / zipped SHP)", type=["geojson", "json", "gpkg", "zip"]
+        )
+        if up_geo is not None and st.button("Load Boundary"):
+            try:
+                gdf = _read_uploaded_spatial(up_geo)
+                st.session_state["boundary_gdf"] = gdf
+                st.success(f"Loaded {len(gdf)} features ({gdf.crs})")
+            except Exception as exc:
+                st.error(f"Spatial read failed: {exc}")
+    with ac2:
+        up_lkp = st.file_uploader("Zone Lookup Table", type=["csv", "xlsx", "xls"])
+        if up_lkp is not None and st.button("Load Lookup"):
+            st.session_state["lookup_df"] = _read_uploaded_table(up_lkp)
+            st.success(f"Loaded {len(st.session_state['lookup_df'])} lookup rows")
+    with ac3:
+        up_pair = st.file_uploader("Paired u/s–d/s File", type=["csv", "xlsx", "xls"])
+        if up_pair is not None and st.button("Load Paired"):
+            st.session_state["paired_df"] = _read_uploaded_table(up_pair)
+            st.success(f"Loaded {len(st.session_state['paired_df'])} paired rows")
+    with ac4:
+        up_ts = st.file_uploader("Observation Time Series", type=["csv", "xlsx", "xls"])
+        if up_ts is not None and st.button("Load Time Series"):
+            st.session_state["timeseries_df"] = _read_uploaded_table(up_ts)
+            st.success(f"Loaded {len(st.session_state['timeseries_df'])} observations")
+
+    if st.session_state["work_df"] is not None:
+        st.subheader("Active Data Preview")
+        st.dataframe(st.session_state["work_df"].head(50), use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# STEP 3: QA & PREP
+# ---------------------------------------------------------------------------
+elif step == "3. QA & Prep":
+    st.header("3. Pre-Flight QA, Filtering & Transformations")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    t1, t2, t3, t4 = st.tabs(
+        ["QA Audit & Split", "Filter & Clean", "Zones & Overrides", "Derive & Reshape"]
+    )
+
+    with t1:
+        if st.button("Run Pre-Flight QA Audit (`audit_results_data`)", type="primary"):
+            report = stp.transform.audit_results_data(df, config=cfg)
+            st.text(report.summary())
+            if report.warnings:
+                for w in report.warnings:
+                    st.warning(w)
+            else:
+                st.success("No QA warnings detected!")
+
+        st.subheader("Full vs Preliminary Split (`split_full_and_preliminary`)")
+        if st.button("Split Full vs Preliminary Records"):
+            try:
+                full_df, prelim_df = stp.transform.split_full_and_preliminary(df, config=cfg)
+                st.session_state["work_df"] = full_df
+                st.session_state["prelim_df"] = prelim_df
+                st.success(
+                    f"Kept {len(full_df):,} full rows; separated {len(prelim_df):,} preliminary rows."
+                )
+            except Exception as exc:
+                st.error(str(exc))
+        if st.session_state["prelim_df"] is not None:
+            st.caption(
+                f"Separated preliminary records: {len(st.session_state['prelim_df']):,} rows"
+            )
+
+    with t2:
+        st.subheader("Filter Sites (`filter_sites`)")
+        fmu_col = cfg.columns.get("zone")
+        ind_col = cfg.columns.get("indicator")
+        per_col = cfg.columns.get("period")
+
+        fc1, fc2, fc3 = st.columns(3)
+        sel_fmu = fc1.multiselect(
+            "FMU / Zone",
+            sorted(df[fmu_col].dropna().unique().tolist()) if fmu_col in df.columns else [],
+        )
+        sel_ind = fc2.multiselect(
+            "Indicator",
+            sorted(df[ind_col].dropna().unique().tolist()) if ind_col in df.columns else [],
+        )
+        sel_per = fc3.multiselect(
+            "Period",
+            sorted(df[per_col].dropna().unique().tolist()) if per_col in df.columns else [],
+        )
+        valid_only = st.checkbox("Valid records only (`FilterOK=True` / `nOK='OK'`)", value=False)
+
+        b1, b2, b3, b4 = st.columns(4)
+        if b1.button("Apply Filters", type="primary"):
+            filtered = stp.transform.filter_sites(
+                df,
+                zone=sel_fmu or None,
+                indicator=sel_ind or None,
+                period=sel_per or None,
+                valid_only=valid_only,
+                config=cfg,
+            )
+            st.session_state["work_df"] = filtered
+            st.success(f"Filtered to {len(filtered):,} rows.")
+        if b2.button("Order Categories"):
+            st.session_state["work_df"] = stp.transform.order_categories(df, config=cfg)
+            st.success("Applied canonical category ordering.")
+        if b3.button("Apply Display Labels"):
+            st.session_state["work_df"] = stp.transform.apply_display_labels(df, config=cfg)
+            st.success("Applied display labels.")
+        if b4.button("Reset to Raw Upload"):
+            st.session_state["work_df"] = st.session_state["raw_df"].copy()
+            st.success("Restored raw data.")
+
+    with t3:
+        st.subheader("Zone Assignment & Manual Overrides")
+        zc1, zc2 = st.columns(2)
+        with zc1:
+            st.markdown("**Lookup Table Join (`assign_zones`)**")
+            unmatched_val = st.text_input(
+                "Unmatched label", value="Unassigned", key="lkp_unmatched"
+            )
+            if st.button("Run Lookup Join"):
+                if st.session_state["lookup_df"] is None:
+                    st.error("Upload a Zone Lookup Table in Step 2 first.")
+                else:
+                    try:
+                        st.session_state["work_df"] = stp.transform.assign_zones(
+                            df, st.session_state["lookup_df"], unmatched=unmatched_val, config=cfg
+                        )
+                        st.success("Assigned zones from lookup table.")
+                    except Exception as exc:
+                        st.error(str(exc))
+        with zc2:
+            st.markdown("**Spatial Boundary Join (`assign_zones_spatial`)**")
+            snap = st.checkbox("Snap unmatched sites to nearest boundary", value=True)
+            if st.button("Run Spatial Join"):
+                if st.session_state["boundary_gdf"] is None:
+                    st.error("Upload a Spatial Boundary in Step 2 (or load NPS-FM Demo) first.")
+                else:
+                    try:
+                        st.session_state["work_df"] = stp.transform.assign_zones_spatial(
+                            df,
+                            st.session_state["boundary_gdf"],
+                            nearest_fallback=snap,
+                            config=cfg,
+                        )
+                        st.success("Assigned zones via spatial join.")
+                    except Exception as exc:
+                        st.error(str(exc))
+
+        st.markdown("**Manual Per-Site Zone Overrides (`override_site_zones`)**")
+        override_json = st.text_area(
+            "JSON mapping `{site_name: target_zone}`", value="{}", height=80
+        )
+        if st.button("Apply Manual Overrides"):
+            try:
+                mapping = json.loads(override_json)
+                if mapping:
+                    st.session_state["work_df"] = stp.transform.override_site_zones(
+                        df, mapping, config=cfg
+                    )
+                    st.success(f"Overrode {len(mapping)} site(s).")
+            except Exception as exc:
+                st.error(str(exc))
+
+    with t4:
+        dc1, dc2, dc3 = st.columns(3)
+        if dc1.button("Derive One Plan Pass/Fail"):
+            try:
+                st.session_state["work_df"] = stp.transform.derive_pass_fail(df, config=cfg)
+                st.success("Added PassFail column.")
+            except Exception as exc:
+                st.error(str(exc))
+        if dc2.button("Derive 3-Level Trend Direction"):
+            try:
+                st.session_state["work_df"] = stp.transform.derive_trend_direction_3level(
+                    df, config=cfg
+                )
+                st.success("Added 3-level trend direction column.")
+            except Exception as exc:
+                st.error(str(exc))
+        if dc3.button("Standardize Column Names"):
+            try:
+                st.session_state["work_df"] = stp.transform.standardize_columns(df, config=cfg)
+                st.success("Standardized columns.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        st.markdown("**Group Summary (`summarise_by_group`)**")
+        g_col = st.selectbox("Group by column", df.columns.tolist(), key="sum_g")
+        c_col = st.selectbox("Category column", df.columns.tolist(), key="sum_c")
+        if st.button("Compute Group Summary"):
+            try:
+                summary = stp.transform.summarise_by_group(
+                    df, group_col=g_col, category_col=c_col, config=cfg
+                )
+                st.dataframe(summary, use_container_width=True)
+            except Exception as exc:
+                st.error(str(exc))
+
+    st.divider()
+    st.download_button(
+        "Download Active Dataset (CSV)",
+        data=st.session_state["work_df"].to_csv(index=False).encode("utf-8"),
+        file_name="stplot_prepared_data.csv",
+        mime="text/csv",
+    )
+
+
+# ---------------------------------------------------------------------------
+# STEP 4: PLOTS, MAPS & INFOGRAPHICS
+# ---------------------------------------------------------------------------
+elif step == "4. Plots & Maps":
+    st.header("4. Templated Plots, Maps & Infographics")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    # Dedicated Plotly PNG capture bridge (populated automatically by postMessage from Plotly.toImage)
+    with st.expander(
+        "📸 Plotly PNG Capture Bridge (auto-receives captured Plotly charts for Word)",
+        expanded=False,
+    ):
+        plotly_png_up = st.file_uploader(
+            "Plotly PNG Capture Bridge",
+            type=["png"],
+            key=f"plotly_png_bridge_{st.session_state['plotly_capture_seq']}",
+            help="Automatically populated when you click 'Capture PNG to Word Report Basket' on any Plotly chart, or drag a PNG here manually.",
+        )
+        if plotly_png_up is not None:
+            meta = st.session_state.get("last_plotly_meta") or {
+                "slot": "plotly_fig",
+                "title": plotly_png_up.name,
+                "caption": f"Interactive chart: {plotly_png_up.name}",
+            }
+            st.session_state["report_figures"].append(
+                {
+                    "id": f"fig_{len(st.session_state['report_figures']) + 1}",
+                    "slot": meta["slot"],
+                    "title": meta["title"],
+                    "caption": meta["caption"],
+                    "png_bytes": plotly_png_up.getvalue(),
+                    "kind": "plotly",
+                }
+            )
+            st.session_state["plotly_capture_seq"] += 1
+            st.success(f"Added Plotly PNG '{meta['title']}' to Word Report Basket!")
+            st.rerun()
+
+    cat_col, plot_col = st.columns([1, 2])
+    sel_cat = cat_col.selectbox("Category", categories())
+    cat_specs = specs_by_category(sel_cat)
+    spec_labels = {s.name: f"{s.label} [{s.backend}]" for s in cat_specs}
+    sel_name = plot_col.selectbox(
+        "Plot template", list(spec_labels.keys()), format_func=lambda k: spec_labels[k]
+    )
+    spec = PLOT_SPECS[sel_name]
+    st.caption(f"**`stplot.plots.{spec.name}`** — {spec.description}")
+
+    # Pick source DataFrame based on data_kind
+    plot_df = df
+    if spec.data_kind == "paired" and st.session_state["paired_df"] is not None:
+        use_paired = st.checkbox("Use uploaded/demo Paired u/s–d/s dataset", value=True)
+        if use_paired:
+            plot_df = st.session_state["paired_df"]
+    elif (
+        spec.data_kind == "timeseries"
+        and st.session_state["timeseries_df"] is not None
+        and spec.name == "trend_timeseries"
+    ):
+        plot_df = st.session_state["timeseries_df"]
+
+    # Quick indicator / period slice filter for clean single-indicator plots
+    ind_col = cfg.columns.get("indicator")
+    per_col = cfg.columns.get("period")
+    sc1, sc2 = st.columns(2)
+    if ind_col in plot_df.columns:
+        ind_opts = ["(All)"] + sorted(plot_df[ind_col].dropna().astype(str).unique().tolist())
+        pick_ind = sc1.selectbox("Slice by Indicator (optional)", ind_opts)
+        if pick_ind != "(All)":
+            plot_df = plot_df[plot_df[ind_col].astype(str) == pick_ind]
+    if per_col in plot_df.columns and spec.name not in (
+        "grade_matrix",
+        "grade_summary_over_time",
+        "state_over_time",
+        "state_over_time_comparison",
+        "multi_node_barbell",
+        "water_quality_stripes",
+        "rank_bump_chart",
+        "upstream_downstream_timeseries",
+        "state_trend_sparktable",
+    ):
+        per_opts = ["(All)"] + sorted(plot_df[per_col].dropna().astype(str).unique().tolist())
+        default_per_idx = len(per_opts) - 1 if len(per_opts) > 1 else 0
+        pick_per = sc2.selectbox("Slice by Period (optional)", per_opts, index=default_per_idx)
+        if pick_per != "(All)":
+            plot_df = plot_df[plot_df[per_col].astype(str) == pick_per]
+
+    # Build dynamic parameter form
+    kwargs: dict[str, Any] = {}
+    avail_cols = plot_df.columns.tolist()
+    if spec.col_params:
+        st.subheader("Column Mapping")
+        p_cols = st.columns(min(3, len(spec.col_params)))
+        for idx, cp in enumerate(spec.col_params):
+            default_col = cfg.columns.get(cp.config_key) if cp.config_key else None
+            options = (["(None)"] + avail_cols) if cp.optional else avail_cols
+            def_idx = options.index(default_col) if default_col in options else 0
+            chosen = p_cols[idx % len(p_cols)].selectbox(
+                cp.label or cp.param,
+                options,
+                index=def_idx,
+                key=f"p_{spec.name}_{cp.param}",
+            )
+            if chosen != "(None)":
+                kwargs[cp.param] = chosen
+
+    # Common & extra parameters
+    ec_title, ec_sub = st.columns(2)
+    plot_title = ec_title.text_input("Title", value=spec.label, key=f"title_{spec.name}")
+    plot_sub = ec_sub.text_input("Subtitle (optional)", value="", key=f"sub_{spec.name}")
+
+    if spec.extra_params:
+        ex_cols = st.columns(min(3, len(spec.extra_params)))
+        for idx, (ek, ev) in enumerate(spec.extra_params.items()):
+            box = ex_cols[idx % len(ex_cols)]
+            if isinstance(ev, bool):
+                kwargs[ek] = box.checkbox(ek, value=ev, key=f"ex_{spec.name}_{ek}")
+            elif isinstance(ev, int):
+                kwargs[ek] = int(box.number_input(ek, value=ev, step=1, key=f"ex_{spec.name}_{ek}"))
+            elif isinstance(ev, float):
+                kwargs[ek] = float(box.number_input(ek, value=ev, key=f"ex_{spec.name}_{ek}"))
+            else:
+                kwargs[ek] = box.text_input(ek, value=str(ev), key=f"ex_{spec.name}_{ek}")
+
+    with st.expander("Advanced parameters (JSON kwargs override for any function parameter)"):
+        adv_json = st.text_area(
+            "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
+        )
+
+    if st.button("Generate Plot", type="primary"):
+        try:
+            extra_kw = json.loads(adv_json) if adv_json.strip() else {}
+            kwargs.update(extra_kw)
+            fn = getattr(stp.plots, spec.name)
+            import inspect
+
+            sig = inspect.signature(fn)
+            if "title" in sig.parameters and plot_title:
+                kwargs.setdefault("title", plot_title)
+            if "subtitle" in sig.parameters and plot_sub:
+                kwargs.setdefault("subtitle", plot_sub)
+            if "config" in sig.parameters:
+                kwargs["config"] = cfg
+            if "boundary" in sig.parameters and st.session_state["boundary_gdf"] is not None:
+                kwargs.setdefault("boundary", st.session_state["boundary_gdf"])
+            if "zones_gdf" in sig.parameters and st.session_state["boundary_gdf"] is not None:
+                kwargs.setdefault("zones_gdf", st.session_state["boundary_gdf"])
+
+            # Special-case custom / multi-df signatures cleanly
+            if spec.name == "style_summary_table":
+                tbl = stp.transform.build_fmu_vs_region_table(plot_df, config=cfg)
+                result = fn(tbl, config=cfg)
+            elif spec.name == "intervention_spotlight_card":
+                result = fn(**kwargs)
+            elif spec.name == "waffle_infographic":
+                b_col = cfg.columns.get("state_band", "NOF_Grade")
+                counts = (
+                    plot_df[b_col].value_counts().to_dict()
+                    if b_col in plot_df.columns
+                    else {"A": 25, "B": 35, "C": 25, "D": 15}
+                )
+                result = fn(counts, **kwargs)
+            elif spec.name == "kpi_summary_cards":
+                s_col = cfg.columns.get("site_id", "sID")
+                metrics = [
+                    {
+                        "label": "Monitored Sites",
+                        "value": str(
+                            plot_df[s_col].nunique() if s_col in plot_df.columns else len(plot_df)
+                        ),
+                    },
+                    {"label": "Total Records", "value": str(len(plot_df))},
+                ]
+                result = fn(metrics, **kwargs)
+            elif spec.name == "target_gauge_strip":
+                items = [
+                    {"label": "State Target", "value": 76.0},
+                    {"label": "Trend Target", "value": 84.0},
+                ]
+                result = fn(items, **kwargs)
+            elif spec.name == "domain_summary_strip":
+                domains = [
+                    {
+                        "domain": "Rivers (SoE)",
+                        "n_sites": 48,
+                        "pass_pct": 72.0,
+                        "summary": "72% A/B/C",
+                    },
+                    {
+                        "domain": "Lakes",
+                        "n_sites": 8,
+                        "pass_pct": 50.0,
+                        "summary": "50% meeting TLI",
+                    },
+                    {
+                        "domain": "Coastal",
+                        "n_sites": 14,
+                        "pass_pct": 86.0,
+                        "summary": "86% swimmable",
+                    },
+                ]
+                result = fn(domains, **kwargs)
+            elif spec.name == "state_trend_sparktable":
+                summary_df = plot_df.drop_duplicates(
+                    subset=[kwargs.get("label_col", cfg.columns.get("site_id", "sID"))]
+                ).head(8)
+                result = fn(summary_df, df, **kwargs)
+            elif spec.name in (
+                "publication_map",
+                "fmu_factsheet_panel",
+                "regional_infographic_poster",
+            ):
+                gdf = st.session_state["boundary_gdf"]
+                if gdf is None:
+                    raise ValueError(
+                        "This map/poster requires a Spatial Boundary (upload in Step 2 or click NPS-FM Demo)."
+                    )
+                if spec.name == "publication_map":
+                    result = fn(gdf, sites_df=plot_df, **kwargs)
+                elif spec.name == "fmu_factsheet_panel":
+                    result = fn(plot_df, plot_df, gdf, **kwargs)
+                else:
+                    result = fn(
+                        title=plot_title or "Regional Summary",
+                        subtitle=plot_sub or "State & Trends",
+                        kpis=[{"label": "Sites", "value": str(len(plot_df))}],
+                        fmu_polygons=gdf,
+                        waffle_counts={"A": 20, "B": 35, "C": 30, "D": 15},
+                        takeaways=["Generated in stplot Studio"],
+                        sites_df=plot_df,
+                        config=cfg,
+                    )
+            else:
+                result = fn(plot_df, **kwargs)
+
+            auto_caption = stp.reporting.generate_figure_caption(
+                plot_title or spec.label,
+                df=plot_df,
+                config=cfg,
+            )
+
+            # Render by backend
+            if spec.backend == "matplotlib":
+                fig = result[0] if isinstance(result, tuple) else result
+                png_bytes = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
+                svg_bytes = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
+                plt.close(fig)
+
+                st.image(png_bytes, use_container_width=True)
+                st.caption(auto_caption)
+
+                dl1, dl2, dl3 = st.columns(3)
+                dl1.download_button(
+                    "Download PNG", data=png_bytes, file_name=f"{spec.name}.png", mime="image/png"
+                )
+                dl2.download_button(
+                    "Download SVG",
+                    data=svg_bytes,
+                    file_name=f"{spec.name}.svg",
+                    mime="image/svg+xml",
+                )
+                st.session_state["last_rendered_mpl"] = {
+                    "slot": f"{spec.name}_fig",
+                    "title": plot_title or spec.label,
+                    "caption": auto_caption,
+                    "png_bytes": png_bytes,
+                    "kind": "matplotlib",
+                }
+                if dl3.button("➕ Add to Word Report Basket"):
+                    item = dict(st.session_state["last_rendered_mpl"])
+                    item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
+                    st.session_state["report_figures"].append(item)
+                    st.success("Added to Word Report Basket!")
+
+            elif spec.backend == "plotly":
+                _render_plotly_with_capture(
+                    result, spec.name, plot_title or spec.label, auto_caption
+                )
+                st.caption(auto_caption)
+                html_bytes = result.to_html(include_plotlyjs="cdn").encode("utf-8")
+                st.download_button(
+                    "Download Interactive HTML",
+                    data=html_bytes,
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+                st.session_state["plotly_figures_html"].append(
+                    {"title": plot_title or spec.label, "fig": result}
+                )
+
+            elif spec.backend == "folium":
+                map_html = result._repr_html_()
+                components.html(map_html, height=560)
+                st.download_button(
+                    "Download Interactive Map HTML",
+                    data=map_html.encode("utf-8"),
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+                st.info(
+                    "Tip: For static 300-DPI maps inside Word reports, use `static_fmu_map`, `state_trend_map`, or `publication_map`."
+                )
+                st.session_state["folium_maps_html"].append(
+                    {"title": plot_title or spec.label, "map": result}
+                )
+
+            elif spec.backend == "table":
+                html_tbl = result.to_html()
+                components.html(html_tbl, height=420, scrolling=True)
+                st.download_button(
+                    "Download HTML Table",
+                    data=html_tbl.encode("utf-8"),
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+
+            # Reproducible Python snippet
+            printable_kw = {
+                k: v for k, v in kwargs.items() if k not in ("config", "boundary", "zones_gdf")
+            }
+            kw_str = ", ".join(f"{k}={v!r}" for k, v in printable_kw.items())
+            with st.expander("📋 Copy as Python"):
+                st.code(
+                    f"import stplot as stp\n"
+                    f"cfg = stp.load_config({cfg.name!r})\n"
+                    f"out = stp.plots.{spec.name}(df, {kw_str}, config=cfg)\n",
+                    language="python",
+                )
+
+        except Exception as exc:
+            st.error(f"Could not generate `{spec.name}`: {exc}")
+            with st.expander("Traceback"):
+                st.code(traceback.format_exc())
+
+    # Allow adding last rendered matplotlib figure even after rerender
+    if (
+        "last_rendered_mpl" in st.session_state
+        and spec.backend == "matplotlib"
+        and st.button("➕ Add Last Rendered Matplotlib Figure to Report Basket", key="add_last_mpl")
+    ):
+        item = dict(st.session_state["last_rendered_mpl"])
+        item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
+        st.session_state["report_figures"].append(item)
+        st.success(f"Added '{item['title']}' to Word Report Basket!")
+
+
+# ---------------------------------------------------------------------------
+# STEP 5: SUMMARY TABLES
+# ---------------------------------------------------------------------------
+elif step == "5. Summary Tables":
+    st.header("5. Report Summary Tables & Site Selectors")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    table_choice = st.selectbox(
+        "Table generator",
+        [
+            "build_fmu_vs_region_table",
+            "build_network_summary_table",
+            "build_data_sufficiency_table",
+            "build_indicator_coverage_table",
+            "build_exceedance_watchlist_table",
+            "build_site_master_table",
+            "build_grade_change_table",
+            "build_top_movers_table",
+            "select_top_bottom_sites",
+        ],
+    )
+    top_n = st.number_input(
+        "Top/Bottom N (for top movers / top-bottom sites)", min_value=1, max_value=50, value=5
+    )
+
+    if st.button("Build Table", type="primary"):
+        try:
+            fn = getattr(stp.transform, table_choice)
+            if table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
+                res = fn(df, n=int(top_n), config=cfg)
+                tbl_df = (
+                    pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res
+                )
+            else:
+                tbl_df = fn(df, config=cfg)
+            st.session_state["last_table"] = (table_choice, tbl_df)
+        except Exception as exc:
+            st.error(f"Could not build `{table_choice}`: {exc}")
+
+    if "last_table" in st.session_state:
+        t_name, t_df = st.session_state["last_table"]
+        st.subheader(t_name)
+        st.dataframe(t_df, use_container_width=True)
+        if t_name == "build_fmu_vs_region_table":
+            with st.expander("Styled HTML Preview (`style_summary_table`)"):
+                styled = stp.plots.style_summary_table(t_df, config=cfg)
+                components.html(styled.to_html(), height=320, scrolling=True)
+
+        tc1, tc2, tc3 = st.columns(3)
+        tc1.download_button(
+            "Download CSV",
+            data=t_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"{t_name}.csv",
+            mime="text/csv",
+        )
+        xls_buf = io.BytesIO()
+        t_df.to_excel(xls_buf, index=False)
+        tc2.download_button(
+            "Download Excel (.xlsx)",
+            data=xls_buf.getvalue(),
+            file_name=f"{t_name}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        if tc3.button("➕ Add Table to Word Report Basket"):
+            st.session_state["report_tables"].append(
+                {
+                    "id": f"tbl_{len(st.session_state['report_tables']) + 1}",
+                    "title": t_name.replace("build_", "").replace("_", " ").title(),
+                    "caption": f"Summary table generated by {t_name}.",
+                    "df": t_df.copy(),
+                }
+            )
+            st.success("Added table to Word Report Basket!")
+
+
+# ---------------------------------------------------------------------------
+# STEP 6: WORD (.DOCX) & HTML COMPANION REPORT
+# ---------------------------------------------------------------------------
+elif step == "6. Word & HTML Report":
+    st.header("6. Automated Word (.docx) & Interactive HTML Companion Reports")
+    cfg = _get_config()
+
+    tpl_mode = st.radio(
+        "Word template source",
+        [
+            "Built-in NPS-FM Report Template",
+            "Built-in Horizons One Plan Report Template",
+            "Minimal Starter Template",
+            "Upload custom .docx template",
+        ],
+        horizontal=True,
+    )
+    custom_tpl = None
+    if tpl_mode == "Upload custom .docx template":
+        custom_tpl = st.file_uploader("Upload .docx template", type=["docx"])
+
+    def _build_template_path() -> Path:
+        tmp_tpl = Path(tempfile.mkdtemp(prefix="stplot_tpl_")) / "template.docx"
+        if tpl_mode == "Upload custom .docx template" and custom_tpl is not None:
+            tmp_tpl.write_bytes(custom_tpl.getvalue())
+            return tmp_tpl
+        if tpl_mode == "Built-in NPS-FM Report Template":
+            return stp.reporting.create_npsfm_report_template(tmp_tpl)
+        if tpl_mode == "Built-in Horizons One Plan Report Template":
+            return stp.reporting.create_one_plan_report_template(tmp_tpl)
+        return stp.reporting.create_starter_docx_template(tmp_tpl)
+
+    if st.button("Download Blank .docx Template"):
+        p = _build_template_path()
+        st.download_button(
+            "Save Template (.docx)",
+            data=p.read_bytes(),
+            file_name="stplot_report_template.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+    st.subheader("Report Metadata")
+    mc1, mc2, mc3 = st.columns(3)
+    rep_title = mc1.text_input("Report Title", value="Environmental State & Trends Report")
+    rep_region = mc2.text_input("Region / Council", value="Horizons Region")
+    rep_period = mc3.text_input("Reporting Period", value="2020–2025")
+    rep_author = st.text_input("Author / Team", value="Science & Innovation Team")
+    rep_summary = st.text_area(
+        "Executive Summary",
+        value="Generated using stplot Studio in-browser reporting workflow.",
+        height=90,
+    )
+
+    st.subheader(
+        f"Report Basket ({len(st.session_state['report_figures'])} figures, {len(st.session_state['report_tables'])} tables)"
+    )
+    tracker = stp.reporting.CaptionTracker()
+    for idx, fig_item in enumerate(st.session_state["report_figures"]):
+        with st.expander(f"Figure {idx + 1}: {fig_item['title']} ({fig_item['kind']})"):
+            fc1, fc2 = st.columns([1, 2])
+            fc1.image(fig_item["png_bytes"], use_container_width=True)
+            fig_item["slot"] = fc2.text_input(
+                "Template placeholder key", value=fig_item["slot"], key=f"slot_{idx}"
+            )
+            fig_item["caption"] = fc2.text_area(
+                "Caption",
+                value=fig_item["caption"],
+                key=f"cap_{idx}",
+                height=80,
+            )
+            if fc2.button("Remove Figure", key=f"rm_fig_{idx}"):
+                st.session_state["report_figures"].pop(idx)
+                st.rerun()
+
+    if st.button("📄 Generate Word (.docx) Report", type="primary"):
+        try:
+            tpl_path = _build_template_path()
+            out_dir = Path(tempfile.mkdtemp(prefix="stplot_report_"))
+            out_docx = out_dir / "stplot_report.docx"
+
+            context: dict[str, Any] = {
+                "report_title": rep_title,
+                "title": rep_title,
+                "region": rep_region,
+                "period": rep_period,
+                "author": rep_author,
+                "executive_summary": rep_summary,
+                "summary_text": rep_summary,
+                "fmus": [],
+            }
+            for idx, fig_item in enumerate(st.session_state["report_figures"]):
+                img_path = out_dir / f"basket_fig_{idx + 1}.png"
+                img_path.write_bytes(fig_item["png_bytes"])
+                context[fig_item["slot"]] = img_path
+                context[f"{fig_item['slot']}_caption"] = tracker.next_figure(fig_item["caption"])
+
+            stp.reporting.render_docx_report(tpl_path, out_docx, context=context, config=cfg)
+
+            # Append any extra basket figures & tables cleanly to the end of the Word document
+            import docx
+
+            doc = docx.Document(str(out_docx))
+            if st.session_state["report_figures"]:
+                doc.add_heading("Generated Figures Appendix", level=1)
+                for idx, fig_item in enumerate(st.session_state["report_figures"]):
+                    img_path = out_dir / f"basket_fig_{idx + 1}.png"
+                    doc.add_heading(fig_item["title"], level=2)
+                    doc.add_picture(str(img_path), width=docx.shared.Inches(6.2))
+                    doc.add_paragraph(fig_item["caption"])
+            for tbl_item in st.session_state["report_tables"]:
+                doc.add_heading(tbl_item["title"], level=2)
+                stp.reporting.add_styled_table(doc, tbl_item["df"], config=cfg)
+            doc.save(str(out_docx))
+
+            st.download_button(
+                "⬇️ Download Word Report (.docx)",
+                data=out_docx.read_bytes(),
+                file_name=f"{stp.plots.slugify(rep_title)}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+            st.success("Word report generated!")
+        except Exception as exc:
+            st.error(f"Report generation failed: {exc}")
+            with st.expander("Traceback"):
+                st.code(traceback.format_exc())
+
+    st.divider()
+    st.subheader("Interactive HTML Companion Pack (`build_html_companion`)")
+    if st.button("🌐 Build Interactive HTML Companion"):
+        try:
+            out_html = Path(tempfile.mkdtemp(prefix="stplot_html_")) / "companion.html"
+            sections = []
+            if st.session_state["report_figures"]:
+                fig_dir = Path(tempfile.mkdtemp(prefix="stplot_cfig_"))
+                fig_paths = []
+                for idx, fi in enumerate(st.session_state["report_figures"]):
+                    p = fig_dir / f"fig_{idx + 1}.png"
+                    p.write_bytes(fi["png_bytes"])
+                    fig_paths.append({"title": fi["title"], "path": p, "caption": fi["caption"]})
+                sections.append({"title": "Figures", "figures": fig_paths})
+            if st.session_state["report_tables"]:
+                sections.append(
+                    {
+                        "title": "Summary Tables",
+                        "tables": [
+                            {"title": t["title"], "df": t["df"]}
+                            for t in st.session_state["report_tables"]
+                        ],
+                    }
+                )
+            if st.session_state["prelim_df"] is not None and len(st.session_state["prelim_df"]) > 0:
+                sections.append(
+                    {
+                        "title": "Preliminary / Insufficient Records",
+                        "tables": [
+                            {
+                                "title": "Separated Preliminary Records",
+                                "df": st.session_state["prelim_df"],
+                            }
+                        ],
+                    }
+                )
+            if not sections:
+                sections.append({"title": "Overview", "text": rep_summary})
+
+            stp.reporting.build_html_companion(
+                out_html,
+                title=rep_title,
+                subtitle=f"{rep_region} · {rep_period}",
+                region_name=rep_region,
+                reporting_period=rep_period,
+                author=rep_author,
+                sections=sections,
+                config=cfg,
+            )
+            st.download_button(
+                "⬇️ Download HTML Companion (.html)",
+                data=out_html.read_bytes(),
+                file_name=f"{stp.plots.slugify(rep_title)}_companion.html",
+                mime="text/html",
+            )
+            st.success("HTML Companion Pack ready!")
+        except Exception as exc:
+            st.error(f"HTML Companion failed: {exc}")
+
+
+# ---------------------------------------------------------------------------
+# STEP 7: BATCH EXPORT (ZIP)
+# ---------------------------------------------------------------------------
+elif step == "7. Batch Export (ZIP)":
+    st.header("7. Batch Export by Group (`batch_export_by_group`)")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    batch_plot = st.selectbox(
+        "Plot function to batch-export",
+        [
+            k
+            for k, v in PLOT_SPECS.items()
+            if v.backend in ("matplotlib", "plotly", "folium") and v.data_kind in ("state", "trend")
+        ],
+    )
+    group_col = st.selectbox(
+        "Split & export by column (e.g. FMU or Indicator)", df.columns.tolist()
+    )
+    fmt = st.selectbox("Output format", ["png", "svg", "html"], index=0)
+
+    if st.button("Run Batch Export & Build ZIP", type="primary"):
+        try:
+            out_dir = Path(tempfile.mkdtemp(prefix="stplot_batch_"))
+            fn = getattr(stp.plots, batch_plot)
+            paths = stp.plots.batch_export_by_group(
+                df,
+                fn,
+                out_dir,
+                group_col=group_col,
+                filename_template=f"{batch_plot}_{{group}}.{fmt}",
+                config=cfg,
+            )
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for p in paths:
+                    zf.write(p, arcname=p.name)
+            zip_buf.seek(0)
+            st.success(f"Exported {len(paths)} files!")
+            st.download_button(
+                f"⬇️ Download {len(paths)} Figures (ZIP)",
+                data=zip_buf.getvalue(),
+                file_name=f"stplot_batch_{batch_plot}.zip",
+                mime="application/zip",
+            )
+        except Exception as exc:
+            st.error(f"Batch export failed: {exc}")
+
+    </app-file>
+  </streamlit-app>
+
+  <script>
+    // Bridge: receive Plotly.toImage PNG dataUrls from Plotly iframes and inject into
+    // Streamlit's "Plotly PNG Capture Bridge" file_uploader via DataTransfer.
+    window.addEventListener("message", async (event) => {
+      const payload = event.data;
+      if (!payload || payload.type !== "stplot-plotly-png" || !payload.dataUrl) {
+        return;
+      }
+      try {
+        const res = await fetch(payload.dataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], payload.filename || "plotly_chart.png", {
+          type: "image/png",
+        });
+
+        // Locate the file input associated with the Plotly PNG Capture Bridge uploader
+        const uploaders = Array.from(document.querySelectorAll('[data-testid="stFileUploader"]'));
+        const target =
+          uploaders.find((el) => el.innerText.includes("Plotly PNG Capture Bridge")) ||
+          uploaders[0];
+        if (!target) {
+          console.warn("[stplot] Plotly PNG Capture Bridge uploader not found in DOM.");
+          return;
+        }
+        const input = target.querySelector('input[type="file"]');
+        if (!input) {
+          return;
+        }
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      } catch (err) {
+        console.error("[stplot] Failed to inject Plotly PNG into Streamlit uploader:", err);
+      }
+    });
+  </script>
+</body>
+</html>
