@@ -1239,6 +1239,124 @@ elif step == "4. Plots & Maps":
         st.session_state["report_figures"].append(item)
         st.success(f"Added '{item['title']}' to Word Report Basket!")
 
+    st.divider()
+    with st.expander("🧩 Multi-Panel Subplot Composer (`ax=` Grid)", expanded=False):
+        st.caption(
+            "Compose any Matplotlib `stplot` templates that accept `ax=` into a single multi-panel figure."
+        )
+        import inspect as _inspect
+
+        ax_capable = [
+            name
+            for name, sp in PLOT_SPECS.items()
+            if sp.backend == "matplotlib"
+            and sp.data_kind in ("state", "trend", "spatial")
+            and hasattr(stp.plots, name)
+            and "ax" in _inspect.signature(getattr(stp.plots, name)).parameters
+        ]
+        gc1, gc2, gc3, gc4 = st.columns(4)
+        grid_choice = gc1.selectbox(
+            "Grid layout",
+            ["1×2 (Side-by-side)", "2×1 (Stacked)", "2×2 (4-panel)", "1×3 (3-across)"],
+        )
+        nrows, ncols = {
+            "1×2 (Side-by-side)": (1, 2),
+            "2×1 (Stacked)": (2, 1),
+            "2×2 (4-panel)": (2, 2),
+            "1×3 (3-across)": (1, 3),
+        }[grid_choice]
+        grid_w = gc2.number_input(
+            "Width (in)", min_value=6.0, max_value=24.0, value=float(6.5 * ncols), key="mp_w"
+        )
+        grid_h = gc3.number_input(
+            "Height (in)", min_value=4.0, max_value=20.0, value=float(5.2 * nrows), key="mp_h"
+        )
+        suptitle = gc4.text_input("Overall title", value="Multi-Panel State & Trends", key="mp_sup")
+
+        ind_col_mp = cfg.columns.get("indicator")
+        ind_choices_mp = (
+            ["(All)"] + sorted(df[ind_col_mp].dropna().astype(str).unique().tolist())
+            if ind_col_mp in df.columns
+            else ["(All)"]
+        )
+        panel_cfgs = []
+        n_panels = nrows * ncols
+        for i in range(n_panels):
+            pc1, pc2, pc3 = st.columns([2, 1, 2])
+            p_fn = pc1.selectbox(
+                f"Panel {i + 1} template",
+                ax_capable,
+                index=min(i, len(ax_capable) - 1),
+                key=f"mp_fn_{i}",
+            )
+            p_ind = pc2.selectbox(f"Panel {i + 1} indicator", ind_choices_mp, key=f"mp_ind_{i}")
+            p_title = pc3.text_input(
+                f"Panel {i + 1} title",
+                value=PLOT_SPECS[p_fn].label,
+                key=f"mp_ttl_{i}",
+            )
+            panel_cfgs.append((p_fn, p_ind, p_title))
+
+        if st.button("Compose Multi-Panel Figure", type="primary", key="mp_go"):
+            try:
+                fig, axes = plt.subplots(nrows, ncols, figsize=(float(grid_w), float(grid_h)))
+                flat_axes = [axes] if n_panels == 1 else list(axes.flat)
+                for ax_i, (p_fn, p_ind, p_title) in zip(flat_axes, panel_cfgs, strict=False):
+                    sub_df = (
+                        df[df[ind_col_mp].astype(str) == p_ind]
+                        if (p_ind != "(All)" and ind_col_mp in df.columns)
+                        else df
+                    )
+                    fn_obj = getattr(stp.plots, p_fn)
+                    sig_p = _inspect.signature(fn_obj)
+                    p_kw: dict[str, Any] = {"ax": ax_i, "config": cfg}
+                    if "title" in sig_p.parameters:
+                        p_kw["title"] = p_title
+                    if (
+                        "boundary" in sig_p.parameters
+                        and st.session_state["boundary_gdf"] is not None
+                    ):
+                        p_kw["boundary"] = st.session_state["boundary_gdf"]
+                    fn_obj(sub_df, **p_kw)
+                if suptitle:
+                    fig.suptitle(suptitle, fontsize=cfg.theme.title_size + 1, fontweight="bold")
+                fig.tight_layout()
+                mp_png = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
+                mp_svg = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
+                plt.close(fig)
+                st.image(mp_png, use_container_width=True)
+                md1, md2, md3 = st.columns(3)
+                _download_button(
+                    "Download PNG",
+                    data=mp_png,
+                    file_name="multipanel.png",
+                    mime="image/png",
+                    container=md1,
+                )
+                _download_button(
+                    "Download SVG",
+                    data=mp_svg,
+                    file_name="multipanel.svg",
+                    mime="image/svg+xml",
+                    container=md2,
+                )
+                st.session_state["last_multipanel"] = {
+                    "slot": "multipanel_fig",
+                    "title": suptitle or "Multi-Panel Figure",
+                    "caption": f"{suptitle} ({', '.join(t for _, _, t in panel_cfgs)}).",
+                    "png_bytes": mp_png,
+                    "kind": "matplotlib",
+                }
+                if md3.button("➕ Add Multi-Panel to Report Basket", key="mp_add"):
+                    item = dict(st.session_state["last_multipanel"])
+                    item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
+                    st.session_state["report_figures"].append(item)
+                    st.success("Added multi-panel figure to Word Report Basket!")
+            except Exception as exc:
+                st.error(f"Multi-panel composition failed: {exc}")
+                with st.expander("Traceback"):
+                    st.code(traceback.format_exc())
+
 
 # ---------------------------------------------------------------------------
 # STEP 5: SUMMARY TABLES
