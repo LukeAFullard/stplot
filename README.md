@@ -1,85 +1,76 @@
 # stplot
 
-**State and Trends processing and templated plotting helpers in Python.**
+[![PyPI version](https://img.shields.io/pypi/v/stplot.svg)](https://pypi.org/project/stplot/)
+[![Python versions](https://img.shields.io/pypi/pyversions/stplot.svg)](https://pypi.org/project/stplot/)
+[![CI](https://github.com/LukeAFullard/stplot/actions/workflows/ci.yml/badge.svg)](https://github.com/LukeAFullard/stplot/actions/workflows/ci.yml)
 
-`stplot` provides reusable Python functions for preparing pre-computed environmental state and trends results and generating publication-ready, visually consistent plots and maps across multiple plotting backends.
+**State and Trends processing, templated plotting, and automated reporting in Python.**
+
+`stplot` provides reusable Python functions for post-processing pre-computed environmental state and trends results (e.g., NZ NPS-FM / LAWA and Horizons Regional Council One Plan) and generating publication-ready, visually consistent charts, maps, Word reports, and interactive HTML companions.
+
+---
+
+## Installation
+
+Install the core package from PyPI:
+
+```bash
+pip install stplot
+```
+
+Or with all optional extras (Excel, Parquet, Plotly, GeoPandas/Folium, Word reporting):
+
+```bash
+pip install "stplot[all]"
+```
+
+With [`uv`](https://docs.astral.sh/uv/):
+
+```bash
+uv add stplot
+# or with extras:
+uv add "stplot[all]"
+```
+
+### Optional Extras
+
+| Extra | Packages | Enables |
+| --- | --- | --- |
+| `excel` | `openpyxl` | Reading `.xlsx` / `.xls` workbooks and multi-period Excel merging |
+| `parquet` | `pyarrow` | Reading `.parquet` files |
+| `interactive` | `plotly` | Interactive Plotly charts (`state_over_time`, `grade_matrix`, lollipops, etc.) |
+| `geo` | `geopandas`, `shapely`, `folium` | Spatial zone joins, static publication maps, and interactive Folium maps |
+| `report` | `python-docx`, `docxtpl` | Automated Word (`.docx`) report template generation and rendering |
+| `all` | All of the above | Full feature set |
+| `dev` | `pytest`, `ruff` | Local testing and linting |
+
+---
 
 ## Scope
 
 ### What `stplot` IS for
-1. **Processing results files** — Loading state and trends outputs (primarily CSV/Excel, plus optional shapefiles/GeoPackages or API lookups), standardizing column names, assigning sites to management zones or custom groupings, filtering, aggregating, and reshaping data for visualization.
-2. **Templated plotting** — Generating standardized static and interactive charts and maps with a consistent visual identity (palettes, category ordering, typography, annotations, and export settings).
-3. **Templated reporting (planned)** — Populating Word (`.docx`) report templates with pre-filled figures, captions, and summary tables so new regional/annual reports can be generated quickly and consistently.
+1. **Processing results files** — Loading state and trends outputs (CSV, Excel, Parquet, plus optional shapefiles/GeoPackages/GeoJSON or API lookups), merging separate State/Trend or multi-period files, running pre-flight QA checks, assigning sites to management zones, filtering, aggregating, and reshaping data for visualization.
+2. **Templated plotting & mapping** — Generating standardized static and interactive charts, infographics, and maps with a consistent visual identity (palettes, category ordering, typography, human-readable log axes, annotations, and export settings).
+3. **Templated reporting** — Populating domain-split Word (`.docx`) report templates with figures, automated captions, and styled summary tables, alongside self-contained interactive HTML companion packs.
 
 ### What `stplot` is NOT for
-- **Calculating state or trends** — Statistical calculations (e.g., percentiles, attribute grading/band assignment from raw time series, Mann-Kendall tests, Sen slopes) are performed upstream by dedicated tools. `stplot` consumes those results files.
+- **Calculating state or trends** — Statistical calculations (e.g., percentiles, attribute grading/band assignment from raw time series, Mann-Kendall tests, Sen slopes) are performed upstream by dedicated tools. `stplot` consumes those pre-computed results files.
 
 ---
 
 ## Key Design Principles
 
-- **Hybrid configuration**: Project defaults (column name mappings, semantic color palettes, category orderings, typography, and figure dimensions) live in a YAML configuration file, while any function parameter can override those defaults at call time.
+- **Hybrid configuration**: Project defaults (column name mappings, semantic color palettes, category orderings, indicator polarities, typography, and figure dimensions) live in YAML/TOML configs, while any function parameter can override those defaults at call time.
 - **No hardcoded schemas**: Functions accept column mappings via config or explicit keyword arguments so different upstream result formats work without rewriting plotting code.
-- **Consistent look across backends**: Shared theme tokens (colors, fonts, labels, legend layouts) are translated into backend-specific templates for:
+- **Consistent look across backends**: Shared theme tokens (colors, fonts, labels, log-axis tick formatting, legend layouts) are translated into backend-specific templates for:
   - **Static charts**: `matplotlib`, `seaborn`
   - **Interactive charts**: `plotly`
   - **Static & interactive maps**: `geopandas`, `folium`
-- **Composable transforms**: Preprocessing steps (zone assignment, grouping, renaming, category ordering) are pure, non-mutating functions that return tidy `pandas.DataFrame` / `geopandas.GeoDataFrame` objects ready for any plot template.
+- **Composable transforms**: Preprocessing steps (merging, QA splitting, zone assignment, grouping, category ordering, summary tables) are pure, non-mutating functions that return tidy `pandas.DataFrame` / `geopandas.GeoDataFrame` objects ready for any plot or report template.
 
 ---
 
-## Planned Project Structure
-
-```text
-stplot/
-├── AGENTS.md                 # Guidelines for AI coding agents
-├── README.md
-├── pyproject.toml            # Package metadata, dependencies, and tool config
-├── configs/
-│   └── default.yaml          # Default column mappings, palettes, and plot templates
-├── src/
-│   └── stplot/
-│       ├── __init__.py
-│       ├── config/           # Config schema, YAML loader, and override resolution
-│       ├── io/               # Readers for CSV/Excel, shapefiles/GeoPackage, and APIs
-│       ├── transform/        # Zone assignment, site grouping, filtering, reshaping
-│       ├── theme/            # Shared palettes, typography, and backend theme adapters
-│       ├── plots/            # Templated plot & map functions (static, interactive, geo)
-│       └── reporting/        # (Planned) Templated Word (.docx) report assembly
-├── tests/                    # Pytest unit and smoke tests using synthetic fixtures
-└── examples/                 # Example configs, notebooks, and scripts
-```
-
----
-
-## Configuration Model (Hybrid & Multi-Preset)
-
-`stplot` ships with built-in YAML presets in [configs/](configs/) (and packaged in `stplot.config.presets`):
-
-- **`default` / `npsfm_lawa`** ([configs/default.yaml](configs/default.yaml)) — NZ NPS-FM / LAWA state bands (`NOF_Grade`: `A`–`E`) and IPCC/LWP trend likelihoods (`DirectionConf`, `Improving_Confidence`, `AnnualSenSlope`), NZTM coordinates (`NZTM.X`, `NZTM.Y`, `EPSG:2193`), and FMU/subzone groupings.
-- **`horizons_one_plan`** ([configs/horizons_one_plan.yaml](configs/horizons_one_plan.yaml)) — Horizons One Plan compliance reporting (`Site.Name`, `VarName`, `CriteriaName`, `SitePasses`, `nOK`, `Water.management.subzone.One.Plan`).
-
-```yaml
-name: "npsfm_lawa"
-columns:
-  site_id: "sID"
-  indicator: "npID"
-  state_band: "NOF_Grade"
-  trend_confidence: "DirectionConf"
-  zone: "Freshwater.Management.Unit.FMU"
-  x: "NZTM.X"
-  y: "NZTM.Y"
-```
-
-Every processing and plotting function accepts an optional `config` (a preset name, YAML/TOML path, or `Config` object) plus explicit keyword overrides (e.g., `group_col="CatName"`, `band_col="NOF_Grade"`), resolving values in the order:
-
-1. Explicit function argument
-2. User-provided YAML/TOML config or named preset
-3. Built-in `stplot` default (`npsfm_lawa`)
-
----
-
-## Usage Example
+## Quick Start
 
 ```python
 import stplot as stp
@@ -101,94 +92,116 @@ fig, ax = stp.plots.state_band_bar(
 stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 ```
 
+Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](examples/README.md).
+
 ---
 
-## Implemented Transforms & Plot Templates
+## Configuration Model (Hybrid & Multi-Preset)
 
-### Pre-Analysis (`stplot.transform`)
-- `filter_sites(...)` — Filter by `site_type` (`River`/`Lake`/`Beach`/`Estuary`), `status` (`RepSite`/`Impact`), `fmu`, `catchment`, `zone`, `indicator`, `attribute`, `period`, and `valid_only=True` (`FilterOK` or `nOK == "OK"`).
-- `split_by_site_group(...)` — Split results into separate DataFrames by site status or site type.
-- `split_full_and_preliminary(...)` & `audit_results_data(...)` — Split full (`FilterOK=True` / `nOK="OK"`) vs preliminary/insufficient results without silently dropping records, and run pre-flight QA checks (duplicates, missing coords/FMUs, unmapped indicators).
-- `merge_state_and_trends(...)` & `stplot.io.merge_period_files(...)` / `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multiple historical period Excel/CSV files (e.g., One Plan `2015–2020`, `2020–2025`) with automatic filename period extraction.
-- `derive_pass_fail(...)` — Derive `"Pass"` / `"Fail"` / `"Insufficient data"` labels from One Plan `SitePasses` + `nOK`.
-- `derive_trend_direction_3level(...)` — Collapse IPCC/LWP 9-level confidence into `"Improving"` / `"Indeterminate"` / `"Degrading"`.
-- `build_fmu_vs_region_table(...)` — Build `"XX.X% (n)"` FMU vs Whole Region summary tables.
-- `assign_zones(...)` & `assign_zones_spatial(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping).
-- `override_site_zones(...)` — Manually assign or correct specific sites whose coordinates fall slightly outside a boundary or into the wrong FMU.
-- `pair_upstream_downstream(...)` — Pair long-format `u/s` and `d/s` records into wide format for paired discharge plots.
-- `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
+`stplot` ships with built-in YAML presets in [configs/](configs/) (and packaged in `stplot.config.presets`):
 
-### Plot, Map & Table Templates (`stplot.plots`)
-- `state_band_bar(...)` (`matplotlib`) — Stacked state band counts or percentages by FMU/zone.
-- `pass_fail_bar(...)` (`matplotlib`) — Horizons One Plan 100% stacked Pass/Fail bars by variable with `n = XX` totals and in-bar `%` labels.
-- `pass_fail_donuts(...)` (`matplotlib`) — Small-multiple Pass/Fail donut grid with wrapped center labels and callouts.
-- `compliance_dot_matrix(...)` (`matplotlib`) — Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
-- `horizontal_proportion_bar(...)` (`matplotlib`) — Sorted horizontal 100% stacked bar with `(n = XX)` labels (e.g., recreational swim traffic-light).
-- `barbell_plot(...)` & `multi_node_barbell(...)` (`matplotlib`) — 2-node and multi-node over-time horizontal barbells.
-- `slopegraph(...)` (`matplotlib`) — 2-period before/after slopegraph showing value and rank shifts.
-- `state_distribution_plot(...)` (`matplotlib` / `seaborn`) — Box + strip distributions across FMUs overlaid on pastel NOF band shading.
-- `trend_diverging_bar(...)` (`matplotlib`) — LAWA-style diverging trend stacked bars around 0%.
-- `state_trend_quadrant(...)` (`matplotlib`) — 4-quadrant State vs Trend management prioritization scatter.
-- `state_lollipop(...)` (`plotly`) — Sorted horizontal state value lollipop colored by `NOF_Grade`.
-- `trend_lollipop(...)` (`plotly`) — Diverging horizontal trend lollipop (`Percent.annual.change`) colored by 3-level trend direction.
-- `upstream_downstream_comparison(...)` (`matplotlib`) — Paired Upstream (`▲`) vs Downstream (`▼`) log-scale comparison grouped by district with NOF grades inside markers.
-- `upstream_downstream_timeseries(...)` (`matplotlib`) — Rolling-period Upstream vs Downstream time series with pastel NOF band shading.
-- `fmu_state_map(...)` (`folium`) — Interactive Esri greyscale map with automatic NZTM (`EPSG:2193`) → WGS84 reprojection, optional FMU boundary overlay, grade-colored markers, title badge, and legend.
-- `static_fmu_map(...)` (`geopandas` / `matplotlib`) — 300-DPI static publication map (state circles or trend triangles) with north arrow and km scale bar.
-- `grade_matrix(...)` (`plotly`) — Single-site or side-by-side faceted tile grid of NOF grades across attributes and rolling 5-year periods.
-- `trend_timeseries(...)` (`plotly`) — Monitoring time series (with censored markers) overlaid with pre-computed Sen slope and CI lines.
-- `grade_summary_over_time(...)` (`plotly`) — 100% stacked NOF grade proportions across rolling periods with total site counts above bars.
-- `state_over_time(...)` & `state_over_time_comparison(...)` (`plotly`) — Single-site or multi-site rolling 5-year state trajectory over pastel NOF band zones with grade letters inside contrasting triangle markers (`▲` / `▼`).
-- `style_summary_table(...)` (`pandas.Styler`) — Semantic color-coded FMU vs Whole Region HTML summary tables.
-- `publication_map(...)`, `kpi_summary_cards(...)`, `grade_transition_sankey(...)`, `fmu_indicator_heatmap(...)`, `fmu_factsheet_panel(...)` — Editorial map and executive reporting templates.
-- `catchment_profile_infographic(...)`, `site_report_card(...)`, `catchment_report_card(...)`, `waffle_infographic(...)`, `target_gauge_strip(...)`, `regional_infographic_poster(...)` — Publication-ready infographic & report card templates.
-- `ecosystem_flower_plot(...)`, `water_quality_stripes(...)`, `bullet_scorecard(...)`, `beeswarm_nof_plot(...)`, `rank_bump_chart(...)`, `swim_season_calendar(...)`, `intervention_spotlight_card(...)` — Waterway flower/petal plots, river quality stripes, multi-metric bullet scorecards, NOF beeswarms, FMU rank bump charts, swim-season calendars, and intervention spotlight cards.
-- `state_trend_butterfly(...)`, `state_trend_lollipop(...)`, `state_trend_map(...)`, `state_trend_risk_matrix(...)`, `state_trend_heatmap(...)`, `state_trend_sparktable(...)` — Combined State + Trend templates (paired butterfly, velocity-arrow lollipop, color+shape map, 2D risk triage matrix, state+trend overlay heatmap, and sparkline summary table).
-- `domain_summary_strip(...)`, `discharge_impact_card(...)`, `lake_health_card(...)`, `estuary_coastal_card(...)` — Multi-domain reporting cards covering Rivers (SoE/Impact), Lakes (TLI), Estuaries, Coastal Bathing, and Consented Discharges.
-- `save_figure(...)` & `batch_export_by_group(...)` — Unified export helpers for Matplotlib, Plotly, and Folium outputs.
+- **`default` / `npsfm_lawa`** ([configs/default.yaml](configs/default.yaml)) — NZ NPS-FM / LAWA state bands (`NOF_Grade`: `A`–`E`) and IPCC/LWP trend likelihoods (`DirectionConf`, `Improving_Confidence`, `AnnualSenSlope`), NZTM coordinates (`NZTM.X`, `NZTM.Y`, `EPSG:2193`), indicator polarities (`higher_is_better` / `lower_is_better`), and FMU/subzone groupings.
+- **`horizons_one_plan`** ([configs/horizons_one_plan.yaml](configs/horizons_one_plan.yaml)) — Horizons One Plan compliance reporting (`Site.Name`, `VarName`, `CriteriaName`, `SitePasses`, `nOK`, `Water.management.subzone.One.Plan`).
+
+```yaml
+name: "npsfm_lawa"
+columns:
+  site_id: "sID"
+  indicator: "npID"
+  state_band: "NOF_Grade"
+  trend_confidence: "DirectionConf"
+  zone: "Freshwater.Management.Unit.FMU"
+  x: "NZTM.X"
+  y: "NZTM.Y"
+indicator_directions:
+  CLAR: "higher_is_better"
+  MCI: "higher_is_better"
+  DRP: "lower_is_better"
+  ECOLI: "lower_is_better"
+```
+
+Every processing and plotting function accepts an optional `config` (a preset name, YAML/TOML path, or `Config` object) plus explicit keyword overrides (e.g., `group_col="CatName"`, `band_col="NOF_Grade"`, `log_scale=True`), resolving values in the order:
+
+1. Explicit function argument
+2. User-provided YAML/TOML config or named preset
+3. Built-in `stplot` default (`npsfm_lawa`)
+
+---
+
+## API Overview
+
+### I/O & Multi-Period Loading (`stplot.io`)
+- `read_results(...)` — Load CSV, Excel (`.xlsx`/`.xls`), or Parquet result files.
+- `merge_period_files(...)` — Load and stack multiple historical period files (e.g., One Plan `2015–2020`, `2020–2025`), accepting either an explicit `{period: path}` mapping or auto-extracting periods from filenames.
+- `read_spatial(...)`, `fetch_json(...)` — Load Shapefiles/GeoPackages/GeoJSON and REST API reference lookups.
+
+### Pre-Analysis, QA & Summary Tables (`stplot.transform`)
+- `filter_sites(...)` & `split_by_site_group(...)` — Filter or split by `site_type` (`River`/`Lake`/`Beach`/`Estuary`), `status` (`RepSite`/`Impact`), `fmu`, `catchment`, `zone`, `indicator`, `attribute`, `period`, and `valid_only=True`.
+- `split_full_and_preliminary(...)` & `audit_results_data(...)` — Separate full (`FilterOK=True` / `nOK="OK"`) vs preliminary/insufficient records without silently dropping sites, and run pre-flight QA checks (duplicates, missing coords/FMUs, unmapped indicators).
+- `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
+- `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).
+- `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
+- **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`.
+
+### Plot, Map & Infographic Templates (`stplot.plots` & `stplot.theme`)
+- **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`.
+- **Trends & Time Series**: `trend_diverging_bar`, `trend_lollipop`, `trend_timeseries`, `barbell_plot`, `multi_node_barbell`, `slopegraph`, `grade_matrix`, `grade_summary_over_time`, `state_over_time`, `state_over_time_comparison`.
+- **Combined State + Trend**: `state_trend_quadrant`, `state_trend_butterfly`, `state_trend_lollipop`, `state_trend_map`, `state_trend_risk_matrix`, `state_trend_heatmap`, `state_trend_sparktable`.
+- **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`.
+- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`.
+- **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`.
+- **Clean Log Axes & Export**: `log_scale=True` support with human-readable tick formatting (`format_log_axis`, `build_plotly_log_axis`), plus `save_figure(...)` and `batch_export_by_group(...)`.
 
 ### Word & HTML Report Assembly (`stplot.reporting`)
-- `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates with Cover Page, Executive Summary, Regional Multi-Domain chapters (Rivers SoE/Impact, Lakes, Estuaries, Coastal, Discharges), dynamic `{%p for fmu in fmus %}` FMU/WMS chapters, and Appendices.
-- `render_docx_report(...)` (`docxtpl` / `python-docx`) — Populate a Word (`.docx`) template with Jinja text variables, top-level & nested per-FMU PNG figures, and styled summary tables.
-- `add_styled_table(...)` (`python-docx`) — Append color-coded FMU vs Whole Region summary tables with semantic hex cell shading.
-- `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
+- `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates split by environmental domain at both Regional and FMU/WMS levels (`Rivers SoE/Impact`, `Lakes`, `Estuaries`, `Coastal`, `Discharges`), with dynamic `{%p for fmu in fmus %}` loops and Appendices.
+- `render_docx_report(...)` & `add_styled_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, and color-coded tables.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
-- `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)` (`stplot.transform`) — Monitoring network, data sufficiency, exceedance watchlist, site master appendix, grade shift, top movers, and Best/Worst *N* site selectors.
-- `top_bottom_sites_plot(...)` (`stplot.plots`) — Best *N* & Worst *N* sites spotlight plot with Regional/FMU Median reference line and auto-detected indicator polarity.
-
-Browse runnable scripts and rendered plot previews in the [Examples Gallery](examples/README.md).
+- `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
 
 ---
 
-## Getting Started (Setup)
+## Project Structure
 
-`stplot` uses a standard `src/` layout with `pyproject.toml`, managed with [`uv`](https://docs.astral.sh/uv/) (recommended) or `pip`.
-
-### Using `uv` (recommended)
-
-```bash
-# Create virtual environment and install in editable mode with dev dependencies
-uv venv
-uv pip install -e ".[dev]"
-
-# Install optional geospatial and interactive plotting extras
-uv pip install -e ".[geo,interactive,dev]"
+```text
+stplot/
+├── AGENTS.md                 # Guidelines for AI coding agents
+├── README.md
+├── pyproject.toml            # Package metadata, optional extras, and tool config
+├── configs/
+│   ├── default.yaml          # Default NPS-FM / LAWA preset
+│   └── horizons_one_plan.yaml # Horizons One Plan preset
+├── templates/                # Generated production Word (.docx) report templates
+├── src/
+│   └── stplot/
+│       ├── __init__.py
+│       ├── config/           # Config schema, YAML/TOML loader, presets, override resolution
+│       ├── io/               # Readers for CSV/Excel/Parquet, spatial files, and APIs
+│       ├── transform/        # Merging, QA, zone assignment, filtering, summary tables
+│       ├── theme/            # Shared palettes, typography, log-axis helpers, backend adapters
+│       ├── plots/            # Templated chart, infographic, and map functions
+│       └── reporting/        # Word (.docx) templates/rendering, captions, HTML companion
+├── tests/                    # Pytest unit and smoke tests using synthetic fixtures
+└── examples/                 # 61 runnable scripts and rendered preview gallery
 ```
 
-### Using `pip`
+---
+
+## Development & Publishing
+
+### Local Setup
 
 ```bash
+# Using uv (recommended)
+uv venv
+uv pip install -e ".[all,dev]"
+
+# Or using pip
 python -m venv .venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[all,dev]"
 ```
 
----
-
-## Development Workflow
-
-Once scaffolding is in place:
-
+### Checks & Workflow
 - **Run tests**: `pytest`
 - **Lint & format**: `ruff check .` and `ruff format .`
 - **Adding a new plot template**:
@@ -196,3 +209,9 @@ Once scaffolding is in place:
   2. Resolve all column names through `stplot.config` with keyword-argument override support.
   3. Add unit/smoke tests in `tests/` using small synthetic DataFrames (no private data files).
   4. Document expected columns and return type in the function docstring.
+
+### Publishing to PyPI
+Releases are published to PyPI via GitHub Actions Trusted Publishing (`.github/workflows/publish.yml`) with a manual approval gate on the `pypi` environment:
+1. Bump `version` in `pyproject.toml` and `src/stplot/__init__.py`.
+2. Publish a matching GitHub Release (e.g., `v0.2.0`) — or trigger **Actions → Publish to PyPI → Run workflow**.
+3. Approve the `pypi` deployment in GitHub Actions to upload to PyPI.
