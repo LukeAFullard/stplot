@@ -1,0 +1,1324 @@
+"""stplot Browser App — Serverless Streamlit (stlite) UI for state & trends plotting and reporting.
+
+Runs 100% client-side in the browser via Pyodide/stlite (no data leaves the user's machine)
+or locally via ``streamlit run webapp/app.py``.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import tempfile
+import traceback
+import zipfile
+from pathlib import Path
+from typing import Any
+
+import matplotlib
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+import yaml
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from registry import PLOT_SPECS, categories, specs_by_category  # noqa: E402
+from sample_data import make_npsfm_example, make_one_plan_example  # noqa: E402
+
+import stplot as stp  # noqa: E402
+
+st.set_page_config(
+    page_title="stplot — State & Trends Studio",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+# ---------------------------------------------------------------------------
+# Session state initialization & helpers
+# ---------------------------------------------------------------------------
+def _init_state() -> None:
+    defaults: dict[str, Any] = {
+        "preset_name": "npsfm_lawa",
+        "config_dict": None,
+        "raw_df": None,
+        "work_df": None,
+        "prelim_df": None,
+        "paired_df": None,
+        "timeseries_df": None,
+        "boundary_gdf": None,
+        "lookup_df": None,
+        "report_figures": [],  # list of dicts: {id, slot, title, caption, png_bytes, kind}
+        "report_tables": [],  # list of dicts: {id, title, caption, df}
+        "plotly_figures_html": [],  # list of dicts for HTML companion
+        "folium_maps_html": [],
+        "last_plotly_meta": None,
+        "plotly_capture_seq": 0,
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+_init_state()
+
+
+def _get_config() -> stp.Config:
+    if st.session_state["config_dict"] is not None:
+        base = stp.load_config(st.session_state["preset_name"])
+        merged = stp.config.merge_config_dicts(base.to_dict(), st.session_state["config_dict"])
+        return stp.Config.from_dict(merged)
+    return stp.load_config(st.session_state["preset_name"])
+
+
+def _read_uploaded_table(uploaded_file: Any, sheet_name: str | int = 0) -> pd.DataFrame:
+    name = uploaded_file.name.lower()
+    raw = uploaded_file.getvalue()
+    with tempfile.NamedTemporaryFile(suffix=Path(name).suffix, delete=False) as tmp:
+        tmp.write(raw)
+        tmp_path = Path(tmp.name)
+    try:
+        if name.endswith((".xlsx", ".xls")):
+            return stp.io.read_results(tmp_path, sheet_name=sheet_name)
+        return stp.io.read_results(tmp_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _read_uploaded_spatial(uploaded_file: Any) -> Any:
+    import geopandas as gpd
+
+    name = uploaded_file.name
+    raw = uploaded_file.getvalue()
+    tmp_dir = Path(tempfile.mkdtemp(prefix="stplot_geo_"))
+    target = tmp_dir / name
+    target.write_bytes(raw)
+    read_target: Path | str = target
+    if name.lower().endswith(".zip"):
+        read_target = f"zip://{target}"
+    try:
+        return stp.io.read_spatial(read_target)
+    except Exception:
+        # Pyodide ships fiona instead of pyogrio
+        return gpd.read_file(read_target, engine="fiona")
+
+
+def _geojson_dict_to_gdf(geojson_dict: dict[str, Any]) -> Any:
+    try:
+        import geopandas as gpd
+
+        crs = geojson_dict.get("crs", {}).get("properties", {}).get("name", "EPSG:2193")
+        return gpd.GeoDataFrame.from_features(geojson_dict["features"], crs=crs)
+    except Exception:
+        return None
+
+
+def _fig_to_bytes(fig: Any, fmt: str = "png", dpi: int = 200) -> bytes:
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, dpi=dpi, bbox_inches="tight")
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _extract_period_from_filename(filename: str) -> str:
+    m = re.search(r"(19\d{2}|20\d{2})\s*[-–_]\s*(19\d{2}|20\d{2})", filename)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}"
+    return Path(filename).stem
+
+
+def _load_example(preset: str) -> None:
+    bundle = make_npsfm_example() if preset == "npsfm_lawa" else make_one_plan_example()
+    st.session_state["preset_name"] = bundle["preset"]
+    st.session_state["config_dict"] = yaml.safe_load(str(bundle["config_yaml"]))
+    df = bundle["state_df"]
+    if preset == "horizons_one_plan":
+        df = stp.transform.derive_pass_fail(df, config=_get_config())
+    st.session_state["raw_df"] = df.copy()
+    st.session_state["work_df"] = df.copy()
+    st.session_state["prelim_df"] = None
+    st.session_state["paired_df"] = bundle["paired_df"]
+    st.session_state["timeseries_df"] = bundle["timeseries_df"]
+    if bundle["boundary_geojson"] is not None:
+        st.session_state["boundary_gdf"] = _geojson_dict_to_gdf(bundle["boundary_geojson"])
+    else:
+        st.session_state["boundary_gdf"] = None
+
+
+def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: str) -> None:
+    """Render Plotly figure with a 'Capture PNG for Word Report' button using Plotly.toImage."""
+    fig_json = fig.to_json()
+    safe_file = f"{stp.plots.slugify(plot_name)}.png"
+    st.session_state["last_plotly_meta"] = {
+        "slot": f"{stp.plots.slugify(plot_name)}_fig",
+        "title": title or plot_name,
+        "caption": caption,
+        "filename": safe_file,
+    }
+    html = f"""
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="utf-8"/>
+      <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+      <style>
+        body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; }}
+        .bar {{ display: flex; gap: 8px; align-items: center; padding: 4px 2px 8px 2px; }}
+        .btn {{
+          background: #1f6feb; color: #fff; border: none; border-radius: 6px;
+          padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
+        }}
+        .btn:hover {{ background: #1158c7; }}
+        .msg {{ font-size: 12px; color: #2da44e; font-weight: 500; }}
+      </style>
+    </head>
+    <body>
+      <div class="bar">
+        <button class="btn" id="captureBtn">📸 Capture PNG to Word Report Basket</button>
+        <span class="msg" id="captureMsg"></span>
+      </div>
+      <div id="chart" style="width:100%;height:520px;"></div>
+      <script>
+        const spec = {fig_json};
+        Plotly.newPlot("chart", spec.data, spec.layout, {{responsive: true}});
+        document.getElementById("captureBtn").addEventListener("click", async () => {{
+          const msg = document.getElementById("captureMsg");
+          msg.textContent = "Rendering 2x PNG...";
+          try {{
+            const dataUrl = await Plotly.toImage("chart", {{format: "png", width: 1200, height: 700, scale: 2}});
+            window.parent.postMessage({{
+              type: "stplot-plotly-png",
+              filename: {json.dumps(safe_file)},
+              dataUrl: dataUrl
+            }}, "*");
+            msg.textContent = "Sent PNG to Word Report Basket!";
+          }} catch (err) {{
+            msg.style.color = "#cf222e";
+            msg.textContent = "Capture failed: " + err;
+          }}
+        }});
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html, height=580, scrolling=False)
+
+
+# ---------------------------------------------------------------------------
+# Sidebar Navigation & Quick Actions
+# ---------------------------------------------------------------------------
+with st.sidebar:
+    st.title("📊 stplot Studio")
+    st.caption(f"v{stp.__version__} · Runs 100% locally in your browser")
+
+    step = st.radio(
+        "Workflow",
+        [
+            "1. Config",
+            "2. Data & Merging",
+            "3. QA & Prep",
+            "4. Plots & Maps",
+            "5. Summary Tables",
+            "6. Word & HTML Report",
+            "7. Batch Export (ZIP)",
+        ],
+    )
+
+    st.divider()
+    st.subheader("Quick Start Examples")
+    c1, c2 = st.columns(2)
+    if c1.button("NPS-FM Demo", use_container_width=True):
+        _load_example("npsfm_lawa")
+        st.success("Loaded NPS-FM demo data & config!")
+    if c2.button("One Plan Demo", use_container_width=True):
+        _load_example("horizons_one_plan")
+        st.success("Loaded One Plan demo data & config!")
+
+    st.divider()
+    work_df = st.session_state["work_df"]
+    if work_df is not None:
+        st.metric("Active rows", f"{len(work_df):,}")
+    st.caption(
+        f"Report basket: **{len(st.session_state['report_figures'])}** figures · "
+        f"**{len(st.session_state['report_tables'])}** tables"
+    )
+    if st.button("Reset Session", use_container_width=True):
+        for k in list(st.session_state.keys()):
+            del st.session_state[k]
+        st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# STEP 1: CONFIG
+# ---------------------------------------------------------------------------
+if step == "1. Config":
+    st.header("1. Configuration & Presets")
+    st.info(
+        "Everything runs privately in your browser via WebAssembly (Pyodide). "
+        "No files or results are uploaded to any external server."
+    )
+
+    presets = stp.list_presets()
+    col_a, col_b = st.columns([1, 1])
+    with col_a:
+        chosen_preset = st.selectbox(
+            "Built-in preset",
+            presets,
+            index=presets.index(st.session_state["preset_name"])
+            if st.session_state["preset_name"] in presets
+            else 0,
+        )
+        if chosen_preset != st.session_state["preset_name"]:
+            st.session_state["preset_name"] = chosen_preset
+            st.session_state["config_dict"] = None
+
+    with col_b:
+        cfg_upload = st.file_uploader(
+            "Or upload custom YAML / TOML config", type=["yaml", "yml", "toml"]
+        )
+        if cfg_upload is not None:
+            raw_bytes = cfg_upload.getvalue()
+            if cfg_upload.name.lower().endswith(".toml"):
+                import tomllib
+
+                st.session_state["config_dict"] = tomllib.loads(raw_bytes.decode("utf-8"))
+            else:
+                st.session_state["config_dict"] = yaml.safe_load(raw_bytes.decode("utf-8"))
+            st.success(f"Loaded custom config: {cfg_upload.name}")
+
+    cfg = _get_config()
+
+    st.subheader("Edit Column Mappings & Indicator Directions")
+    with st.expander("Column mappings", expanded=True):
+        cols_dict = dict(cfg.columns)
+        edit_cols = st.columns(3)
+        for idx, (key, val) in enumerate(cols_dict.items()):
+            cols_dict[key] = edit_cols[idx % 3].text_input(
+                f"`{key}`", value=str(val), key=f"cfg_col_{key}"
+            )
+
+    with st.expander("Indicator polarity (`higher_is_better` / `lower_is_better`)"):
+        ind_dirs = dict(cfg.indicator_directions)
+        ind_text = st.text_area(
+            "YAML mapping (indicator: higher_is_better | lower_is_better)",
+            value=yaml.safe_dump(ind_dirs, sort_keys=True),
+            height=160,
+        )
+        try:
+            parsed_dirs = yaml.safe_load(ind_text) or {}
+        except Exception as exc:
+            st.error(f"Invalid YAML: {exc}")
+            parsed_dirs = ind_dirs
+
+    with st.expander("Export & Theme Settings"):
+        ec1, ec2, ec3 = st.columns(3)
+        dpi = ec1.number_input("Export DPI", min_value=72, max_value=600, value=int(cfg.export.dpi))
+        fig_w = ec2.number_input(
+            "Default figure width (in)",
+            min_value=4.0,
+            max_value=24.0,
+            value=float(cfg.theme.figsize[0]),
+        )
+        fig_h = ec3.number_input(
+            "Default figure height (in)",
+            min_value=3.0,
+            max_value=20.0,
+            value=float(cfg.theme.figsize[1]),
+        )
+
+    if st.button("Apply Config Changes", type="primary"):
+        updated = cfg.to_dict()
+        updated["columns"] = cols_dict
+        updated["indicator_directions"] = parsed_dirs
+        updated["export"]["dpi"] = int(dpi)
+        updated["theme"]["figsize"] = [float(fig_w), float(fig_h)]
+        st.session_state["config_dict"] = updated
+        st.success("Config updated!")
+
+    cfg = _get_config()
+    yaml_str = yaml.safe_dump(cfg.to_dict(), sort_keys=False)
+    st.download_button(
+        "Download Active Config (YAML)",
+        data=yaml_str.encode("utf-8"),
+        file_name=f"{cfg.name or 'stplot'}_config.yaml",
+        mime="text/yaml",
+    )
+    with st.expander("View resolved config YAML"):
+        st.code(yaml_str, language="yaml")
+
+
+# ---------------------------------------------------------------------------
+# STEP 2: DATA & MERGING
+# ---------------------------------------------------------------------------
+elif step == "2. Data & Merging":
+    st.header("2. Upload Data, Merge Files & Spatial References")
+    cfg = _get_config()
+
+    load_mode = st.radio(
+        "Primary results upload mode",
+        [
+            "Single results file (CSV / Excel / Parquet)",
+            "Separate State + Trend files (merge_state_and_trends)",
+            "Multiple historical period files (merge_period_files / combine_period_dataframes)",
+        ],
+        horizontal=True,
+    )
+
+    if load_mode.startswith("Single"):
+        up = st.file_uploader("Upload results file", type=["csv", "xlsx", "xls", "parquet"])
+        sheet = st.text_input("Excel sheet name or index (if Excel)", value="0")
+        if up is not None and st.button("Load Results File", type="primary"):
+            try:
+                sheet_val: str | int = int(sheet) if sheet.isdigit() else sheet
+                df = _read_uploaded_table(up, sheet_name=sheet_val)
+                st.session_state["raw_df"] = df.copy()
+                st.session_state["work_df"] = df.copy()
+                st.success(f"Loaded {len(df):,} rows × {len(df.columns)} columns from {up.name}")
+            except Exception as exc:
+                st.error(f"Failed to read file: {exc}")
+
+    elif load_mode.startswith("Separate"):
+        c1, c2 = st.columns(2)
+        up_state = c1.file_uploader(
+            "State file", type=["csv", "xlsx", "xls", "parquet"], key="up_state"
+        )
+        up_trend = c2.file_uploader(
+            "Trend file", type=["csv", "xlsx", "xls", "parquet"], key="up_trend"
+        )
+        trend_period = st.text_input(
+            "Filter trend period (optional, e.g. 10yr or 2015-2025)", value=""
+        )
+        how = st.selectbox("Join type", ["left", "inner", "outer"], index=0)
+        if (
+            up_state is not None
+            and up_trend is not None
+            and st.button("Merge State & Trends", type="primary")
+        ):
+            try:
+                s_df = _read_uploaded_table(up_state)
+                t_df = _read_uploaded_table(up_trend)
+                merged = stp.transform.merge_state_and_trends(
+                    s_df,
+                    t_df,
+                    trend_period=trend_period or None,
+                    how=how,
+                    config=cfg,
+                )
+                st.session_state["raw_df"] = merged.copy()
+                st.session_state["work_df"] = merged.copy()
+                st.success(f"Merged into {len(merged):,} rows × {len(merged.columns)} columns.")
+            except Exception as exc:
+                st.error(f"Merge failed: {exc}")
+
+    else:
+        ups = st.file_uploader(
+            "Upload 2+ historical period files (e.g. One Plan 2015-2020.xlsx, 2020-2025.xlsx)",
+            type=["csv", "xlsx", "xls", "parquet"],
+            accept_multiple_files=True,
+        )
+        if ups:
+            st.caption("Edit auto-extracted period labels if needed:")
+            period_labels = {}
+            for idx, f in enumerate(ups):
+                period_labels[f.name] = st.text_input(
+                    f"Period for `{f.name}`",
+                    value=_extract_period_from_filename(f.name),
+                    key=f"per_{idx}_{f.name}",
+                )
+            if st.button("Combine Period Files", type="primary"):
+                try:
+                    tmp_dir = Path(tempfile.mkdtemp(prefix="stplot_periods_"))
+                    period_map: dict[str, Path] = {}
+                    for f in ups:
+                        p = tmp_dir / f.name
+                        p.write_bytes(f.getvalue())
+                        period_map[period_labels[f.name]] = p
+                    combined = stp.io.merge_period_files(period_map, config=cfg)
+                    st.session_state["raw_df"] = combined.copy()
+                    st.session_state["work_df"] = combined.copy()
+                    st.success(f"Combined {len(ups)} files → {len(combined):,} rows.")
+                except Exception as exc:
+                    st.error(f"Period merge failed: {exc}")
+
+    st.divider()
+    st.subheader("Optional Auxiliary Files")
+    ac1, ac2, ac3, ac4 = st.columns(4)
+    with ac1:
+        up_geo = st.file_uploader(
+            "Boundary (GeoJSON / GPKG / zipped SHP)", type=["geojson", "json", "gpkg", "zip"]
+        )
+        if up_geo is not None and st.button("Load Boundary"):
+            try:
+                gdf = _read_uploaded_spatial(up_geo)
+                st.session_state["boundary_gdf"] = gdf
+                st.success(f"Loaded {len(gdf)} features ({gdf.crs})")
+            except Exception as exc:
+                st.error(f"Spatial read failed: {exc}")
+    with ac2:
+        up_lkp = st.file_uploader("Zone Lookup Table", type=["csv", "xlsx", "xls"])
+        if up_lkp is not None and st.button("Load Lookup"):
+            st.session_state["lookup_df"] = _read_uploaded_table(up_lkp)
+            st.success(f"Loaded {len(st.session_state['lookup_df'])} lookup rows")
+    with ac3:
+        up_pair = st.file_uploader("Paired u/s–d/s File", type=["csv", "xlsx", "xls"])
+        if up_pair is not None and st.button("Load Paired"):
+            st.session_state["paired_df"] = _read_uploaded_table(up_pair)
+            st.success(f"Loaded {len(st.session_state['paired_df'])} paired rows")
+    with ac4:
+        up_ts = st.file_uploader("Observation Time Series", type=["csv", "xlsx", "xls"])
+        if up_ts is not None and st.button("Load Time Series"):
+            st.session_state["timeseries_df"] = _read_uploaded_table(up_ts)
+            st.success(f"Loaded {len(st.session_state['timeseries_df'])} observations")
+
+    if st.session_state["work_df"] is not None:
+        st.subheader("Active Data Preview")
+        st.dataframe(st.session_state["work_df"].head(50), use_container_width=True)
+
+
+# ---------------------------------------------------------------------------
+# STEP 3: QA & PREP
+# ---------------------------------------------------------------------------
+elif step == "3. QA & Prep":
+    st.header("3. Pre-Flight QA, Filtering & Transformations")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    t1, t2, t3, t4 = st.tabs(
+        ["QA Audit & Split", "Filter & Clean", "Zones & Overrides", "Derive & Reshape"]
+    )
+
+    with t1:
+        if st.button("Run Pre-Flight QA Audit (`audit_results_data`)", type="primary"):
+            report = stp.transform.audit_results_data(df, config=cfg)
+            st.text(report.summary())
+            if report.warnings:
+                for w in report.warnings:
+                    st.warning(w)
+            else:
+                st.success("No QA warnings detected!")
+
+        st.subheader("Full vs Preliminary Split (`split_full_and_preliminary`)")
+        if st.button("Split Full vs Preliminary Records"):
+            try:
+                full_df, prelim_df = stp.transform.split_full_and_preliminary(df, config=cfg)
+                st.session_state["work_df"] = full_df
+                st.session_state["prelim_df"] = prelim_df
+                st.success(
+                    f"Kept {len(full_df):,} full rows; separated {len(prelim_df):,} preliminary rows."
+                )
+            except Exception as exc:
+                st.error(str(exc))
+        if st.session_state["prelim_df"] is not None:
+            st.caption(
+                f"Separated preliminary records: {len(st.session_state['prelim_df']):,} rows"
+            )
+
+    with t2:
+        st.subheader("Filter Sites (`filter_sites`)")
+        fmu_col = cfg.columns.get("zone")
+        ind_col = cfg.columns.get("indicator")
+        per_col = cfg.columns.get("period")
+
+        fc1, fc2, fc3 = st.columns(3)
+        sel_fmu = fc1.multiselect(
+            "FMU / Zone",
+            sorted(df[fmu_col].dropna().unique().tolist()) if fmu_col in df.columns else [],
+        )
+        sel_ind = fc2.multiselect(
+            "Indicator",
+            sorted(df[ind_col].dropna().unique().tolist()) if ind_col in df.columns else [],
+        )
+        sel_per = fc3.multiselect(
+            "Period",
+            sorted(df[per_col].dropna().unique().tolist()) if per_col in df.columns else [],
+        )
+        valid_only = st.checkbox("Valid records only (`FilterOK=True` / `nOK='OK'`)", value=False)
+
+        b1, b2, b3, b4 = st.columns(4)
+        if b1.button("Apply Filters", type="primary"):
+            filtered = stp.transform.filter_sites(
+                df,
+                zone=sel_fmu or None,
+                indicator=sel_ind or None,
+                period=sel_per or None,
+                valid_only=valid_only,
+                config=cfg,
+            )
+            st.session_state["work_df"] = filtered
+            st.success(f"Filtered to {len(filtered):,} rows.")
+        if b2.button("Order Categories"):
+            st.session_state["work_df"] = stp.transform.order_categories(df, config=cfg)
+            st.success("Applied canonical category ordering.")
+        if b3.button("Apply Display Labels"):
+            st.session_state["work_df"] = stp.transform.apply_display_labels(df, config=cfg)
+            st.success("Applied display labels.")
+        if b4.button("Reset to Raw Upload"):
+            st.session_state["work_df"] = st.session_state["raw_df"].copy()
+            st.success("Restored raw data.")
+
+    with t3:
+        st.subheader("Zone Assignment & Manual Overrides")
+        zc1, zc2 = st.columns(2)
+        with zc1:
+            st.markdown("**Lookup Table Join (`assign_zones`)**")
+            unmatched_val = st.text_input(
+                "Unmatched label", value="Unassigned", key="lkp_unmatched"
+            )
+            if st.button("Run Lookup Join"):
+                if st.session_state["lookup_df"] is None:
+                    st.error("Upload a Zone Lookup Table in Step 2 first.")
+                else:
+                    try:
+                        st.session_state["work_df"] = stp.transform.assign_zones(
+                            df, st.session_state["lookup_df"], unmatched=unmatched_val, config=cfg
+                        )
+                        st.success("Assigned zones from lookup table.")
+                    except Exception as exc:
+                        st.error(str(exc))
+        with zc2:
+            st.markdown("**Spatial Boundary Join (`assign_zones_spatial`)**")
+            snap = st.checkbox("Snap unmatched sites to nearest boundary", value=True)
+            if st.button("Run Spatial Join"):
+                if st.session_state["boundary_gdf"] is None:
+                    st.error("Upload a Spatial Boundary in Step 2 (or load NPS-FM Demo) first.")
+                else:
+                    try:
+                        st.session_state["work_df"] = stp.transform.assign_zones_spatial(
+                            df,
+                            st.session_state["boundary_gdf"],
+                            nearest_fallback=snap,
+                            config=cfg,
+                        )
+                        st.success("Assigned zones via spatial join.")
+                    except Exception as exc:
+                        st.error(str(exc))
+
+        st.markdown("**Manual Per-Site Zone Overrides (`override_site_zones`)**")
+        override_json = st.text_area(
+            "JSON mapping `{site_name: target_zone}`", value="{}", height=80
+        )
+        if st.button("Apply Manual Overrides"):
+            try:
+                mapping = json.loads(override_json)
+                if mapping:
+                    st.session_state["work_df"] = stp.transform.override_site_zones(
+                        df, mapping, config=cfg
+                    )
+                    st.success(f"Overrode {len(mapping)} site(s).")
+            except Exception as exc:
+                st.error(str(exc))
+
+    with t4:
+        dc1, dc2, dc3 = st.columns(3)
+        if dc1.button("Derive One Plan Pass/Fail"):
+            try:
+                st.session_state["work_df"] = stp.transform.derive_pass_fail(df, config=cfg)
+                st.success("Added PassFail column.")
+            except Exception as exc:
+                st.error(str(exc))
+        if dc2.button("Derive 3-Level Trend Direction"):
+            try:
+                st.session_state["work_df"] = stp.transform.derive_trend_direction_3level(
+                    df, config=cfg
+                )
+                st.success("Added 3-level trend direction column.")
+            except Exception as exc:
+                st.error(str(exc))
+        if dc3.button("Standardize Column Names"):
+            try:
+                st.session_state["work_df"] = stp.transform.standardize_columns(df, config=cfg)
+                st.success("Standardized columns.")
+            except Exception as exc:
+                st.error(str(exc))
+
+        st.markdown("**Group Summary (`summarise_by_group`)**")
+        g_col = st.selectbox("Group by column", df.columns.tolist(), key="sum_g")
+        c_col = st.selectbox("Category column", df.columns.tolist(), key="sum_c")
+        if st.button("Compute Group Summary"):
+            try:
+                summary = stp.transform.summarise_by_group(
+                    df, group_col=g_col, category_col=c_col, config=cfg
+                )
+                st.dataframe(summary, use_container_width=True)
+            except Exception as exc:
+                st.error(str(exc))
+
+    st.divider()
+    st.download_button(
+        "Download Active Dataset (CSV)",
+        data=st.session_state["work_df"].to_csv(index=False).encode("utf-8"),
+        file_name="stplot_prepared_data.csv",
+        mime="text/csv",
+    )
+
+
+# ---------------------------------------------------------------------------
+# STEP 4: PLOTS, MAPS & INFOGRAPHICS
+# ---------------------------------------------------------------------------
+elif step == "4. Plots & Maps":
+    st.header("4. Templated Plots, Maps & Infographics")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    # Dedicated Plotly PNG capture bridge (populated automatically by postMessage from Plotly.toImage)
+    with st.expander(
+        "📸 Plotly PNG Capture Bridge (auto-receives captured Plotly charts for Word)",
+        expanded=False,
+    ):
+        plotly_png_up = st.file_uploader(
+            "Plotly PNG Capture Bridge",
+            type=["png"],
+            key=f"plotly_png_bridge_{st.session_state['plotly_capture_seq']}",
+            help="Automatically populated when you click 'Capture PNG to Word Report Basket' on any Plotly chart, or drag a PNG here manually.",
+        )
+        if plotly_png_up is not None:
+            meta = st.session_state.get("last_plotly_meta") or {
+                "slot": "plotly_fig",
+                "title": plotly_png_up.name,
+                "caption": f"Interactive chart: {plotly_png_up.name}",
+            }
+            st.session_state["report_figures"].append(
+                {
+                    "id": f"fig_{len(st.session_state['report_figures']) + 1}",
+                    "slot": meta["slot"],
+                    "title": meta["title"],
+                    "caption": meta["caption"],
+                    "png_bytes": plotly_png_up.getvalue(),
+                    "kind": "plotly",
+                }
+            )
+            st.session_state["plotly_capture_seq"] += 1
+            st.success(f"Added Plotly PNG '{meta['title']}' to Word Report Basket!")
+            st.rerun()
+
+    cat_col, plot_col = st.columns([1, 2])
+    sel_cat = cat_col.selectbox("Category", categories())
+    cat_specs = specs_by_category(sel_cat)
+    spec_labels = {s.name: f"{s.label} [{s.backend}]" for s in cat_specs}
+    sel_name = plot_col.selectbox(
+        "Plot template", list(spec_labels.keys()), format_func=lambda k: spec_labels[k]
+    )
+    spec = PLOT_SPECS[sel_name]
+    st.caption(f"**`stplot.plots.{spec.name}`** — {spec.description}")
+
+    # Pick source DataFrame based on data_kind
+    plot_df = df
+    if spec.data_kind == "paired" and st.session_state["paired_df"] is not None:
+        use_paired = st.checkbox("Use uploaded/demo Paired u/s–d/s dataset", value=True)
+        if use_paired:
+            plot_df = st.session_state["paired_df"]
+    elif (
+        spec.data_kind == "timeseries"
+        and st.session_state["timeseries_df"] is not None
+        and spec.name == "trend_timeseries"
+    ):
+        plot_df = st.session_state["timeseries_df"]
+
+    # Quick indicator / period slice filter for clean single-indicator plots
+    ind_col = cfg.columns.get("indicator")
+    per_col = cfg.columns.get("period")
+    sc1, sc2 = st.columns(2)
+    if ind_col in plot_df.columns:
+        ind_opts = ["(All)"] + sorted(plot_df[ind_col].dropna().astype(str).unique().tolist())
+        pick_ind = sc1.selectbox("Slice by Indicator (optional)", ind_opts)
+        if pick_ind != "(All)":
+            plot_df = plot_df[plot_df[ind_col].astype(str) == pick_ind]
+    if per_col in plot_df.columns and spec.name not in (
+        "grade_matrix",
+        "grade_summary_over_time",
+        "state_over_time",
+        "state_over_time_comparison",
+        "multi_node_barbell",
+        "water_quality_stripes",
+        "rank_bump_chart",
+        "upstream_downstream_timeseries",
+        "state_trend_sparktable",
+    ):
+        per_opts = ["(All)"] + sorted(plot_df[per_col].dropna().astype(str).unique().tolist())
+        default_per_idx = len(per_opts) - 1 if len(per_opts) > 1 else 0
+        pick_per = sc2.selectbox("Slice by Period (optional)", per_opts, index=default_per_idx)
+        if pick_per != "(All)":
+            plot_df = plot_df[plot_df[per_col].astype(str) == pick_per]
+
+    # Build dynamic parameter form
+    kwargs: dict[str, Any] = {}
+    avail_cols = plot_df.columns.tolist()
+    if spec.col_params:
+        st.subheader("Column Mapping")
+        p_cols = st.columns(min(3, len(spec.col_params)))
+        for idx, cp in enumerate(spec.col_params):
+            default_col = cfg.columns.get(cp.config_key) if cp.config_key else None
+            options = (["(None)"] + avail_cols) if cp.optional else avail_cols
+            def_idx = options.index(default_col) if default_col in options else 0
+            chosen = p_cols[idx % len(p_cols)].selectbox(
+                cp.label or cp.param,
+                options,
+                index=def_idx,
+                key=f"p_{spec.name}_{cp.param}",
+            )
+            if chosen != "(None)":
+                kwargs[cp.param] = chosen
+
+    # Common & extra parameters
+    ec_title, ec_sub = st.columns(2)
+    plot_title = ec_title.text_input("Title", value=spec.label, key=f"title_{spec.name}")
+    plot_sub = ec_sub.text_input("Subtitle (optional)", value="", key=f"sub_{spec.name}")
+
+    if spec.extra_params:
+        ex_cols = st.columns(min(3, len(spec.extra_params)))
+        for idx, (ek, ev) in enumerate(spec.extra_params.items()):
+            box = ex_cols[idx % len(ex_cols)]
+            if isinstance(ev, bool):
+                kwargs[ek] = box.checkbox(ek, value=ev, key=f"ex_{spec.name}_{ek}")
+            elif isinstance(ev, int):
+                kwargs[ek] = int(box.number_input(ek, value=ev, step=1, key=f"ex_{spec.name}_{ek}"))
+            elif isinstance(ev, float):
+                kwargs[ek] = float(box.number_input(ek, value=ev, key=f"ex_{spec.name}_{ek}"))
+            else:
+                kwargs[ek] = box.text_input(ek, value=str(ev), key=f"ex_{spec.name}_{ek}")
+
+    with st.expander("Advanced parameters (JSON kwargs override for any function parameter)"):
+        adv_json = st.text_area(
+            "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
+        )
+
+    if st.button("Generate Plot", type="primary"):
+        try:
+            extra_kw = json.loads(adv_json) if adv_json.strip() else {}
+            kwargs.update(extra_kw)
+            fn = getattr(stp.plots, spec.name)
+            import inspect
+
+            sig = inspect.signature(fn)
+            if "title" in sig.parameters and plot_title:
+                kwargs.setdefault("title", plot_title)
+            if "subtitle" in sig.parameters and plot_sub:
+                kwargs.setdefault("subtitle", plot_sub)
+            if "config" in sig.parameters:
+                kwargs["config"] = cfg
+            if "boundary" in sig.parameters and st.session_state["boundary_gdf"] is not None:
+                kwargs.setdefault("boundary", st.session_state["boundary_gdf"])
+            if "zones_gdf" in sig.parameters and st.session_state["boundary_gdf"] is not None:
+                kwargs.setdefault("zones_gdf", st.session_state["boundary_gdf"])
+
+            # Special-case custom / multi-df signatures cleanly
+            if spec.name == "style_summary_table":
+                tbl = stp.transform.build_fmu_vs_region_table(plot_df, config=cfg)
+                result = fn(tbl, config=cfg)
+            elif spec.name == "intervention_spotlight_card":
+                result = fn(**kwargs)
+            elif spec.name == "waffle_infographic":
+                b_col = cfg.columns.get("state_band", "NOF_Grade")
+                counts = (
+                    plot_df[b_col].value_counts().to_dict()
+                    if b_col in plot_df.columns
+                    else {"A": 25, "B": 35, "C": 25, "D": 15}
+                )
+                result = fn(counts, **kwargs)
+            elif spec.name == "kpi_summary_cards":
+                s_col = cfg.columns.get("site_id", "sID")
+                metrics = [
+                    {
+                        "label": "Monitored Sites",
+                        "value": str(
+                            plot_df[s_col].nunique() if s_col in plot_df.columns else len(plot_df)
+                        ),
+                    },
+                    {"label": "Total Records", "value": str(len(plot_df))},
+                ]
+                result = fn(metrics, **kwargs)
+            elif spec.name == "target_gauge_strip":
+                items = [
+                    {"label": "State Target", "value": 76.0},
+                    {"label": "Trend Target", "value": 84.0},
+                ]
+                result = fn(items, **kwargs)
+            elif spec.name == "domain_summary_strip":
+                domains = [
+                    {
+                        "domain": "Rivers (SoE)",
+                        "n_sites": 48,
+                        "pass_pct": 72.0,
+                        "summary": "72% A/B/C",
+                    },
+                    {
+                        "domain": "Lakes",
+                        "n_sites": 8,
+                        "pass_pct": 50.0,
+                        "summary": "50% meeting TLI",
+                    },
+                    {
+                        "domain": "Coastal",
+                        "n_sites": 14,
+                        "pass_pct": 86.0,
+                        "summary": "86% swimmable",
+                    },
+                ]
+                result = fn(domains, **kwargs)
+            elif spec.name == "state_trend_sparktable":
+                summary_df = plot_df.drop_duplicates(
+                    subset=[kwargs.get("label_col", cfg.columns.get("site_id", "sID"))]
+                ).head(8)
+                result = fn(summary_df, df, **kwargs)
+            elif spec.name in (
+                "publication_map",
+                "fmu_factsheet_panel",
+                "regional_infographic_poster",
+            ):
+                gdf = st.session_state["boundary_gdf"]
+                if gdf is None:
+                    raise ValueError(
+                        "This map/poster requires a Spatial Boundary (upload in Step 2 or click NPS-FM Demo)."
+                    )
+                if spec.name == "publication_map":
+                    result = fn(gdf, sites_df=plot_df, **kwargs)
+                elif spec.name == "fmu_factsheet_panel":
+                    result = fn(plot_df, plot_df, gdf, **kwargs)
+                else:
+                    result = fn(
+                        title=plot_title or "Regional Summary",
+                        subtitle=plot_sub or "State & Trends",
+                        kpis=[{"label": "Sites", "value": str(len(plot_df))}],
+                        fmu_polygons=gdf,
+                        waffle_counts={"A": 20, "B": 35, "C": 30, "D": 15},
+                        takeaways=["Generated in stplot Studio"],
+                        sites_df=plot_df,
+                        config=cfg,
+                    )
+            else:
+                result = fn(plot_df, **kwargs)
+
+            auto_caption = stp.reporting.generate_figure_caption(
+                plot_title or spec.label,
+                df=plot_df,
+                config=cfg,
+            )
+
+            # Render by backend
+            if spec.backend == "matplotlib":
+                fig = result[0] if isinstance(result, tuple) else result
+                png_bytes = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
+                svg_bytes = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
+                plt.close(fig)
+
+                st.image(png_bytes, use_container_width=True)
+                st.caption(auto_caption)
+
+                dl1, dl2, dl3 = st.columns(3)
+                dl1.download_button(
+                    "Download PNG", data=png_bytes, file_name=f"{spec.name}.png", mime="image/png"
+                )
+                dl2.download_button(
+                    "Download SVG",
+                    data=svg_bytes,
+                    file_name=f"{spec.name}.svg",
+                    mime="image/svg+xml",
+                )
+                st.session_state["last_rendered_mpl"] = {
+                    "slot": f"{spec.name}_fig",
+                    "title": plot_title or spec.label,
+                    "caption": auto_caption,
+                    "png_bytes": png_bytes,
+                    "kind": "matplotlib",
+                }
+                if dl3.button("➕ Add to Word Report Basket"):
+                    item = dict(st.session_state["last_rendered_mpl"])
+                    item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
+                    st.session_state["report_figures"].append(item)
+                    st.success("Added to Word Report Basket!")
+
+            elif spec.backend == "plotly":
+                _render_plotly_with_capture(
+                    result, spec.name, plot_title or spec.label, auto_caption
+                )
+                st.caption(auto_caption)
+                html_bytes = result.to_html(include_plotlyjs="cdn").encode("utf-8")
+                st.download_button(
+                    "Download Interactive HTML",
+                    data=html_bytes,
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+                st.session_state["plotly_figures_html"].append(
+                    {"title": plot_title or spec.label, "fig": result}
+                )
+
+            elif spec.backend == "folium":
+                map_html = result._repr_html_()
+                components.html(map_html, height=560)
+                st.download_button(
+                    "Download Interactive Map HTML",
+                    data=map_html.encode("utf-8"),
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+                st.info(
+                    "Tip: For static 300-DPI maps inside Word reports, use `static_fmu_map`, `state_trend_map`, or `publication_map`."
+                )
+                st.session_state["folium_maps_html"].append(
+                    {"title": plot_title or spec.label, "map": result}
+                )
+
+            elif spec.backend == "table":
+                html_tbl = result.to_html()
+                components.html(html_tbl, height=420, scrolling=True)
+                st.download_button(
+                    "Download HTML Table",
+                    data=html_tbl.encode("utf-8"),
+                    file_name=f"{spec.name}.html",
+                    mime="text/html",
+                )
+
+            # Reproducible Python snippet
+            printable_kw = {
+                k: v for k, v in kwargs.items() if k not in ("config", "boundary", "zones_gdf")
+            }
+            kw_str = ", ".join(f"{k}={v!r}" for k, v in printable_kw.items())
+            with st.expander("📋 Copy as Python"):
+                st.code(
+                    f"import stplot as stp\n"
+                    f"cfg = stp.load_config({cfg.name!r})\n"
+                    f"out = stp.plots.{spec.name}(df, {kw_str}, config=cfg)\n",
+                    language="python",
+                )
+
+        except Exception as exc:
+            st.error(f"Could not generate `{spec.name}`: {exc}")
+            with st.expander("Traceback"):
+                st.code(traceback.format_exc())
+
+    # Allow adding last rendered matplotlib figure even after rerender
+    if (
+        "last_rendered_mpl" in st.session_state
+        and spec.backend == "matplotlib"
+        and st.button("➕ Add Last Rendered Matplotlib Figure to Report Basket", key="add_last_mpl")
+    ):
+        item = dict(st.session_state["last_rendered_mpl"])
+        item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
+        st.session_state["report_figures"].append(item)
+        st.success(f"Added '{item['title']}' to Word Report Basket!")
+
+
+# ---------------------------------------------------------------------------
+# STEP 5: SUMMARY TABLES
+# ---------------------------------------------------------------------------
+elif step == "5. Summary Tables":
+    st.header("5. Report Summary Tables & Site Selectors")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    table_choice = st.selectbox(
+        "Table generator",
+        [
+            "build_fmu_vs_region_table",
+            "build_network_summary_table",
+            "build_data_sufficiency_table",
+            "build_indicator_coverage_table",
+            "build_exceedance_watchlist_table",
+            "build_site_master_table",
+            "build_grade_change_table",
+            "build_top_movers_table",
+            "select_top_bottom_sites",
+        ],
+    )
+    top_n = st.number_input(
+        "Top/Bottom N (for top movers / top-bottom sites)", min_value=1, max_value=50, value=5
+    )
+
+    if st.button("Build Table", type="primary"):
+        try:
+            fn = getattr(stp.transform, table_choice)
+            if table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
+                res = fn(df, n=int(top_n), config=cfg)
+                tbl_df = (
+                    pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res
+                )
+            else:
+                tbl_df = fn(df, config=cfg)
+            st.session_state["last_table"] = (table_choice, tbl_df)
+        except Exception as exc:
+            st.error(f"Could not build `{table_choice}`: {exc}")
+
+    if "last_table" in st.session_state:
+        t_name, t_df = st.session_state["last_table"]
+        st.subheader(t_name)
+        st.dataframe(t_df, use_container_width=True)
+        if t_name == "build_fmu_vs_region_table":
+            with st.expander("Styled HTML Preview (`style_summary_table`)"):
+                styled = stp.plots.style_summary_table(t_df, config=cfg)
+                components.html(styled.to_html(), height=320, scrolling=True)
+
+        tc1, tc2, tc3 = st.columns(3)
+        tc1.download_button(
+            "Download CSV",
+            data=t_df.to_csv(index=False).encode("utf-8"),
+            file_name=f"{t_name}.csv",
+            mime="text/csv",
+        )
+        xls_buf = io.BytesIO()
+        t_df.to_excel(xls_buf, index=False)
+        tc2.download_button(
+            "Download Excel (.xlsx)",
+            data=xls_buf.getvalue(),
+            file_name=f"{t_name}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        if tc3.button("➕ Add Table to Word Report Basket"):
+            st.session_state["report_tables"].append(
+                {
+                    "id": f"tbl_{len(st.session_state['report_tables']) + 1}",
+                    "title": t_name.replace("build_", "").replace("_", " ").title(),
+                    "caption": f"Summary table generated by {t_name}.",
+                    "df": t_df.copy(),
+                }
+            )
+            st.success("Added table to Word Report Basket!")
+
+
+# ---------------------------------------------------------------------------
+# STEP 6: WORD (.DOCX) & HTML COMPANION REPORT
+# ---------------------------------------------------------------------------
+elif step == "6. Word & HTML Report":
+    st.header("6. Automated Word (.docx) & Interactive HTML Companion Reports")
+    cfg = _get_config()
+
+    tpl_mode = st.radio(
+        "Word template source",
+        [
+            "Built-in NPS-FM Report Template",
+            "Built-in Horizons One Plan Report Template",
+            "Minimal Starter Template",
+            "Upload custom .docx template",
+        ],
+        horizontal=True,
+    )
+    custom_tpl = None
+    if tpl_mode == "Upload custom .docx template":
+        custom_tpl = st.file_uploader("Upload .docx template", type=["docx"])
+
+    def _build_template_path() -> Path:
+        tmp_tpl = Path(tempfile.mkdtemp(prefix="stplot_tpl_")) / "template.docx"
+        if tpl_mode == "Upload custom .docx template" and custom_tpl is not None:
+            tmp_tpl.write_bytes(custom_tpl.getvalue())
+            return tmp_tpl
+        if tpl_mode == "Built-in NPS-FM Report Template":
+            return stp.reporting.create_npsfm_report_template(tmp_tpl)
+        if tpl_mode == "Built-in Horizons One Plan Report Template":
+            return stp.reporting.create_one_plan_report_template(tmp_tpl)
+        return stp.reporting.create_starter_docx_template(tmp_tpl)
+
+    if st.button("Download Blank .docx Template"):
+        p = _build_template_path()
+        st.download_button(
+            "Save Template (.docx)",
+            data=p.read_bytes(),
+            file_name="stplot_report_template.docx",
+            mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+
+    st.subheader("Report Metadata")
+    mc1, mc2, mc3 = st.columns(3)
+    rep_title = mc1.text_input("Report Title", value="Environmental State & Trends Report")
+    rep_region = mc2.text_input("Region / Council", value="Horizons Region")
+    rep_period = mc3.text_input("Reporting Period", value="2020–2025")
+    rep_author = st.text_input("Author / Team", value="Science & Innovation Team")
+    rep_summary = st.text_area(
+        "Executive Summary",
+        value="Generated using stplot Studio in-browser reporting workflow.",
+        height=90,
+    )
+
+    st.subheader(
+        f"Report Basket ({len(st.session_state['report_figures'])} figures, {len(st.session_state['report_tables'])} tables)"
+    )
+    tracker = stp.reporting.CaptionTracker()
+    for idx, fig_item in enumerate(st.session_state["report_figures"]):
+        with st.expander(f"Figure {idx + 1}: {fig_item['title']} ({fig_item['kind']})"):
+            fc1, fc2 = st.columns([1, 2])
+            fc1.image(fig_item["png_bytes"], use_container_width=True)
+            fig_item["slot"] = fc2.text_input(
+                "Template placeholder key", value=fig_item["slot"], key=f"slot_{idx}"
+            )
+            fig_item["caption"] = fc2.text_area(
+                "Caption",
+                value=fig_item["caption"],
+                key=f"cap_{idx}",
+                height=80,
+            )
+            if fc2.button("Remove Figure", key=f"rm_fig_{idx}"):
+                st.session_state["report_figures"].pop(idx)
+                st.rerun()
+
+    if st.button("📄 Generate Word (.docx) Report", type="primary"):
+        try:
+            tpl_path = _build_template_path()
+            out_dir = Path(tempfile.mkdtemp(prefix="stplot_report_"))
+            out_docx = out_dir / "stplot_report.docx"
+
+            context: dict[str, Any] = {
+                "report_title": rep_title,
+                "title": rep_title,
+                "region": rep_region,
+                "period": rep_period,
+                "author": rep_author,
+                "executive_summary": rep_summary,
+                "summary_text": rep_summary,
+                "fmus": [],
+            }
+            for idx, fig_item in enumerate(st.session_state["report_figures"]):
+                img_path = out_dir / f"basket_fig_{idx + 1}.png"
+                img_path.write_bytes(fig_item["png_bytes"])
+                context[fig_item["slot"]] = img_path
+                context[f"{fig_item['slot']}_caption"] = tracker.next_figure(fig_item["caption"])
+
+            stp.reporting.render_docx_report(tpl_path, out_docx, context=context, config=cfg)
+
+            # Append any extra basket figures & tables cleanly to the end of the Word document
+            import docx
+
+            doc = docx.Document(str(out_docx))
+            if st.session_state["report_figures"]:
+                doc.add_heading("Generated Figures Appendix", level=1)
+                for idx, fig_item in enumerate(st.session_state["report_figures"]):
+                    img_path = out_dir / f"basket_fig_{idx + 1}.png"
+                    doc.add_heading(fig_item["title"], level=2)
+                    doc.add_picture(str(img_path), width=docx.shared.Inches(6.2))
+                    doc.add_paragraph(fig_item["caption"])
+            for tbl_item in st.session_state["report_tables"]:
+                doc.add_heading(tbl_item["title"], level=2)
+                stp.reporting.add_styled_table(doc, tbl_item["df"], config=cfg)
+            doc.save(str(out_docx))
+
+            st.download_button(
+                "⬇️ Download Word Report (.docx)",
+                data=out_docx.read_bytes(),
+                file_name=f"{stp.plots.slugify(rep_title)}.docx",
+                mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+            st.success("Word report generated!")
+        except Exception as exc:
+            st.error(f"Report generation failed: {exc}")
+            with st.expander("Traceback"):
+                st.code(traceback.format_exc())
+
+    st.divider()
+    st.subheader("Interactive HTML Companion Pack (`build_html_companion`)")
+    if st.button("🌐 Build Interactive HTML Companion"):
+        try:
+            out_html = Path(tempfile.mkdtemp(prefix="stplot_html_")) / "companion.html"
+            sections = []
+            if st.session_state["report_figures"]:
+                fig_dir = Path(tempfile.mkdtemp(prefix="stplot_cfig_"))
+                fig_paths = []
+                for idx, fi in enumerate(st.session_state["report_figures"]):
+                    p = fig_dir / f"fig_{idx + 1}.png"
+                    p.write_bytes(fi["png_bytes"])
+                    fig_paths.append({"title": fi["title"], "path": p, "caption": fi["caption"]})
+                sections.append({"title": "Figures", "figures": fig_paths})
+            if st.session_state["report_tables"]:
+                sections.append(
+                    {
+                        "title": "Summary Tables",
+                        "tables": [
+                            {"title": t["title"], "df": t["df"]}
+                            for t in st.session_state["report_tables"]
+                        ],
+                    }
+                )
+            if st.session_state["prelim_df"] is not None and len(st.session_state["prelim_df"]) > 0:
+                sections.append(
+                    {
+                        "title": "Preliminary / Insufficient Records",
+                        "tables": [
+                            {
+                                "title": "Separated Preliminary Records",
+                                "df": st.session_state["prelim_df"],
+                            }
+                        ],
+                    }
+                )
+            if not sections:
+                sections.append({"title": "Overview", "text": rep_summary})
+
+            stp.reporting.build_html_companion(
+                out_html,
+                title=rep_title,
+                subtitle=f"{rep_region} · {rep_period}",
+                region_name=rep_region,
+                reporting_period=rep_period,
+                author=rep_author,
+                sections=sections,
+                config=cfg,
+            )
+            st.download_button(
+                "⬇️ Download HTML Companion (.html)",
+                data=out_html.read_bytes(),
+                file_name=f"{stp.plots.slugify(rep_title)}_companion.html",
+                mime="text/html",
+            )
+            st.success("HTML Companion Pack ready!")
+        except Exception as exc:
+            st.error(f"HTML Companion failed: {exc}")
+
+
+# ---------------------------------------------------------------------------
+# STEP 7: BATCH EXPORT (ZIP)
+# ---------------------------------------------------------------------------
+elif step == "7. Batch Export (ZIP)":
+    st.header("7. Batch Export by Group (`batch_export_by_group`)")
+    cfg = _get_config()
+    df = st.session_state["work_df"]
+    if df is None:
+        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.stop()
+
+    batch_plot = st.selectbox(
+        "Plot function to batch-export",
+        [
+            k
+            for k, v in PLOT_SPECS.items()
+            if v.backend in ("matplotlib", "plotly", "folium") and v.data_kind in ("state", "trend")
+        ],
+    )
+    group_col = st.selectbox(
+        "Split & export by column (e.g. FMU or Indicator)", df.columns.tolist()
+    )
+    fmt = st.selectbox("Output format", ["png", "svg", "html"], index=0)
+
+    if st.button("Run Batch Export & Build ZIP", type="primary"):
+        try:
+            out_dir = Path(tempfile.mkdtemp(prefix="stplot_batch_"))
+            fn = getattr(stp.plots, batch_plot)
+            paths = stp.plots.batch_export_by_group(
+                df,
+                fn,
+                out_dir,
+                group_col=group_col,
+                filename_template=f"{batch_plot}_{{group}}.{fmt}",
+                config=cfg,
+            )
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for p in paths:
+                    zf.write(p, arcname=p.name)
+            zip_buf.seek(0)
+            st.success(f"Exported {len(paths)} files!")
+            st.download_button(
+                f"⬇️ Download {len(paths)} Figures (ZIP)",
+                data=zip_buf.getvalue(),
+                file_name=f"stplot_batch_{batch_plot}.zip",
+                mime="application/zip",
+            )
+        except Exception as exc:
+            st.error(f"Batch export failed: {exc}")

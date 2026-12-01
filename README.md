@@ -96,6 +96,22 @@ Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](e
 
 ---
 
+## Browser App (stlite — No Python Install Required)
+
+`stplot` includes a single-file, serverless browser application in [webapp/index.html](webapp/index.html) powered by [`stlite`](https://stlite.net/) (Streamlit on Pyodide/WebAssembly) running `stplot[all]` entirely client-side:
+
+- Upload CSV / Excel / Parquet results, separate State + Trend files, multiple historical period files, custom YAML/TOML configs, and spatial boundaries.
+- Run pre-flight QA, filtering, zone joins & overrides, generate **any** plot/infographic/map, capture interactive Plotly charts as 2× PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
+- Includes one-click synthetic demo data & configs for both `npsfm_lawa` and `horizons_one_plan`.
+
+Run locally with:
+```bash
+python -m http.server 8000 --directory webapp
+```
+Or deploy automatically to GitHub Pages via [.github/workflows/pages.yml](.github/workflows/pages.yml) (see [webapp/README.md](webapp/README.md)).
+
+---
+
 ## Configuration Model (Hybrid & Multi-Preset)
 
 `stplot` ships with built-in YAML presets in [configs/](configs/) (and packaged in `stplot.config.presets`):

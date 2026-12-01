@@ -1,0 +1,819 @@
+"""Central registry of stplot public APIs for the stlite browser application.
+
+Every public symbol in ``stplot.io``, ``stplot.transform``, ``stplot.plots``, and
+``stplot.reporting`` must appear either in one of the registries below or in
+``NOT_APPLICABLE`` (with a reason). ``tests/test_webapp_registry.py`` enforces
+this invariant so new library features are never silently omitted from the app.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass(frozen=True)
+class ColumnParam:
+    """Mapping from a function's column keyword argument to a config key."""
+
+    param: str
+    config_key: str | None = None
+    label: str = ""
+    optional: bool = True
+
+
+@dataclass(frozen=True)
+class PlotSpec:
+    """Declarative specification for a plot, map, infographic, or styled table."""
+
+    name: str
+    label: str
+    category: str
+    backend: str  # "matplotlib" | "plotly" | "folium" | "table"
+    description: str
+    data_kind: str = "state"  # "state" | "trend" | "paired" | "timeseries" | "spatial" | "custom"
+    col_params: tuple[ColumnParam, ...] = ()
+    extra_params: dict[str, Any] = field(default_factory=dict)
+
+
+PLOT_SPECS: dict[str, PlotSpec] = {
+    # ------------------------------------------------------------------
+    # State & Compliance
+    # ------------------------------------------------------------------
+    "state_band_bar": PlotSpec(
+        name="state_band_bar",
+        label="State Band Stacked Bar",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Stacked state band counts or percentages by FMU/zone.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"normalize": True, "horizontal": False},
+    ),
+    "pass_fail_bar": PlotSpec(
+        name="pass_fail_bar",
+        label="Pass / Fail Stacked Bar (One Plan)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="100% stacked Pass/Fail bars by variable with n totals and % labels.",
+        col_params=(
+            ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
+        ),
+        extra_params={"show_n": True},
+    ),
+    "pass_fail_donuts": PlotSpec(
+        name="pass_fail_donuts",
+        label="Pass / Fail Donut Grid",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Small-multiple Pass/Fail donut charts with wrapped center labels.",
+        col_params=(
+            ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
+        ),
+        extra_params={"ncols": 3},
+    ),
+    "compliance_dot_matrix": PlotSpec(
+        name="compliance_dot_matrix",
+        label="Compliance Dot Matrix",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Site x Indicator compliance dot matrix encoding Pass/Fail and Interim status.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("result_col", "state_band", "Result / Band column", optional=False),
+            ColumnParam("interim_col", None, "Interim flag column (optional)", optional=True),
+        ),
+    ),
+    "horizontal_proportion_bar": PlotSpec(
+        name="horizontal_proportion_bar",
+        label="Horizontal Proportion Bar",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Sorted horizontal 100% stacked bar with (n = XX) labels.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group column", optional=False),
+            ColumnParam("category_col", "state_band", "Category / Band column", optional=False),
+        ),
+        extra_params={"show_n_in_label": True},
+    ),
+    "state_distribution_plot": PlotSpec(
+        name="state_distribution_plot",
+        label="State Distribution (Box + Strip over NOF Bands)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Box + strip distributions across groups overlaid on pastel NOF band shading.",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "state_lollipop": PlotSpec(
+        name="state_lollipop",
+        label="State Lollipop (Interactive Plotly)",
+        category="State & Compliance",
+        backend="plotly",
+        description="Sorted horizontal state value lollipop colored by NOF grade.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"sort_ascending": True, "log_scale": False},
+    ),
+    "top_bottom_sites_plot": PlotSpec(
+        name="top_bottom_sites_plot",
+        label="Best N & Worst N Sites Spotlight",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Best N and Worst N performing sites with Regional/FMU Median reference line.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("trend_col", "trend_confidence", "Trend column (optional)", optional=True),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=True),
+        ),
+        extra_params={"n": 5, "log_scale": False, "show_median_line": True},
+    ),
+    "style_summary_table": PlotSpec(
+        name="style_summary_table",
+        label="Styled FMU vs Region Summary Table",
+        category="State & Compliance",
+        backend="table",
+        description="Semantic color-coded FMU vs Whole Region HTML summary table.",
+    ),
+    # ------------------------------------------------------------------
+    # Trends & Time Series
+    # ------------------------------------------------------------------
+    "trend_diverging_bar": PlotSpec(
+        name="trend_diverging_bar",
+        label="Trend Diverging Stacked Bar (LAWA-style)",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="LAWA-style diverging trend stacked bars centered around 0%.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("direction_col", "trend_confidence", "Trend column", optional=False),
+        ),
+        extra_params={"auto_derive_direction": True, "show_n": True},
+    ),
+    "trend_lollipop": PlotSpec(
+        name="trend_lollipop",
+        label="Trend Lollipop (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Diverging horizontal trend lollipop colored by 3-level trend direction.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "trend_slope", "Slope / % change column", optional=False),
+            ColumnParam("direction_col", "trend_confidence", "Trend column", optional=False),
+        ),
+        extra_params={"auto_derive_direction": True},
+    ),
+    "trend_timeseries": PlotSpec(
+        name="trend_timeseries",
+        label="Trend Time Series (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Observations (with censored markers) overlaid with pre-computed Sen slope & CI.",
+        data_kind="timeseries",
+        col_params=(
+            ColumnParam("date_col", None, "Date column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("censored_col", None, "Censored flag column (optional)", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "barbell_plot": PlotSpec(
+        name="barbell_plot",
+        label="2-Period Barbell Plot",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Horizontal 2-node barbell comparing Start vs End values per site/group.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("start_col", None, "Start value column", optional=False),
+            ColumnParam("end_col", None, "End value column", optional=False),
+        ),
+        extra_params={"show_delta": True},
+    ),
+    "multi_node_barbell": PlotSpec(
+        name="multi_node_barbell",
+        label="Multi-Period Barbell Plot",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Multi-node horizontal barbell across 3+ historical periods.",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "slopegraph": PlotSpec(
+        name="slopegraph",
+        label="2-Period Slopegraph",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Before/after slopegraph highlighting value and rank shifts.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Label / Site column", optional=False),
+            ColumnParam("start_col", None, "Start value column", optional=False),
+            ColumnParam("end_col", None, "End value column", optional=False),
+        ),
+        extra_params={"higher_is_better": False},
+    ),
+    "grade_matrix": PlotSpec(
+        name="grade_matrix",
+        label="NOF Grade Matrix (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Single-site or faceted tile grid of NOF grades across attributes & rolling periods.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam(
+                "attribute_col", "indicator", "Attribute / Indicator column", optional=False
+            ),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("facet_col", "site_id", "Facet column (optional)", optional=True),
+        ),
+    ),
+    "grade_summary_over_time": PlotSpec(
+        name="grade_summary_over_time",
+        label="Grade Proportions Over Time (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="100% stacked NOF grade proportions across rolling periods with n totals.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"show_n": True},
+    ),
+    "state_over_time": PlotSpec(
+        name="state_over_time",
+        label="State Over Time Trajectory (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Rolling 5-year state trajectory over pastel NOF bands with grade markers.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"log_y": False},
+    ),
+    "state_over_time_comparison": PlotSpec(
+        name="state_over_time_comparison",
+        label="Multi-Site State Over Time Comparison (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Side-by-side multi-site rolling 5-year state trajectories over NOF bands.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+        ),
+        extra_params={"log_y": False},
+    ),
+    "grade_transition_sankey": PlotSpec(
+        name="grade_transition_sankey",
+        label="Grade Transition Sankey (Interactive Plotly)",
+        category="Trends & Time Series",
+        backend="plotly",
+        description="Sankey flow diagram of site grade changes between two periods.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("from_col", None, "Baseline grade column", optional=False),
+            ColumnParam("to_col", None, "Current grade column", optional=False),
+        ),
+    ),
+    # ------------------------------------------------------------------
+    # Combined State + Trend
+    # ------------------------------------------------------------------
+    "state_trend_quadrant": PlotSpec(
+        name="state_trend_quadrant",
+        label="State vs Trend Priority Quadrant",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="4-quadrant State vs Trend management prioritization scatter.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("state_col", "value", "State value column", optional=False),
+            ColumnParam("trend_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("label_col", "site_id", "Site label column", optional=True),
+        ),
+        extra_params={"log_x": False},
+    ),
+    "state_trend_butterfly": PlotSpec(
+        name="state_trend_butterfly",
+        label="State & Trend Butterfly Chart",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Mirrored butterfly showing State bands (left) and Trend directions (right).",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_lollipop": PlotSpec(
+        name="state_trend_lollipop",
+        label="State + Trend Velocity-Arrow Lollipop",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Site state lollipop with directional velocity arrows showing projected trend.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "value", "State value column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("slope_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend direction column", optional=True),
+        ),
+        extra_params={"horizon_years": 5.0},
+    ),
+    "state_trend_risk_matrix": PlotSpec(
+        name="state_trend_risk_matrix",
+        label="State x Trend Risk Triage Matrix",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="2D management risk triage matrix crossing NOF State bands with Trend directions.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_heatmap": PlotSpec(
+        name="state_trend_heatmap",
+        label="State + Trend Overlay Heatmap",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="FMU x Indicator pass-rate heatmap overlaid with net trend arrows.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "state_trend_sparktable": PlotSpec(
+        name="state_trend_sparktable",
+        label="State & Trend Sparkline Summary Table",
+        category="Combined State + Trend",
+        backend="matplotlib",
+        description="Publication table combining current grade pill, trend arrow, and inline sparklines.",
+        data_kind="timeseries",
+        col_params=(
+            ColumnParam("label_col", "site_id", "Site / Label column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("slope_col", "trend_slope", "Trend slope column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend direction column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+        ),
+    ),
+    # ------------------------------------------------------------------
+    # Discharges (Upstream / Downstream)
+    # ------------------------------------------------------------------
+    "upstream_downstream_comparison": PlotSpec(
+        name="upstream_downstream_comparison",
+        label="Upstream vs Downstream Paired Comparison",
+        category="Discharges",
+        backend="matplotlib",
+        description="Paired Upstream (▲) vs Downstream (▼) comparison with NOF grades inside markers.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("site_col", None, "Discharge site column", optional=False),
+            ColumnParam("upstream_val_col", None, "Upstream value column", optional=False),
+            ColumnParam("downstream_val_col", None, "Downstream value column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=True),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=True),
+            ColumnParam("group_col", "zone", "District / Group column (optional)", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "upstream_downstream_timeseries": PlotSpec(
+        name="upstream_downstream_timeseries",
+        label="Upstream vs Downstream Time Series",
+        category="Discharges",
+        backend="matplotlib",
+        description="Rolling-period Upstream vs Downstream trajectories over pastel NOF bands.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("upstream_val_col", None, "Upstream value column", optional=False),
+            ColumnParam("downstream_val_col", None, "Downstream value column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=True),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=True),
+        ),
+        extra_params={"log_scale": True},
+    ),
+    "discharge_impact_card": PlotSpec(
+        name="discharge_impact_card",
+        label="Consented Discharge Impact Card",
+        category="Discharges",
+        backend="matplotlib",
+        description="Executive impact card comparing Upstream vs Downstream grades per indicator.",
+        data_kind="paired",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("upstream_grade_col", None, "Upstream grade column", optional=False),
+            ColumnParam("downstream_grade_col", None, "Downstream grade column", optional=False),
+            ColumnParam("upstream_value_col", None, "Upstream value column", optional=True),
+            ColumnParam("downstream_value_col", None, "Downstream value column", optional=True),
+        ),
+        extra_params={
+            "discharge_name": "Consented Discharge",
+            "receiving_water": "Receiving River",
+        },
+    ),
+    # ------------------------------------------------------------------
+    # Maps
+    # ------------------------------------------------------------------
+    "fmu_state_map": PlotSpec(
+        name="fmu_state_map",
+        label="Interactive FMU State Map (Folium)",
+        category="Maps",
+        backend="folium",
+        description="Interactive Leaflet/Folium map with automatic NZTM -> WGS84 reprojection.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("x_col", "x", "X / Easting / Lon column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing / Lat column", optional=False),
+        ),
+    ),
+    "static_fmu_map": PlotSpec(
+        name="static_fmu_map",
+        label="Static Publication FMU Map (300 DPI)",
+        category="Maps",
+        backend="matplotlib",
+        description="Static 300-DPI publication map (state circles or trend triangles) with north arrow & scale bar.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("category_col", "state_band", "Category / Band column", optional=False),
+            ColumnParam("x_col", "x", "X / Easting column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=False),
+        ),
+        extra_params={"mode": "state", "show_north_arrow": True, "show_scale_bar": True},
+    ),
+    "state_trend_map": PlotSpec(
+        name="state_trend_map",
+        label="Combined State + Trend Map (Color + Shape)",
+        category="Maps",
+        backend="matplotlib",
+        description="Publication map encoding State grade by color and Trend direction by marker shape.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("x_col", "x", "X / Easting column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=False),
+        ),
+    ),
+    "publication_map": PlotSpec(
+        name="publication_map",
+        label="Editorial Publication Map (with Context & Callouts)",
+        category="Maps",
+        backend="matplotlib",
+        description="Editorial regional/FMU map with polygon highlighting, rivers, towns, and sites.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("site_category_col", "state_band", "Site category column", optional=True),
+            ColumnParam("x_col", "x", "X / Easting column", optional=True),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=True),
+        ),
+        extra_params={"mode": "state"},
+    ),
+    # ------------------------------------------------------------------
+    # Scorecards, Infographics & Executive Panels
+    # ------------------------------------------------------------------
+    "ecosystem_flower_plot": PlotSpec(
+        name="ecosystem_flower_plot",
+        label="Ecosystem Health Flower Plot",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Petal/flower infographic showing multi-indicator health scores around a center grade.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("score_col", "value", "Score (0-100) column", optional=True),
+            ColumnParam("grade_col", "state_band", "Grade column", optional=True),
+        ),
+    ),
+    "water_quality_stripes": PlotSpec(
+        name="water_quality_stripes",
+        label="Water Quality Stripes",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Warming-stripes style timeline of NOF grades per site or FMU.",
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("entity_col", "site_id", "Site / Entity column", optional=False),
+        ),
+        extra_params={"minimal": False, "show_legend": True},
+    ),
+    "bullet_scorecard": PlotSpec(
+        name="bullet_scorecard",
+        label="Multi-Metric Bullet Scorecard",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Compact bullet chart comparing indicator values against target benchmarks.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=False),
+            ColumnParam("target_col", None, "Target column (optional)", optional=True),
+        ),
+    ),
+    "beeswarm_nof_plot": PlotSpec(
+        name="beeswarm_nof_plot",
+        label="NOF Beeswarm Plot",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Non-overlapping site beeswarm overlaid on NOF band thresholds & NBL line.",
+        col_params=(
+            ColumnParam("value_col", "value", "Numeric value column", optional=False),
+            ColumnParam("group_col", "zone", "Group / FMU column", optional=True),
+            ColumnParam("band_col", "state_band", "State band column", optional=True),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"log_scale": False},
+    ),
+    "rank_bump_chart": PlotSpec(
+        name="rank_bump_chart",
+        label="FMU / Site Rank Bump Chart",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Ranking trajectory across historical periods for FMUs or sites.",
+        col_params=(
+            ColumnParam("entity_col", "zone", "Entity / FMU column", optional=False),
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("value_col", "value", "Value / Rank column", optional=False),
+        ),
+        extra_params={"higher_is_better": True},
+    ),
+    "swim_season_calendar": PlotSpec(
+        name="swim_season_calendar",
+        label="Swim Season Suitability Calendar",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Season x Month recreational bathing suitability heatmap calendar.",
+        data_kind="custom",
+        col_params=(
+            ColumnParam("season_col", None, "Season column", optional=False),
+            ColumnParam("month_col", None, "Month column", optional=False),
+            ColumnParam("status_col", "state_band", "Status / Grade column", optional=False),
+        ),
+        extra_params={"show_season_summary": True},
+    ),
+    "intervention_spotlight_card": PlotSpec(
+        name="intervention_spotlight_card",
+        label="Intervention Before/After Spotlight Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Before-and-after executive card highlighting a catchment intervention outcome.",
+        data_kind="custom",
+        extra_params={
+            "site_name": "Demo Site",
+            "intervention_title": "Riparian Planting & Upgrade",
+            "indicator_label": "E. coli",
+            "before_grade": "D",
+            "after_grade": "B",
+            "before_value": 620.0,
+            "after_value": 180.0,
+            "unit": "cfu/100mL",
+        },
+    ),
+    "catchment_profile_infographic": PlotSpec(
+        name="catchment_profile_infographic",
+        label="Longitudinal Catchment Profile",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Headwaters-to-coast longitudinal river profile colored by NOF grade.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("order_col", None, "Distance / Order column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+        ),
+    ),
+    "site_report_card": PlotSpec(
+        name="site_report_card",
+        label="Single-Site Report Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Clean single-site scorecard showing all indicator grades, values, and trends.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=True),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+        ),
+        extra_params={"site_name": "Site A", "fmu_name": "FMU", "period": "2020-2025"},
+    ),
+    "catchment_report_card": PlotSpec(
+        name="catchment_report_card",
+        label="Catchment / FMU Report Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Multi-indicator catchment summary report card with band distributions.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=True),
+        ),
+        extra_params={"catchment_name": "Catchment Summary", "period": "2020-2025"},
+    ),
+    "waffle_infographic": PlotSpec(
+        name="waffle_infographic",
+        label="10x10 Waffle Infographic",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="100-tile waffle chart showing proportional grade breakdown.",
+        data_kind="custom",
+        extra_params={"rows": 10, "cols": 10},
+    ),
+    "target_gauge_strip": PlotSpec(
+        name="target_gauge_strip",
+        label="Target Gauge Strip",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Row of semicircle compliance gauges against a target percentage.",
+        data_kind="custom",
+        extra_params={"target_pct": 80.0},
+    ),
+    "kpi_summary_cards": PlotSpec(
+        name="kpi_summary_cards",
+        label="KPI Summary Cards",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Executive headline KPI strip summarizing key network metrics.",
+        data_kind="custom",
+    ),
+    "fmu_indicator_heatmap": PlotSpec(
+        name="fmu_indicator_heatmap",
+        label="FMU x Indicator Compliance Heatmap",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Color-coded matrix of pass rates or summary metrics across FMUs & indicators.",
+        col_params=(
+            ColumnParam("fmu_col", "zone", "FMU column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("value_col", "state_band", "Band / Value column", optional=False),
+        ),
+    ),
+    "fmu_factsheet_panel": PlotSpec(
+        name="fmu_factsheet_panel",
+        label="FMU One-Page Factsheet Panel",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Combined map + state + trend one-page executive factsheet for an FMU.",
+        data_kind="spatial",
+    ),
+    "regional_infographic_poster": PlotSpec(
+        name="regional_infographic_poster",
+        label="Regional Infographic Poster",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Full-page regional poster combining KPIs, map, waffle chart, and key takeaways.",
+        data_kind="spatial",
+    ),
+    # ------------------------------------------------------------------
+    # Multi-Domain Reporting Cards
+    # ------------------------------------------------------------------
+    "domain_summary_strip": PlotSpec(
+        name="domain_summary_strip",
+        label="Multi-Domain Summary Strip",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Executive horizontal strip comparing Rivers, Lakes, Estuaries, Coastal & Discharges.",
+        data_kind="custom",
+    ),
+    "lake_health_card": PlotSpec(
+        name="lake_health_card",
+        label="Lake Health & TLI Card",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Dedicated Lake scorecard with Trophic Level Index (TLI) gauge and NOF attributes.",
+        col_params=(
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+            ColumnParam("value_col", "value", "Value column", optional=True),
+            ColumnParam("trend_col", "trend_confidence", "Trend column", optional=True),
+        ),
+        extra_params={"lake_name": "Lake Horowhenua", "fmu_name": "Horowhenua", "tli_score": 5.4},
+    ),
+    "estuary_coastal_card": PlotSpec(
+        name="estuary_coastal_card",
+        label="Estuary / Coastal Health Card",
+        category="Multi-Domain Cards",
+        backend="matplotlib",
+        description="Dedicated Estuary or Coastal bathing scorecard with metric bars and swim strip.",
+        col_params=(
+            ColumnParam("metric_col", "indicator", "Metric column", optional=False),
+            ColumnParam("score_col", "value", "Score (0-100) column", optional=True),
+            ColumnParam("grade_col", "state_band", "Grade column", optional=True),
+        ),
+        extra_params={
+            "site_name": "Manawatū Estuary",
+            "domain_type": "Estuary",
+            "overall_grade": "C",
+        },
+    ),
+}
+
+# Public API registries for non-plot subpackages (used by coverage test & app steps)
+IO_REGISTRY: dict[str, str] = {
+    "read_results": "Step 2 — Upload CSV / Excel / Parquet results",
+    "merge_period_files": "Step 2 — Multi-period file uploader & merger",
+    "read_spatial": "Step 2 — Upload GeoJSON / GeoPackage / Shapefile boundary",
+}
+
+TRANSFORM_REGISTRY: dict[str, str] = {
+    "audit_results_data": "Step 3 — Pre-flight QA audit panel",
+    "split_full_and_preliminary": "Step 3 — Full vs Preliminary split toggle",
+    "filter_sites": "Step 3 — Interactive multi-facet filter controls",
+    "split_by_site_group": "Step 3 — Split dataset by site type or status",
+    "merge_state_and_trends": "Step 2 — Separate State + Trend file merger",
+    "combine_period_dataframes": "Step 2 — Multi-period DataFrame stacker",
+    "assign_zones": "Step 3 — Assign zones via lookup table upload",
+    "assign_zones_spatial": "Step 3 — Assign zones via spatial boundary join",
+    "override_site_zones": "Step 3 — Per-site manual zone override editor",
+    "derive_pass_fail": "Step 3 — Derive One Plan Pass/Fail/Insufficient labels",
+    "derive_trend_direction_3level": "Step 3 — Derive 3-level Improving/Indeterminate/Degrading",
+    "pair_upstream_downstream": "Step 3 — Pair long-format u/s & d/s records",
+    "order_categories": "Step 3 — Apply canonical category ordering",
+    "apply_display_labels": "Step 3 — Apply display labels from config",
+    "standardize_columns": "Step 3 — Standardize column names to canonical schema",
+    "summarise_by_group": "Step 3 — Group summary aggregation",
+    "validate_columns": "Step 3 — Column presence validation check",
+    "build_fmu_vs_region_table": "Step 5 — FMU vs Whole Region summary table",
+    "build_network_summary_table": "Step 5 — Monitoring network summary table",
+    "build_data_sufficiency_table": "Step 5 — Data sufficiency & sample count table",
+    "build_indicator_coverage_table": "Step 5 — Indicator coverage matrix",
+    "build_exceedance_watchlist_table": "Step 5 — Exceedance / D-band & Fail watchlist",
+    "build_site_master_table": "Step 5 — Site master appendix table",
+    "build_grade_change_table": "Step 5 — Period-to-period grade shift table",
+    "build_top_movers_table": "Step 5 — Top improving & degrading sites table",
+    "select_top_bottom_sites": "Step 5 — Best N & Worst N sites selector",
+}
+
+REPORTING_REGISTRY: dict[str, str] = {
+    "create_npsfm_report_template": "Step 6 — Generate/download NPS-FM Word template",
+    "create_one_plan_report_template": "Step 6 — Generate/download One Plan Word template",
+    "create_starter_docx_template": "Step 6 — Generate/download minimal starter Word template",
+    "render_docx_report": "Step 6 — Render populated Word (.docx) report for download",
+    "add_styled_table": "Step 6 — Append color-coded summary tables to Word report",
+    "build_html_companion": "Step 6 — Build & download interactive HTML Companion Pack",
+    "CaptionTracker": "Step 6 — Sequential Figure/Table caption numbering",
+    "generate_figure_caption": "Step 4 & 6 — Auto-generate data-driven figure captions",
+}
+
+PLOT_HELPERS_REGISTRY: dict[str, str] = {
+    "save_figure": "Step 4 & 7 — Export Matplotlib/Plotly/Folium figures",
+    "batch_export_by_group": "Step 7 — Batch-generate figures per FMU/group into ZIP",
+}
+
+# Explicit, justified exclusions from interactive UI controls
+NOT_APPLICABLE: dict[str, dict[str, str]] = {
+    "transform": {
+        "AuditReport": "Return dataclass of audit_results_data (displayed in Step 3 QA panel).",
+    },
+    "plots": {
+        "slugify": "Internal filename sanitization helper used automatically on downloads.",
+    },
+}
+
+
+def categories() -> list[str]:
+    """Return ordered unique plot categories."""
+    seen: list[str] = []
+    for spec in PLOT_SPECS.values():
+        if spec.category not in seen:
+            seen.append(spec.category)
+    return seen
+
+
+def specs_by_category(category: str) -> list[PlotSpec]:
+    """Return PlotSpecs belonging to ``category``."""
+    return [s for s in PLOT_SPECS.values() if s.category == category]
