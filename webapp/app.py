@@ -6,6 +6,8 @@ or locally via ``streamlit run webapp/app.py``.
 
 from __future__ import annotations
 
+import base64
+import html as _html
 import io
 import json
 import re
@@ -84,6 +86,31 @@ def _get_config() -> stp.Config:
         )
         return stp.Config.from_dict(merged)
     return stp.load_config(st.session_state["preset_name"])
+
+
+def _download_button(
+    label: str,
+    *,
+    data: bytes | str,
+    file_name: str,
+    mime: str = "application/octet-stream",
+    container: Any = None,
+) -> None:
+    """Client-side base64 download button immune to stlite subpath media-fetch errors."""
+    raw = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+    b64 = base64.b64encode(raw).decode("ascii")
+    safe_label = _html.escape(label)
+    safe_name = _html.escape(file_name, quote=True)
+    safe_mime = _html.escape(mime, quote=True)
+    target = container if container is not None else st
+    target.markdown(
+        f'<a download="{safe_name}" href="data:{safe_mime};base64,{b64}" '
+        f'style="display:inline-block;padding:0.42rem 0.9rem;border-radius:0.5rem;'
+        f"border:1px solid rgba(49,51,63,0.22);background:#ffffff;color:#262730;"
+        f'text-decoration:none;font-size:0.88rem;font-weight:500;margin:0.2rem 0;">'
+        f"{safe_label}</a>",
+        unsafe_allow_html=True,
+    )
 
 
 def _read_uploaded_table(uploaded_file: Any, sheet_name: str | int = 0) -> pd.DataFrame:
@@ -374,7 +401,7 @@ if step == "1. Config":
 
     cfg = _get_config()
     yaml_str = yaml.safe_dump(_config_to_dict(cfg), sort_keys=False)
-    st.download_button(
+    _download_button(
         "Download Active Config (YAML)",
         data=yaml_str.encode("utf-8"),
         file_name=f"{cfg.name or 'stplot'}_config.yaml",
@@ -762,7 +789,7 @@ elif step == "3. QA & Prep":
                 st.error(str(exc))
 
     st.divider()
-    st.download_button(
+    _download_button(
         "Download Active Dataset (CSV)",
         data=st.session_state["work_df"].to_csv(index=False).encode("utf-8"),
         file_name="stplot_prepared_data.csv",
@@ -898,6 +925,111 @@ elif step == "4. Plots & Maps":
             else:
                 kwargs[ek] = box.text_input(ek, value=str(ev), key=f"ex_{spec.name}_{ek}")
 
+    # Dedicated interactive editors for custom-dict executive cards
+    custom_kpis_df = None
+    custom_gauges_df = None
+    custom_domains_df = None
+    custom_takeaways_txt = None
+    custom_waffle_json = None
+    if spec.name == "kpi_summary_cards":
+        s_col = cfg.columns.get("site_id", "sID")
+        n_sites = int(plot_df[s_col].nunique()) if s_col in plot_df.columns else len(plot_df)
+        st.subheader("KPI Cards Editor")
+        custom_kpis_df = st.data_editor(
+            pd.DataFrame(
+                [
+                    {"label": "Monitored Sites", "value": str(n_sites), "delta": ""},
+                    {"label": "Total Records", "value": f"{len(plot_df):,}", "delta": ""},
+                ]
+            ),
+            num_rows="dynamic",
+            use_container_width=True,
+            key="ed_kpi_cards",
+        )
+    elif spec.name == "target_gauge_strip":
+        st.subheader("Target Gauges Editor")
+        custom_gauges_df = st.data_editor(
+            pd.DataFrame(
+                [
+                    {"label": "State Target", "value": 76.0},
+                    {"label": "Trend Target", "value": 84.0},
+                    {"label": "Swimmable Sites", "value": 81.0},
+                ]
+            ),
+            num_rows="dynamic",
+            use_container_width=True,
+            key="ed_target_gauges",
+        )
+    elif spec.name == "domain_summary_strip":
+        st.subheader("Domain Summary Strip Editor")
+        custom_domains_df = st.data_editor(
+            pd.DataFrame(
+                [
+                    {
+                        "domain": "Rivers (SoE)",
+                        "n_sites": 48,
+                        "pass_pct": 72.0,
+                        "summary": "72% A/B/C",
+                    },
+                    {
+                        "domain": "Lakes",
+                        "n_sites": 8,
+                        "pass_pct": 50.0,
+                        "summary": "50% meeting TLI",
+                    },
+                    {
+                        "domain": "Estuaries",
+                        "n_sites": 6,
+                        "pass_pct": 67.0,
+                        "summary": "67% Good/Fair",
+                    },
+                    {
+                        "domain": "Coastal",
+                        "n_sites": 14,
+                        "pass_pct": 86.0,
+                        "summary": "86% swimmable",
+                    },
+                ]
+            ),
+            num_rows="dynamic",
+            use_container_width=True,
+            key="ed_domain_strip",
+        )
+    elif spec.name == "regional_infographic_poster":
+        s_col = cfg.columns.get("site_id", "sID")
+        b_col = cfg.columns.get("state_band", "NOF_Grade")
+        n_sites = int(plot_df[s_col].nunique()) if s_col in plot_df.columns else len(plot_df)
+        default_waffle = (
+            plot_df[b_col].value_counts().to_dict()
+            if b_col in plot_df.columns
+            else {"A": 20, "B": 35, "C": 30, "D": 15}
+        )
+        st.subheader("Regional Poster Content Editor")
+        custom_kpis_df = st.data_editor(
+            pd.DataFrame(
+                [
+                    {"label": "Sites", "value": str(n_sites)},
+                    {"label": "Records", "value": f"{len(plot_df):,}"},
+                ]
+            ),
+            num_rows="dynamic",
+            use_container_width=True,
+            key="ed_poster_kpis",
+        )
+        pc1, pc2 = st.columns(2)
+        custom_waffle_json = pc1.text_area(
+            "Waffle counts (JSON)",
+            value=json.dumps(default_waffle),
+            height=90,
+            key="ed_poster_waffle",
+        )
+        custom_takeaways_txt = pc2.text_area(
+            "Key takeaways (one per line)",
+            value="State and trends generated in stplot Studio\nReview priority D-band sites for catchment action",
+            height=90,
+            key="ed_poster_takeaways",
+        )
+
     with st.expander("Advanced parameters (JSON kwargs override for any function parameter)"):
         adv_json = st.text_area(
             "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
@@ -942,44 +1074,16 @@ elif step == "4. Plots & Maps":
                 )
                 result = fn(counts, **kwargs)
             elif spec.name == "kpi_summary_cards":
-                s_col = cfg.columns.get("site_id", "sID")
                 metrics = [
-                    {
-                        "label": "Monitored Sites",
-                        "value": str(
-                            plot_df[s_col].nunique() if s_col in plot_df.columns else len(plot_df)
-                        ),
-                    },
-                    {"label": "Total Records", "value": str(len(plot_df))},
+                    {k: v for k, v in row.items() if str(v).strip() != ""}
+                    for row in custom_kpis_df.to_dict(orient="records")
                 ]
                 result = fn(metrics, **kwargs)
             elif spec.name == "target_gauge_strip":
-                items = [
-                    {"label": "State Target", "value": 76.0},
-                    {"label": "Trend Target", "value": 84.0},
-                ]
+                items = custom_gauges_df.to_dict(orient="records")
                 result = fn(items, **kwargs)
             elif spec.name == "domain_summary_strip":
-                domains = [
-                    {
-                        "domain": "Rivers (SoE)",
-                        "n_sites": 48,
-                        "pass_pct": 72.0,
-                        "summary": "72% A/B/C",
-                    },
-                    {
-                        "domain": "Lakes",
-                        "n_sites": 8,
-                        "pass_pct": 50.0,
-                        "summary": "50% meeting TLI",
-                    },
-                    {
-                        "domain": "Coastal",
-                        "n_sites": 14,
-                        "pass_pct": 86.0,
-                        "summary": "86% swimmable",
-                    },
-                ]
+                domains = custom_domains_df.to_dict(orient="records")
                 result = fn(domains, **kwargs)
             elif spec.name == "state_trend_sparktable":
                 summary_df = plot_df.drop_duplicates(
@@ -1001,13 +1105,19 @@ elif step == "4. Plots & Maps":
                 elif spec.name == "fmu_factsheet_panel":
                     result = fn(plot_df, plot_df, gdf, **kwargs)
                 else:
+                    waffle_counts = json.loads(custom_waffle_json or "{}")
+                    takeaways = [
+                        line.strip()
+                        for line in (custom_takeaways_txt or "").splitlines()
+                        if line.strip()
+                    ]
                     result = fn(
                         title=plot_title or "Regional Summary",
                         subtitle=plot_sub or "State & Trends",
-                        kpis=[{"label": "Sites", "value": str(len(plot_df))}],
+                        kpis=custom_kpis_df.to_dict(orient="records"),
                         fmu_polygons=gdf,
-                        waffle_counts={"A": 20, "B": 35, "C": 30, "D": 15},
-                        takeaways=["Generated in stplot Studio"],
+                        waffle_counts=waffle_counts,
+                        takeaways=takeaways or ["Generated in stplot Studio"],
                         sites_df=plot_df,
                         config=cfg,
                     )
@@ -1031,14 +1141,19 @@ elif step == "4. Plots & Maps":
                 st.caption(auto_caption)
 
                 dl1, dl2, dl3 = st.columns(3)
-                dl1.download_button(
-                    "Download PNG", data=png_bytes, file_name=f"{spec.name}.png", mime="image/png"
+                _download_button(
+                    "Download PNG",
+                    data=png_bytes,
+                    file_name=f"{spec.name}.png",
+                    mime="image/png",
+                    container=dl1,
                 )
-                dl2.download_button(
+                _download_button(
                     "Download SVG",
                     data=svg_bytes,
                     file_name=f"{spec.name}.svg",
                     mime="image/svg+xml",
+                    container=dl2,
                 )
                 st.session_state["last_rendered_mpl"] = {
                     "slot": f"{spec.name}_fig",
@@ -1059,7 +1174,7 @@ elif step == "4. Plots & Maps":
                 )
                 st.caption(auto_caption)
                 html_bytes = result.to_html(include_plotlyjs="cdn").encode("utf-8")
-                st.download_button(
+                _download_button(
                     "Download Interactive HTML",
                     data=html_bytes,
                     file_name=f"{spec.name}.html",
@@ -1072,7 +1187,7 @@ elif step == "4. Plots & Maps":
             elif spec.backend == "folium":
                 map_html = result._repr_html_()
                 components.html(map_html, height=560)
-                st.download_button(
+                _download_button(
                     "Download Interactive Map HTML",
                     data=map_html.encode("utf-8"),
                     file_name=f"{spec.name}.html",
@@ -1088,7 +1203,7 @@ elif step == "4. Plots & Maps":
             elif spec.backend == "table":
                 html_tbl = result.to_html()
                 components.html(html_tbl, height=420, scrolling=True)
-                st.download_button(
+                _download_button(
                     "Download HTML Table",
                     data=html_tbl.encode("utf-8"),
                     file_name=f"{spec.name}.html",
@@ -1178,19 +1293,21 @@ elif step == "5. Summary Tables":
                 components.html(styled.to_html(), height=320, scrolling=True)
 
         tc1, tc2, tc3 = st.columns(3)
-        tc1.download_button(
+        _download_button(
             "Download CSV",
             data=t_df.to_csv(index=False).encode("utf-8"),
             file_name=f"{t_name}.csv",
             mime="text/csv",
+            container=tc1,
         )
         xls_buf = io.BytesIO()
         t_df.to_excel(xls_buf, index=False)
-        tc2.download_button(
+        _download_button(
             "Download Excel (.xlsx)",
             data=xls_buf.getvalue(),
             file_name=f"{t_name}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            container=tc2,
         )
         if tc3.button("➕ Add Table to Word Report Basket"):
             st.session_state["report_tables"].append(
@@ -1238,7 +1355,7 @@ elif step == "6. Word & HTML Report":
 
     if st.button("Download Blank .docx Template"):
         p = _build_template_path()
-        st.download_button(
+        _download_button(
             "Save Template (.docx)",
             data=p.read_bytes(),
             file_name="stplot_report_template.docx",
@@ -1260,13 +1377,45 @@ elif step == "6. Word & HTML Report":
     st.subheader(
         f"Report Basket ({len(st.session_state['report_figures'])} figures, {len(st.session_state['report_tables'])} tables)"
     )
+    work_df_rep = st.session_state.get("work_df")
+    z_col_rep = cfg.columns.get("zone")
+    avail_fmus = (
+        sorted(work_df_rep[z_col_rep].dropna().astype(str).unique().tolist())
+        if work_df_rep is not None and z_col_rep in work_df_rep.columns
+        else []
+    )
+    fmu_targets = ["(Regional / Top-Level)"] + avail_fmus
+    domain_targets = [
+        "(Top-Level Slot)",
+        "rivers_soe",
+        "rivers_impact",
+        "lakes",
+        "estuaries",
+        "coastal",
+        "discharges",
+    ]
     tracker = stp.reporting.CaptionTracker()
     for idx, fig_item in enumerate(st.session_state["report_figures"]):
         with st.expander(f"Figure {idx + 1}: {fig_item['title']} ({fig_item['kind']})"):
             fc1, fc2 = st.columns([1, 2])
             fc1.image(fig_item["png_bytes"], use_container_width=True)
-            fig_item["slot"] = fc2.text_input(
-                "Template placeholder key", value=fig_item["slot"], key=f"slot_{idx}"
+            rc1, rc2, rc3 = fc2.columns(3)
+            cur_fmu = fig_item.get("target_fmu", "(Regional / Top-Level)")
+            fig_item["target_fmu"] = rc1.selectbox(
+                "Target FMU",
+                fmu_targets,
+                index=fmu_targets.index(cur_fmu) if cur_fmu in fmu_targets else 0,
+                key=f"fmu_tgt_{idx}",
+            )
+            cur_dom = fig_item.get("target_domain", "(Top-Level Slot)")
+            fig_item["target_domain"] = rc2.selectbox(
+                "Target Domain",
+                domain_targets,
+                index=domain_targets.index(cur_dom) if cur_dom in domain_targets else 0,
+                key=f"dom_tgt_{idx}",
+            )
+            fig_item["slot"] = rc3.text_input(
+                "Placeholder key", value=fig_item["slot"], key=f"slot_{idx}"
             )
             fig_item["caption"] = fc2.text_area(
                 "Caption",
@@ -1288,24 +1437,22 @@ elif step == "6. Word & HTML Report":
             out_dir = Path(tempfile.mkdtemp(prefix="stplot_report_"))
             out_docx = out_dir / "stplot_report.docx"
 
-            fmus_ctx: list[dict[str, Any]] = []
-            work_df = st.session_state.get("work_df")
-            z_col = cfg.columns.get("zone")
+            fmus_by_name: dict[str, dict[str, Any]] = {}
             s_col = cfg.columns.get("site_id")
-            if include_fmu_chapters and work_df is not None and z_col in work_df.columns:
-                for fmu_name, sub_fmu in work_df.groupby(z_col, observed=True):
+            if (
+                include_fmu_chapters
+                and work_df_rep is not None
+                and z_col_rep in work_df_rep.columns
+            ):
+                for fmu_name, sub_fmu in work_df_rep.groupby(z_col_rep, observed=True):
                     n_sites = (
                         int(sub_fmu[s_col].nunique()) if s_col in sub_fmu.columns else len(sub_fmu)
                     )
-                    fmus_ctx.append(
-                        {
-                            "name": str(fmu_name),
-                            "summary": f"{fmu_name} includes {n_sites} monitored site(s) across {len(sub_fmu):,} records.",
-                            "rivers_soe": {
-                                "summary": f"State of Environment summary for {fmu_name}."
-                            },
-                        }
-                    )
+                    fmus_by_name[str(fmu_name)] = {
+                        "name": str(fmu_name),
+                        "summary": f"{fmu_name} includes {n_sites} monitored site(s) across {len(sub_fmu):,} records.",
+                        "rivers_soe": {"summary": f"State of Environment summary for {fmu_name}."},
+                    }
 
             context: dict[str, Any] = {
                 "report_title": rep_title,
@@ -1315,14 +1462,29 @@ elif step == "6. Word & HTML Report":
                 "author": rep_author,
                 "executive_summary": rep_summary,
                 "summary_text": rep_summary,
-                "fmus": fmus_ctx,
             }
             for idx, fig_item in enumerate(st.session_state["report_figures"]):
                 img_path = out_dir / f"basket_fig_{idx + 1}.png"
                 img_path.write_bytes(fig_item["png_bytes"])
-                context[fig_item["slot"]] = img_path
-                context[f"{fig_item['slot']}_caption"] = tracker.next_figure(fig_item["caption"])
+                numbered_cap = tracker.next_figure(fig_item["caption"])
+                tgt_fmu = fig_item.get("target_fmu", "(Regional / Top-Level)")
+                tgt_dom = fig_item.get("target_domain", "(Top-Level Slot)")
+                if tgt_fmu != "(Regional / Top-Level)":
+                    fmu_entry = fmus_by_name.setdefault(
+                        tgt_fmu, {"name": tgt_fmu, "summary": f"Summary for {tgt_fmu}."}
+                    )
+                    if tgt_dom != "(Top-Level Slot)":
+                        dom_dict = fmu_entry.setdefault(tgt_dom, {})
+                        dom_dict[fig_item["slot"]] = img_path
+                        dom_dict[f"{fig_item['slot']}_caption"] = numbered_cap
+                    else:
+                        fmu_entry[fig_item["slot"]] = img_path
+                        fmu_entry[f"{fig_item['slot']}_caption"] = numbered_cap
+                else:
+                    context[fig_item["slot"]] = img_path
+                    context[f"{fig_item['slot']}_caption"] = numbered_cap
 
+            context["fmus"] = list(fmus_by_name.values())
             stp.reporting.render_docx_report(tpl_path, out_docx, context=context, config=cfg)
 
             # Append any extra basket figures & tables cleanly to the end of the Word document
@@ -1341,7 +1503,7 @@ elif step == "6. Word & HTML Report":
                 stp.reporting.add_styled_table(doc, tbl_item["df"], config=cfg)
             doc.save(str(out_docx))
 
-            st.download_button(
+            _download_button(
                 "⬇️ Download Word Report (.docx)",
                 data=out_docx.read_bytes(),
                 file_name=f"{stp.plots.slugify(rep_title)}.docx",
@@ -1437,7 +1599,7 @@ elif step == "6. Word & HTML Report":
                 sections=sections,
                 config=cfg,
             )
-            st.download_button(
+            _download_button(
                 "⬇️ Download HTML Companion (.html)",
                 data=out_html.read_bytes(),
                 file_name=f"{stp.plots.slugify(rep_title)}_companion.html",
@@ -1490,7 +1652,7 @@ elif step == "7. Batch Export (ZIP)":
                     zf.write(p, arcname=p.name)
             zip_buf.seek(0)
             st.success(f"Exported {len(paths)} files!")
-            st.download_button(
+            _download_button(
                 f"⬇️ Download {len(paths)} Figures (ZIP)",
                 data=zip_buf.getvalue(),
                 file_name=f"stplot_batch_{batch_plot}.zip",

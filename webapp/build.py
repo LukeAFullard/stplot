@@ -1,15 +1,25 @@
 """Build the self-contained single-file stlite browser app ``webapp/index.html``.
 
+Uses ``@stlite/browser``'s ``mount()`` API with JSON-encoded Python source files
+(escaping ``</`` -> ``<\\/``) so literal ``<script>`` tags inside Python strings
+are never parsed as HTML by the browser.
+
 Run:
     python webapp/build.py
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 STLITE_VERSION = "1.13.0"
 WEBAPP_DIR = Path(__file__).resolve().parent
+
+
+def _safe_json(obj: object) -> str:
+    """Serialize to JSON safe for embedding inside an HTML ``<script>`` tag."""
+    return json.dumps(obj).replace("</", "<\\/")
 
 
 def build_html() -> str:
@@ -17,6 +27,16 @@ def build_html() -> str:
     app_src = (WEBAPP_DIR / "app.py").read_text(encoding="utf-8")
     registry_src = (WEBAPP_DIR / "registry.py").read_text(encoding="utf-8")
     sample_src = (WEBAPP_DIR / "sample_data.py").read_text(encoding="utf-8")
+
+    mount_config = {
+        "requirements": ["stplot[all]", "fiona"],
+        "entrypoint": "streamlit_app.py",
+        "files": {
+            "registry.py": registry_src,
+            "sample_data.py": sample_src,
+            "streamlit_app.py": app_src,
+        },
+    }
 
     return f"""<!doctype html>
 <html lang="en">
@@ -29,27 +49,16 @@ def build_html() -> str:
     rel="stylesheet"
     href="https://cdn.jsdelivr.net/npm/@stlite/browser@{STLITE_VERSION}/build/stlite.css"
   />
-  <script
-    type="module"
-    src="https://cdn.jsdelivr.net/npm/@stlite/browser@{STLITE_VERSION}/build/stlite.js"
-  ></script>
 </head>
 <body>
-  <streamlit-app>
-    <app-requirements>
-stplot[all]
-fiona
-    </app-requirements>
-    <app-file name="registry.py">
-{registry_src}
-    </app-file>
-    <app-file name="sample_data.py">
-{sample_src}
-    </app-file>
-    <app-file name="streamlit_app.py" entrypoint>
-{app_src}
-    </app-file>
-  </streamlit-app>
+  <div id="root"></div>
+
+  <script type="module">
+    import {{ mount }} from "https://cdn.jsdelivr.net/npm/@stlite/browser@{STLITE_VERSION}/build/stlite.js";
+
+    const config = {_safe_json(mount_config)};
+    mount(config, document.getElementById("root"));
+  </script>
 
   <script>
     // Bridge: receive Plotly.toImage PNG dataUrls from Plotly iframes and inject into
@@ -66,7 +75,6 @@ fiona
           type: "image/png",
         }});
 
-        // Locate the file input associated with the Plotly PNG Capture Bridge uploader
         const uploaders = Array.from(document.querySelectorAll('[data-testid="stFileUploader"]'));
         const target =
           uploaders.find((el) => el.innerText.includes("Plotly PNG Capture Bridge")) ||
