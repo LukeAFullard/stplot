@@ -24,7 +24,13 @@ from stplot.plots.infographics import (
     waffle_infographic,
 )
 from stplot.plots.lollipop import state_lollipop, trend_lollipop
-from stplot.plots.maps import fmu_state_map, publication_map, static_fmu_map
+from stplot.plots.maps import (
+    fmu_state_map,
+    fmu_state_map_plotly,
+    publication_map,
+    state_trend_map_plotly,
+    static_fmu_map,
+)
 from stplot.plots.matrix import grade_matrix
 from stplot.plots.one_plan import compliance_dot_matrix, pass_fail_bar, pass_fail_donuts
 from stplot.plots.paired import (
@@ -78,6 +84,7 @@ __all__ = [
     "fmu_factsheet_panel",
     "fmu_indicator_heatmap",
     "fmu_state_map",
+    "fmu_state_map_plotly",
     "grade_matrix",
     "grade_summary_over_time",
     "grade_transition_sankey",
@@ -104,6 +111,7 @@ __all__ = [
     "state_trend_heatmap",
     "state_trend_lollipop",
     "state_trend_map",
+    "state_trend_map_plotly",
     "state_trend_quadrant",
     "state_trend_risk_matrix",
     "state_trend_sparktable",

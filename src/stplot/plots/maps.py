@@ -736,3 +736,433 @@ def publication_map(
             )
 
     return fig, ax
+
+
+def _load_boundary_for_plotly(
+    boundary: Any,
+    *,
+    boundary_filter_col: str | None,
+    boundary_filter_value: str | None,
+    target_crs: str | int | None,
+    cfg: Config,
+) -> Any:
+    """Resolve optional boundary GeoDataFrame / path / GeoJSON dict for Plotly maps."""
+    if boundary is None:
+        return None
+    if isinstance(boundary, dict) and boundary.get("type") == "FeatureCollection":
+        return boundary
+    gdf = boundary if hasattr(boundary, "geometry") else read_spatial(boundary, config=cfg)
+    if boundary_filter_col and boundary_filter_value is not None:
+        gdf = gdf[gdf[boundary_filter_col].astype(str) == str(boundary_filter_value)]
+    if target_crs is not None and getattr(gdf, "crs", None) is not None:
+        gdf = gdf.to_crs(target_crs)
+    return gdf
+
+
+def _add_offline_polygons(fig: Any, go: Any, gdf: Any) -> None:
+    """Draw polygon outlines as plain Plotly Scatter traces for offline basemap=False maps."""
+    if gdf is None or not hasattr(gdf, "geometry"):
+        return
+    xs: list[float | None] = []
+    ys: list[float | None] = []
+    for geom in gdf.geometry:
+        if geom is None or geom.is_empty:
+            continue
+        polys = [geom] if geom.geom_type == "Polygon" else list(getattr(geom, "geoms", []))
+        for poly in polys:
+            if not hasattr(poly, "exterior"):
+                continue
+            coords = list(poly.exterior.coords)
+            xs.extend([c[0] for c in coords] + [None])
+            ys.extend([c[1] for c in coords] + [None])
+    if xs:
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines",
+                fill="toself",
+                fillcolor="rgba(236, 240, 241, 0.55)",
+                line={"color": "#444444", "width": 1.2},
+                hoverinfo="skip",
+                showlegend=False,
+                name="Boundary",
+            )
+        )
+
+
+def fmu_state_map_plotly(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    band_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    value_col: str | None = None,
+    crs: str | int | None = None,
+    boundary: Any = None,
+    boundary_filter_col: str | None = None,
+    boundary_filter_value: str | None = None,
+    palette: dict[str, str] | None = None,
+    band_order: list[str] | None = None,
+    basemap: bool = True,
+    map_style: str = "carto-positron",
+    marker_size: int = 12,
+    zoom: float = 7.5,
+    title: str | None = None,
+    legend_title: str = "State Band",
+    height: int = 580,
+    config: str | Path | Config | None = None,
+) -> Any:
+    """Create an interactive Plotly map of monitoring sites colored by state band.
+
+    Uses MapLibre GL (``go.Scattermap``) with a CORS-friendly light basemap by default
+    so charts can also be captured cleanly to PNG via ``Plotly.toImage``, or draws
+    projected polygon + site traces when ``basemap=False`` (100% offline-safe).
+
+    Required columns (resolved via ``config.columns`` unless explicitly overridden):
+        - ``site_col`` (default key: ``"site_id"``)
+        - ``band_col`` (default key: ``"state_band"``)
+        - ``x_col`` (default key: ``"x"``)
+        - ``y_col`` (default key: ``"y"``)
+
+    Returns:
+        ``plotly.graph_objects.Figure`` instance.
+    """
+    try:
+        import json as _json
+
+        import plotly.graph_objects as go
+    except ImportError as exc:
+        raise ImportError(
+            "Interactive Plotly maps require plotly. "
+            'Install with: pip install "stplot[interactive]"'
+        ) from exc
+
+    from stplot.theme.plotly import build_plotly_template
+
+    cfg = ensure_config(config)
+    resolved_site = resolve_column(site_col, cfg, "site_id")
+    resolved_band = resolve_column(band_col, cfg, "state_band")
+    resolved_x = resolve_column(x_col, cfg, "x")
+    resolved_y = resolve_column(y_col, cfg, "y")
+    resolved_val = value_col or cfg.columns.get("value")
+    resolved_crs = crs if crs is not None else cfg.columns.get("crs", "EPSG:2193")
+
+    validate_columns(
+        df,
+        [resolved_site, resolved_band, resolved_x, resolved_y],
+        context="fmu_state_map_plotly",
+    )
+
+    work = df.copy().dropna(subset=[resolved_x, resolved_y, resolved_band])
+    pal = resolve_palette(palette, cfg, "state_bands")
+    order = resolve_category_order(band_order, cfg, "state_bands")
+    present = list(dict.fromkeys(work[resolved_band].astype(str).tolist()))
+    ordered_bands = [b for b in order if b in present] + [b for b in present if b not in order]
+
+    fig = go.Figure()
+    if basemap:
+        lon, lat = _to_wgs84(work[resolved_x], work[resolved_y], resolved_crs)
+        work["_lon"] = lon
+        work["_lat"] = lat
+        scatter_cls = getattr(go, "Scattermap", None)
+        is_new_map = scatter_cls is not None
+        if scatter_cls is None:
+            scatter_cls = go.Scattermapbox
+
+        for band in ordered_bands:
+            sub = work[work[resolved_band].astype(str) == band]
+            hover_texts = []
+            for _, row in sub.iterrows():
+                txt = f"<b>{row[resolved_site]}</b><br>{legend_title}: {band}"
+                if resolved_val and resolved_val in sub.columns and pd.notna(row[resolved_val]):
+                    txt += f"<br>{resolved_val}: {row[resolved_val]}"
+                hover_texts.append(txt)
+            fig.add_trace(
+                scatter_cls(
+                    lat=sub["_lat"],
+                    lon=sub["_lon"],
+                    mode="markers",
+                    name=str(band),
+                    marker={"size": marker_size, "color": pal.get(str(band), "#666666")},
+                    text=hover_texts,
+                    hovertemplate="%{text}<extra></extra>",
+                )
+            )
+
+        center = {
+            "lat": float(work["_lat"].mean()) if len(work) else -40.35,
+            "lon": float(work["_lon"].mean()) if len(work) else 175.6,
+        }
+        layers = []
+        bnd = _load_boundary_for_plotly(
+            boundary,
+            boundary_filter_col=boundary_filter_col,
+            boundary_filter_value=boundary_filter_value,
+            target_crs="EPSG:4326",
+            cfg=cfg,
+        )
+        if bnd is not None:
+            geojson_obj = bnd if isinstance(bnd, dict) else _json.loads(bnd.to_json())
+            layers.append(
+                {
+                    "sourcetype": "geojson",
+                    "source": geojson_obj,
+                    "type": "line",
+                    "color": "#222222",
+                    "line": {"width": 1.6},
+                }
+            )
+
+        map_cfg = {"style": map_style, "center": center, "zoom": zoom}
+        if layers:
+            map_cfg["layers"] = layers
+        layout_key = "map" if is_new_map else "mapbox"
+        fig.update_layout(
+            template=build_plotly_template(cfg),
+            title=title,
+            height=height,
+            legend={"title": {"text": legend_title}},
+            margin={"l": 10, "r": 10, "t": 48 if title else 12, "b": 10},
+            **{layout_key: map_cfg},
+        )
+    else:
+        bnd = _load_boundary_for_plotly(
+            boundary,
+            boundary_filter_col=boundary_filter_col,
+            boundary_filter_value=boundary_filter_value,
+            target_crs=resolved_crs,
+            cfg=cfg,
+        )
+        _add_offline_polygons(fig, go, bnd)
+        for band in ordered_bands:
+            sub = work[work[resolved_band].astype(str) == band]
+            fig.add_trace(
+                go.Scatter(
+                    x=sub[resolved_x],
+                    y=sub[resolved_y],
+                    mode="markers",
+                    name=str(band),
+                    marker={
+                        "size": marker_size,
+                        "color": pal.get(str(band), "#666666"),
+                        "line": {"color": "#222222", "width": 1.0},
+                    },
+                    text=sub[resolved_site],
+                    hovertemplate=f"<b>%{{text}}</b><br>{legend_title}: {band}<extra></extra>",
+                )
+            )
+        fig.update_layout(
+            template=build_plotly_template(cfg),
+            title=title,
+            height=height,
+            legend={"title": {"text": legend_title}},
+            xaxis={"visible": False},
+            yaxis={"visible": False, "scaleanchor": "x", "scaleratio": 1},
+            margin={"l": 10, "r": 10, "t": 48 if title else 12, "b": 10},
+        )
+
+    return fig
+
+
+def state_trend_map_plotly(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    band_col: str | None = None,
+    trend_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    crs: str | int | None = None,
+    boundary: Any = None,
+    boundary_filter_col: str | None = None,
+    boundary_filter_value: str | None = None,
+    palette: dict[str, str] | None = None,
+    band_order: list[str] | None = None,
+    auto_derive_direction: bool = True,
+    basemap: bool = True,
+    map_style: str = "carto-positron",
+    marker_size: int = 13,
+    zoom: float = 7.5,
+    title: str | None = "State & Trend Interactive Map",
+    height: int = 580,
+    config: str | Path | Config | None = None,
+) -> Any:
+    """Create an interactive Plotly map encoding State grade (color) and Trend direction.
+
+    Required columns (resolved via ``config.columns`` unless explicitly overridden):
+        - ``site_col`` (default key: ``"site_id"``)
+        - ``band_col`` (default key: ``"state_band"``)
+        - ``trend_col`` (default key: ``"trend_confidence"``)
+        - ``x_col`` (default key: ``"x"``)
+        - ``y_col`` (default key: ``"y"``)
+
+    Returns:
+        ``plotly.graph_objects.Figure`` instance.
+    """
+    try:
+        import json as _json
+
+        import plotly.graph_objects as go
+    except ImportError as exc:
+        raise ImportError(
+            "Interactive Plotly maps require plotly. "
+            'Install with: pip install "stplot[interactive]"'
+        ) from exc
+
+    from stplot.theme.plotly import build_plotly_template
+    from stplot.transform import derive_trend_direction_3level
+
+    cfg = ensure_config(config)
+    resolved_site = resolve_column(site_col, cfg, "site_id")
+    resolved_band = resolve_column(band_col, cfg, "state_band")
+    resolved_trend = resolve_column(trend_col, cfg, "trend_confidence")
+    resolved_x = resolve_column(x_col, cfg, "x")
+    resolved_y = resolve_column(y_col, cfg, "y")
+    resolved_crs = crs if crs is not None else cfg.columns.get("crs", "EPSG:2193")
+
+    validate_columns(
+        df,
+        [resolved_site, resolved_band, resolved_trend, resolved_x, resolved_y],
+        context="state_trend_map_plotly",
+    )
+
+    work = df.copy().dropna(subset=[resolved_x, resolved_y, resolved_band])
+    if auto_derive_direction:
+        work = derive_trend_direction_3level(
+            work, category_col=resolved_trend, out_col="_trend_3", config=cfg
+        )
+        t_col = "_trend_3"
+    else:
+        t_col = resolved_trend
+
+    pal = resolve_palette(palette, cfg, "state_bands")
+    order = resolve_category_order(band_order, cfg, "state_bands")
+    present = list(dict.fromkeys(work[resolved_band].astype(str).tolist()))
+    ordered_bands = [b for b in order if b in present] + [b for b in present if b not in order]
+    trend_arrows = {
+        "Improving": "▲ Improving",
+        "Degrading": "▼ Degrading",
+        "Indeterminate": "● Indeterminate",
+    }
+    size_map = {
+        "Improving": marker_size + 3,
+        "Degrading": marker_size + 3,
+        "Indeterminate": marker_size - 2,
+    }
+
+    fig = go.Figure()
+    if basemap:
+        lon, lat = _to_wgs84(work[resolved_x], work[resolved_y], resolved_crs)
+        work["_lon"] = lon
+        work["_lat"] = lat
+        scatter_cls = getattr(go, "Scattermap", None)
+        is_new_map = scatter_cls is not None
+        if scatter_cls is None:
+            scatter_cls = go.Scattermapbox
+
+        for band in ordered_bands:
+            sub = work[work[resolved_band].astype(str) == band]
+            sizes = [size_map.get(str(v), marker_size) for v in sub[t_col]]
+            hover_texts = [
+                f"<b>{r[resolved_site]}</b><br>State: {band}"
+                f"<br>Trend: {trend_arrows.get(str(r[t_col]), str(r[t_col]))}"
+                for _, r in sub.iterrows()
+            ]
+            fig.add_trace(
+                scatter_cls(
+                    lat=sub["_lat"],
+                    lon=sub["_lon"],
+                    mode="markers",
+                    name=f"Grade {band}",
+                    marker={"size": sizes, "color": pal.get(str(band), "#666666")},
+                    text=hover_texts,
+                    hovertemplate="%{text}<extra></extra>",
+                )
+            )
+
+        center = {
+            "lat": float(work["_lat"].mean()) if len(work) else -40.35,
+            "lon": float(work["_lon"].mean()) if len(work) else 175.6,
+        }
+        layers = []
+        bnd = _load_boundary_for_plotly(
+            boundary,
+            boundary_filter_col=boundary_filter_col,
+            boundary_filter_value=boundary_filter_value,
+            target_crs="EPSG:4326",
+            cfg=cfg,
+        )
+        if bnd is not None:
+            geojson_obj = bnd if isinstance(bnd, dict) else _json.loads(bnd.to_json())
+            layers.append(
+                {
+                    "sourcetype": "geojson",
+                    "source": geojson_obj,
+                    "type": "line",
+                    "color": "#222222",
+                    "line": {"width": 1.6},
+                }
+            )
+        map_cfg = {"style": map_style, "center": center, "zoom": zoom}
+        if layers:
+            map_cfg["layers"] = layers
+        layout_key = "map" if is_new_map else "mapbox"
+        fig.update_layout(
+            template=build_plotly_template(cfg),
+            title=title,
+            height=height,
+            legend={"title": {"text": "State Band"}},
+            margin={"l": 10, "r": 10, "t": 48 if title else 12, "b": 10},
+            **{layout_key: map_cfg},
+        )
+    else:
+        bnd = _load_boundary_for_plotly(
+            boundary,
+            boundary_filter_col=boundary_filter_col,
+            boundary_filter_value=boundary_filter_value,
+            target_crs=resolved_crs,
+            cfg=cfg,
+        )
+        _add_offline_polygons(fig, go, bnd)
+        symbol_map = {
+            "Improving": "triangle-up",
+            "Degrading": "triangle-down",
+            "Indeterminate": "circle",
+        }
+        for band in ordered_bands:
+            sub = work[work[resolved_band].astype(str) == band]
+            symbols = [symbol_map.get(str(v), "circle") for v in sub[t_col]]
+            hover_texts = [
+                f"<b>{r[resolved_site]}</b><br>State: {band}"
+                f"<br>Trend: {trend_arrows.get(str(r[t_col]), str(r[t_col]))}"
+                for _, r in sub.iterrows()
+            ]
+            fig.add_trace(
+                go.Scatter(
+                    x=sub[resolved_x],
+                    y=sub[resolved_y],
+                    mode="markers",
+                    name=f"Grade {band}",
+                    marker={
+                        "size": marker_size,
+                        "symbol": symbols,
+                        "color": pal.get(str(band), "#666666"),
+                        "line": {"color": "#222222", "width": 1.0},
+                    },
+                    text=hover_texts,
+                    hovertemplate="%{text}<extra></extra>",
+                )
+            )
+        fig.update_layout(
+            template=build_plotly_template(cfg),
+            title=title,
+            height=height,
+            legend={"title": {"text": "State Band"}},
+            xaxis={"visible": False},
+            yaxis={"visible": False, "scaleanchor": "x", "scaleratio": 1},
+            margin={"l": 10, "r": 10, "t": 48 if title else 12, "b": 10},
+        )
+
+    return fig

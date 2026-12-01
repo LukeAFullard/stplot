@@ -325,6 +325,26 @@ if step == "1. Config":
             st.error(f"Invalid YAML: {exc}")
             parsed_dirs = ind_dirs
 
+    with st.expander("Palettes & Category Orders (YAML)"):
+        p_col1, p_col2 = st.columns(2)
+        pal_text = p_col1.text_area(
+            "Semantic palettes (YAML)",
+            value=yaml.safe_dump(cfg.palettes, sort_keys=False),
+            height=180,
+        )
+        ord_text = p_col2.text_area(
+            "Category orders (YAML)",
+            value=yaml.safe_dump(cfg.category_orders, sort_keys=False),
+            height=180,
+        )
+        try:
+            parsed_palettes = yaml.safe_load(pal_text) or {}
+            parsed_orders = yaml.safe_load(ord_text) or {}
+        except Exception as exc:
+            st.error(f"Invalid Palette/Order YAML: {exc}")
+            parsed_palettes = cfg.palettes
+            parsed_orders = cfg.category_orders
+
     with st.expander("Export & Theme Settings"):
         ec1, ec2, ec3 = st.columns(3)
         dpi = ec1.number_input("Export DPI", min_value=72, max_value=600, value=int(cfg.export.dpi))
@@ -345,6 +365,8 @@ if step == "1. Config":
         updated = _config_to_dict(cfg)
         updated["columns"] = cols_dict
         updated["indicator_directions"] = parsed_dirs
+        updated["palettes"] = parsed_palettes
+        updated["category_orders"] = parsed_orders
         updated["export"]["dpi"] = int(dpi)
         updated["theme"]["default_figsize"] = [float(fig_w), float(fig_h)]
         st.session_state["config_dict"] = updated
@@ -515,6 +537,20 @@ elif step == "3. QA & Prep":
             else:
                 st.success("No QA warnings detected!")
 
+        if st.button("Validate Mapped Columns (`validate_columns`)"):
+            mapped = [v for v in cfg.columns.values() if isinstance(v, str)]
+            present = [c for c in mapped if c in df.columns]
+            missing = [c for c in mapped if c not in df.columns]
+            try:
+                stp.transform.validate_columns(df, present, context="Active Dataset")
+                st.success(f"Found {len(present)} mapped columns: {', '.join(present)}")
+                if missing:
+                    st.info(
+                        f"Optional/unmapped config columns not in dataset: {', '.join(missing)}"
+                    )
+            except Exception as exc:
+                st.error(str(exc))
+
         st.subheader("Full vs Preliminary Split (`split_full_and_preliminary`)")
         if st.button("Split Full vs Preliminary Records"):
             try:
@@ -536,6 +572,10 @@ elif step == "3. QA & Prep":
         fmu_col = cfg.columns.get("zone")
         ind_col = cfg.columns.get("indicator")
         per_col = cfg.columns.get("period")
+        st_col = cfg.columns.get("site_type", "SiteType")
+        stat_col = cfg.columns.get("site_status", "Status")
+        cat_col = cfg.columns.get("catchment", "Catchment")
+        attr_col = cfg.columns.get("attribute", "Attribute")
 
         fc1, fc2, fc3 = st.columns(3)
         sel_fmu = fc1.multiselect(
@@ -550,6 +590,23 @@ elif step == "3. QA & Prep":
             "Period",
             sorted(df[per_col].dropna().unique().tolist()) if per_col in df.columns else [],
         )
+        fc4, fc5, fc6, fc7 = st.columns(4)
+        sel_stype = fc4.multiselect(
+            "Site Type (River/Lake/...)",
+            sorted(df[st_col].dropna().unique().tolist()) if st_col in df.columns else [],
+        )
+        sel_status = fc5.multiselect(
+            "Site Status (RepSite/Impact)",
+            sorted(df[stat_col].dropna().unique().tolist()) if stat_col in df.columns else [],
+        )
+        sel_catch = fc6.multiselect(
+            "Catchment",
+            sorted(df[cat_col].dropna().unique().tolist()) if cat_col in df.columns else [],
+        )
+        sel_attr = fc7.multiselect(
+            "Attribute",
+            sorted(df[attr_col].dropna().unique().tolist()) if attr_col in df.columns else [],
+        )
         valid_only = st.checkbox("Valid records only (`FilterOK=True` / `nOK='OK'`)", value=False)
 
         b1, b2, b3, b4 = st.columns(4)
@@ -559,6 +616,10 @@ elif step == "3. QA & Prep":
                 zone=sel_fmu or None,
                 indicator=sel_ind or None,
                 period=sel_per or None,
+                site_type=sel_stype or None,
+                status=sel_status or None,
+                catchment=sel_catch or None,
+                attribute=sel_attr or None,
                 valid_only=valid_only,
                 config=cfg,
             )
@@ -652,6 +713,42 @@ elif step == "3. QA & Prep":
             except Exception as exc:
                 st.error(str(exc))
 
+        st.divider()
+        st.markdown("**Split by Site Group (`split_by_site_group`)**")
+        split_col = st.selectbox(
+            "Group column to split by", df.columns.tolist(), key="split_grp_col"
+        )
+        if st.button("Split Dataset by Group"):
+            try:
+                groups = stp.transform.split_by_site_group(df, col=split_col, config=cfg)
+                st.session_state["split_groups"] = groups
+                st.success(f"Created {len(groups)} subsets: {', '.join(groups.keys())}")
+            except Exception as exc:
+                st.error(str(exc))
+        if st.session_state.get("split_groups"):
+            pick_grp = st.selectbox(
+                "Activate a split subset", list(st.session_state["split_groups"].keys())
+            )
+            if st.button("Use Selected Subset as Active Data"):
+                st.session_state["work_df"] = st.session_state["split_groups"][pick_grp].copy()
+                st.success(
+                    f"Switched active data to '{pick_grp}' ({len(st.session_state['work_df']):,} rows)."
+                )
+
+        st.divider()
+        st.markdown("**Pair Upstream / Downstream Records (`pair_upstream_downstream`)**")
+        if st.button("Auto-Pair Upstream & Downstream (`u/s` / `d/s`)"):
+            try:
+                paired = stp.transform.pair_upstream_downstream(df, config=cfg)
+                st.session_state["paired_df"] = paired
+                st.success(
+                    f"Paired {len(paired):,} upstream/downstream records (available in Step 4 Discharges)."
+                )
+                st.dataframe(paired.head(20), use_container_width=True)
+            except Exception as exc:
+                st.error(str(exc))
+
+        st.divider()
         st.markdown("**Group Summary (`summarise_by_group`)**")
         g_col = st.selectbox("Group by column", df.columns.tolist(), key="sum_g")
         c_col = st.selectbox("Category column", df.columns.tolist(), key="sum_c")
@@ -810,6 +907,11 @@ elif step == "4. Plots & Maps":
         try:
             extra_kw = json.loads(adv_json) if adv_json.strip() else {}
             kwargs.update(extra_kw)
+            if not hasattr(stp.plots, spec.name):
+                raise RuntimeError(
+                    f"`stplot.plots.{spec.name}` is not in installed stplot v{stp.__version__}. "
+                    "Publish the latest release to PyPI so stlite installs it automatically."
+                )
             fn = getattr(stp.plots, spec.name)
             import inspect
 
@@ -1176,11 +1278,34 @@ elif step == "6. Word & HTML Report":
                 st.session_state["report_figures"].pop(idx)
                 st.rerun()
 
+    include_fmu_chapters = st.checkbox(
+        "Populate per-FMU chapters (`fmus` Jinja loop from active dataset)", value=True
+    )
+
     if st.button("📄 Generate Word (.docx) Report", type="primary"):
         try:
             tpl_path = _build_template_path()
             out_dir = Path(tempfile.mkdtemp(prefix="stplot_report_"))
             out_docx = out_dir / "stplot_report.docx"
+
+            fmus_ctx: list[dict[str, Any]] = []
+            work_df = st.session_state.get("work_df")
+            z_col = cfg.columns.get("zone")
+            s_col = cfg.columns.get("site_id")
+            if include_fmu_chapters and work_df is not None and z_col in work_df.columns:
+                for fmu_name, sub_fmu in work_df.groupby(z_col, observed=True):
+                    n_sites = (
+                        int(sub_fmu[s_col].nunique()) if s_col in sub_fmu.columns else len(sub_fmu)
+                    )
+                    fmus_ctx.append(
+                        {
+                            "name": str(fmu_name),
+                            "summary": f"{fmu_name} includes {n_sites} monitored site(s) across {len(sub_fmu):,} records.",
+                            "rivers_soe": {
+                                "summary": f"State of Environment summary for {fmu_name}."
+                            },
+                        }
+                    )
 
             context: dict[str, Any] = {
                 "report_title": rep_title,
@@ -1190,7 +1315,7 @@ elif step == "6. Word & HTML Report":
                 "author": rep_author,
                 "executive_summary": rep_summary,
                 "summary_text": rep_summary,
-                "fmus": [],
+                "fmus": fmus_ctx,
             }
             for idx, fig_item in enumerate(st.session_state["report_figures"]):
                 img_path = out_dir / f"basket_fig_{idx + 1}.png"
@@ -1233,39 +1358,74 @@ elif step == "6. Word & HTML Report":
     if st.button("🌐 Build Interactive HTML Companion"):
         try:
             out_html = Path(tempfile.mkdtemp(prefix="stplot_html_")) / "companion.html"
-            sections = []
+            sections: list[dict[str, Any]] = []
+
             if st.session_state["report_figures"]:
                 fig_dir = Path(tempfile.mkdtemp(prefix="stplot_cfig_"))
-                fig_paths = []
+                img_items = []
                 for idx, fi in enumerate(st.session_state["report_figures"]):
                     p = fig_dir / f"fig_{idx + 1}.png"
                     p.write_bytes(fi["png_bytes"])
-                    fig_paths.append({"title": fi["title"], "path": p, "caption": fi["caption"]})
-                sections.append({"title": "Figures", "figures": fig_paths})
+                    img_items.append(
+                        {"type": "image", "title": fi["title"], "path": p, "caption": fi["caption"]}
+                    )
+                sections.append({"title": "Figures", "items": img_items})
+
+            if st.session_state["plotly_figures_html"]:
+                plotly_items = [
+                    {"type": "plotly", "title": pf["title"], "figure": pf["fig"]}
+                    for pf in st.session_state["plotly_figures_html"]
+                ]
+                sections.append({"title": "Interactive Charts & Maps", "items": plotly_items})
+
+            if st.session_state["folium_maps_html"]:
+                map_items = [
+                    {"type": "folium", "title": fm["title"], "map": fm["map"]}
+                    for fm in st.session_state["folium_maps_html"]
+                ]
+                sections.append({"title": "Interactive Folium Maps", "items": map_items})
+
             if st.session_state["report_tables"]:
-                sections.append(
-                    {
-                        "title": "Summary Tables",
-                        "tables": [
-                            {"title": t["title"], "df": t["df"]}
-                            for t in st.session_state["report_tables"]
-                        ],
-                    }
-                )
+                tbl_items = [
+                    {"type": "table", "title": t["title"], "df": t["df"], "caption": t["caption"]}
+                    for t in st.session_state["report_tables"]
+                ]
+                sections.append({"title": "Summary Tables", "items": tbl_items})
+
             if st.session_state["prelim_df"] is not None and len(st.session_state["prelim_df"]) > 0:
                 sections.append(
                     {
                         "title": "Preliminary / Insufficient Records",
-                        "tables": [
+                        "items": [
                             {
+                                "type": "callout",
+                                "tone": "warning",
+                                "title": "Data Sufficiency Notice",
+                                "text": "These records were separated from primary reporting due to insufficient samples or FilterOK=False.",
+                            },
+                            {
+                                "type": "table",
                                 "title": "Separated Preliminary Records",
                                 "df": st.session_state["prelim_df"],
+                            },
+                        ],
+                    }
+                )
+
+            if not sections:
+                sections.append(
+                    {
+                        "title": "Overview",
+                        "items": [
+                            {
+                                "type": "callout",
+                                "tone": "info",
+                                "title": "Summary",
+                                "text": rep_summary,
                             }
                         ],
                     }
                 )
-            if not sections:
-                sections.append({"title": "Overview", "text": rep_summary})
 
             stp.reporting.build_html_companion(
                 out_html,
