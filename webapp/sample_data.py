@@ -282,7 +282,8 @@ def make_one_plan_example() -> dict[str, object]:
                         }
                     )
     df = pd.DataFrame(rows)
-    # Deliberate QA problems found in real result files.
+    # Deliberate QA cases found in real result files (E. coli at the MPN upper limit is
+    # accepted for One Plan; Fils above 100 % is an error).
     ecoli = df.index[(df["CriteriaName"] == "Ecoli.Bathing") & (df["nOK"] == "Final")][0]
     df.loc[ecoli, ["TestStat", "SitePasses"]] = [241960.0, False]
     fils = df.index[(df["VarName"] == "Fils") & (df["nOK"] != "Final")][0]

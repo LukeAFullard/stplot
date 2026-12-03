@@ -134,17 +134,17 @@ indicator_directions:
 valid_ranges:
   Fils: {min: 0, max: 100}
   Mats: {min: 0, max: 100}
-  DO_Sat: {min: 0, allow_zero: false}
-  CLAR: {min: 0, allow_zero: false}
+  DO_Sat: {min: 0}  # 0 % saturation is a valid (anoxic) reading
+  CLAR: {min: 0}    # 0 m clarity minimum is a valid reading
   MCI: {min: 0, max: 200}
   Ecoli: {min: 0}
   DRP: {min: 0}
   SIN: {min: 0}
   NH4-N_raw: {min: 0}
 
-# Over-range / placeholder values to flag (E. coli MPN upper limits and a repeated cap).
-sentinel_values:
-  Ecoli: [241960, 24196, 2419.6, 9678]
+# Values to flag as over-range / placeholders, e.g. {Ecoli: [241960]}. Empty for One Plan:
+# E. coli MPN upper limits (241,960, 9,678) are reviewed and accepted as real results.
+sentinel_values: {}
 
 spatial_sources:
   horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"

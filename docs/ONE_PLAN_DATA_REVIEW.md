@@ -23,10 +23,7 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 
 | Issue | Rows | Where |
 |---|---|---|
-| Filamentous periphyton cover above 100 % | 13 | Interim and Insufficient rows only. The highest is 196.7 % (Makotuku at d/s Raetihi STP, 2005–2010). |
-| DO saturation of exactly 0 | 1 | Kaikokopu Stream at us Himatangi Town, 2020–2025, Final |
-| Clarity minimum of exactly 0 | 1 | Piakatutu at d/s Sanson STP, 2015–2020, Interim |
-| E. coli at over-range or placeholder values (241,960 and 9,678) | 41 | Mainly Ecoli.Bathing and Ecoli.Yr.Round. In 2010–2015, 9,678 appears at many sites. |
+| Filamentous periphyton cover above 100 % | 13 | Interim and Insufficient rows only. The highest is 196.7 % (Makotuku at d/s Raetihi STP, 2005–2010). **Cause found:** the periphyton pre-processing averaged coarse and slimy cover over different sets of spots (older KiECO files omit absent categories), plus one raw entry error (`Fils_slimy = 2080`, Manawatu at Teachers College, 16 Jun 2021). Fixed in the R pre-processing, which now stops on any cover over 100 %. |
 | `n_years = 7` in a period that spans 6 calendar years | 36 | 2015–2020 and 2020–2025, all Final. The data window may be off by a year. |
 | Discharge sheet: pass flag contradicts its own statistic and limit | 7 | For example, Sanson STP (2015–2020): 100 % clarity reduction against a 30 % limit, reported as a pass. Pongaroa STP (2020–2025): temperature change of 11.06 against a limit of 3, reported as a pass. |
 | Discharge sheet: pass/fail reported with a blank `Stat` | 16 | For example, Dannevirke STP CLAR, 2005–2010 |
@@ -38,6 +35,12 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 | Sites with no coordinates | 3 | Tamaki at Hartridges, Hokowhitu Lagoon and Lake Papaitonga. Lake Papaitonga is the only Waiopehu FMU site. |
 | Site present in only some periods | 32 sites in 1–2 periods | Use `filter_consistent_sites` for then-vs-now comparisons. |
 | NOF sheet | — | Empty in all four workbooks |
+
+Reviewed and accepted as real results (the preset no longer flags them):
+
+- DO saturation of exactly 0 % (Kaikokopu Stream at us Himatangi Town, 2020–2025).
+- Clarity minimum of exactly 0 m (Piakatutu at d/s Sanson STP, 2015–2020).
+- E. coli at the MPN reporting limits (241,960 and 9,678; 41 rows). To flag such values in another dataset, set `sentinel_values`, e.g. `{Ecoli: [241960]}`; to flag zeros, set `allow_zero: false` in `valid_ranges`.
 
 Checks that passed:
 

@@ -112,8 +112,25 @@ def test_audit_counts_and_no_false_duplicates(op, cfg) -> None:
     assert rep.n_duplicates == 0  # several criteria per VarName are not duplicates
     assert rep.status_counts["Final"] == (op["nOK"] == "Final").sum()
     assert rep.unmapped_directions == []
-    assert {"sentinel_value", "out_of_range"} <= set(rep.issue_counts)
+    assert "out_of_range" in rep.issue_counts
+    # One Plan accepts E. coli MPN limits, DO 0 % and clarity 0 m as real results.
+    assert "sentinel_value" not in rep.issue_counts
     assert "Final / Interim / Insufficient" in rep.to_dataframe()["Check"].tolist()
+
+
+def test_accepted_values_and_opt_in_sentinels(op, cfg) -> None:
+    zeros = op.copy()
+    for code in ("DO_Sat", "CLAR"):
+        zeros.loc[zeros.index[zeros["VarName"] == code][:1], "TestStat"] = 0.0
+    kinds = set(find_data_issues(zeros, config=cfg)["Issue"])
+    assert not {"zero_value", "sentinel_value"} & kinds
+    strict = replace(
+        cfg,
+        sentinel_values={"Ecoli": [241960]},
+        valid_ranges={**cfg.valid_ranges, "CLAR": {"min": 0, "allow_zero": False}},
+    )
+    kinds = set(find_data_issues(zeros, config=strict)["Issue"])
+    assert {"zero_value", "sentinel_value"} <= kinds
 
 
 def test_find_data_issues_checks(op, cfg) -> None:
@@ -129,7 +146,6 @@ def test_find_data_issues_checks(op, cfg) -> None:
         "years_exceed_window",
         "untrimmed_text",
         "insufficient_with_result",
-        "sentinel_value",
         "out_of_range",
     } <= kinds
     assert (issues["Row"] == i0).any()

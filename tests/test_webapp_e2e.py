@@ -227,7 +227,7 @@ def test_one_plan_qa_tools_and_tables() -> None:
             # Demo discharge sheet uses OK / Insufficient data, main sheet Final / Interim.
             assert any("different data-status vocabularies" in str(w.value) for w in at.warning)
     issues = at.session_state["data_issues"]
-    assert {"sentinel_value", "out_of_range"} <= set(issues["Issue"])
+    assert "out_of_range" in set(issues["Issue"])
 
     at.sidebar.radio[0].set_value("5. Summary Tables").run()
     for choice in ("build_site_period_presence", "find_data_issues", "pivot_summary_stats"):
