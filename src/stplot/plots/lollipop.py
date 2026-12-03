@@ -9,6 +9,7 @@ import pandas as pd
 
 from stplot.config import (
     Config,
+    column_display_label,
     ensure_config,
     resolve_category_order,
     resolve_column,
@@ -124,7 +125,7 @@ def state_lollipop(
                 },
                 hovertemplate=(
                     "<b>%{y}</b><br>"
-                    f"{xlabel or resolved_val}: %{{x:.3g}}<br>"
+                    f"{xlabel or column_display_label(resolved_val, cfg)}: %{{x:.3g}}<br>"
                     f"{legend_title}: {band}<extra></extra>"
                 ),
             )
@@ -134,7 +135,7 @@ def state_lollipop(
     layout_kwargs: dict[str, Any] = {
         "template": build_plotly_template(cfg),
         "title": title,
-        "xaxis_title": xlabel or resolved_val,
+        "xaxis_title": xlabel or column_display_label(resolved_val, cfg),
         "yaxis_title": ylabel,
         "height": height or auto_height,
         "legend": {
@@ -150,7 +151,7 @@ def state_lollipop(
     if log_scale:
         layout_kwargs["xaxis"] = build_plotly_log_axis(
             work[resolved_val],
-            title=xlabel or resolved_val,
+            title=xlabel or column_display_label(resolved_val, cfg),
             gridcolor=cfg.theme.grid_color,
             gridwidth=cfg.theme.grid_width,
         )

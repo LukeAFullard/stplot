@@ -80,9 +80,7 @@ class Config:
             name=str(data.get("name", "custom")),
             description=str(data.get("description", "")),
             columns=dict(data.get("columns", {})),
-            category_orders={
-                k: list(v) for k, v in data.get("category_orders", {}).items()
-            },
+            category_orders={k: list(v) for k, v in data.get("category_orders", {}).items()},
             palettes={k: dict(v) for k, v in data.get("palettes", {}).items()},
             spatial_sources=dict(data.get("spatial_sources", {})),
             labels=dict(data.get("labels", {})),
@@ -184,8 +182,7 @@ def resolve_palette(
         return dict(config.palettes[key])
     available = ", ".join(sorted(config.palettes.keys()))
     raise KeyError(
-        f"Palette '{key}' not found in config '{config.name}'. "
-        f"Available palettes: [{available}]."
+        f"Palette '{key}' not found in config '{config.name}'. Available palettes: [{available}]."
     )
 
 
@@ -258,6 +255,53 @@ def resolve_label(
     return config.labels.get(value, value)
 
 
+# Human-readable axis / legend titles for configured column roles, in priority order
+# (when several roles map to the same column, the first listed wins). Value columns such
+# as ``state_value`` are intentionally absent: their names (e.g. "Median") are meaningful.
+DEFAULT_COLUMN_LABELS: dict[str, str] = {
+    "fmu": "FMU",
+    "subzone": "Water Management Subzone",
+    "zone": "Management Zone",
+    "catchment": "Catchment",
+    "indicator": "Indicator",
+    "attribute": "Attribute",
+    "site_id": "Site",
+    "period": "Period",
+    "trend_period": "Trend Period",
+    "state_band": "State Band",
+    "trend_direction": "Trend Direction",
+    "trend_confidence": "Trend Confidence",
+    "trend_category": "Trend Category",
+    "pct_annual_change": "Annual Change (%/yr)",
+    "trend_slope": "Annual Change (%/yr)",
+    "sen_slope": "Annual Sen Slope",
+    "site_type": "Site Type",
+    "site_status": "Site Status",
+    "filter_ok": "Data Sufficiency",
+}
+
+
+def column_display_label(name: str | None, config: Config) -> str | None:
+    """Return a readable axis/legend title for a raw column name.
+
+    Precedence: ``config.labels[name]`` > the role label of the configured column key that
+    maps to ``name`` (e.g. ``"Freshwater.Management.Unit.FMU"`` -> ``"FMU"``) > the name with
+    ``.``/``_`` separators replaced by spaces when it is a dotted/underscored identifier >
+    ``name`` unchanged. Non-column text (already a sentence) passes through untouched.
+    """
+    if not name or not isinstance(name, str):
+        return name
+    if name in config.labels:
+        return config.labels[name]
+    mapped_keys = {key for key, col in config.columns.items() if col == name}
+    for key, label in DEFAULT_COLUMN_LABELS.items():
+        if key in mapped_keys:
+            return label
+    if " " not in name and any(sep in name for sep in "._"):
+        return " ".join(part for part in name.replace("_", ".").split(".") if part)
+    return name
+
+
 _VALID_DIRECTIONS = {"higher_is_better", "lower_is_better"}
 
 
@@ -286,8 +330,7 @@ def resolve_indicator_direction(
         norm = str(val).strip().lower()
         if norm not in _VALID_DIRECTIONS:
             raise ValueError(
-                f"Invalid indicator direction '{val}'. "
-                f"Expected one of {sorted(_VALID_DIRECTIONS)}."
+                f"Invalid indicator direction '{val}'. Expected one of {sorted(_VALID_DIRECTIONS)}."
             )
         return norm
 

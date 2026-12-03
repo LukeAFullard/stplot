@@ -82,9 +82,7 @@ def load_config(
         return source
 
     if base not in _PRESET_ALIASES:
-        raise ValueError(
-            f"Unknown base preset '{base}'. Available presets: {list_presets()}."
-        )
+        raise ValueError(f"Unknown base preset '{base}'. Available presets: {list_presets()}.")
 
     base_dict = _load_preset_dict(base)
 

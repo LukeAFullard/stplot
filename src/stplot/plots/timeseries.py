@@ -10,6 +10,7 @@ import pandas as pd
 
 from stplot.config import (
     Config,
+    column_display_label,
     ensure_config,
     resolve_category_order,
     resolve_column,
@@ -467,7 +468,7 @@ def state_over_time(
                 hovertemplate=(
                     "<b>%{customdata[0]}</b><br>"
                     "Period: %{x}<br>"
-                    f"{ylabel or r_val}: %{{y:.4g}}<br>"
+                    f"{ylabel or column_display_label(r_val, cfg)}: %{{y:.4g}}<br>"
                     "NOF Grade: %{customdata[1]}<extra></extra>"
                 ),
             )
@@ -519,7 +520,7 @@ def state_over_time(
         template=build_plotly_template(cfg),
         title={"text": f"<b>{resolved_title}</b>", "x": 0.01, "xanchor": "left"},
         xaxis_title=xlabel or None,
-        yaxis_title=ylabel or r_val,
+        yaxis_title=ylabel or column_display_label(r_val, cfg),
         plot_bgcolor="#eceef1",
         paper_bgcolor=cfg.theme.background_color,
         height=height,

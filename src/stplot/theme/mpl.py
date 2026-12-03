@@ -10,7 +10,7 @@ from typing import Any
 import matplotlib.pyplot as plt
 from matplotlib.axes import Axes
 
-from stplot.config import Config, ensure_config
+from stplot.config import Config, column_display_label, ensure_config
 
 
 def build_mpl_rcparams(config: str | Path | Config | None = None) -> dict[str, Any]:
@@ -75,10 +75,17 @@ def style_axes(
             fontweight=t.title_weight,
             pad=10,
         )
-    if xlabel is not None:
-        ax.set_xlabel(xlabel, fontsize=t.label_size, color=t.text_color)
-    if ylabel is not None:
-        ax.set_ylabel(ylabel, fontsize=t.label_size, color=t.text_color)
+    # Raw column names (set explicitly, or automatically by pandas/seaborn) are replaced with
+    # readable titles, e.g. "Freshwater.Management.Unit.FMU" -> "FMU".
+    x_text = xlabel if xlabel is not None else ax.get_xlabel()
+    y_text = ylabel if ylabel is not None else ax.get_ylabel()
+    if xlabel is not None or x_text:
+        ax.set_xlabel(column_display_label(x_text, cfg), fontsize=t.label_size, color=t.text_color)
+    if ylabel is not None or y_text:
+        ax.set_ylabel(column_display_label(y_text, cfg), fontsize=t.label_size, color=t.text_color)
+    legend = ax.get_legend()
+    if legend is not None and legend.get_title().get_text():
+        legend.set_title(column_display_label(legend.get_title().get_text(), cfg))
 
     if t.despine:
         ax.spines["top"].set_visible(False)

@@ -15,6 +15,7 @@ from matplotlib.patches import Patch
 
 from stplot.config import (
     Config,
+    column_display_label,
     ensure_config,
     resolve_category_order,
     resolve_column,
@@ -127,7 +128,11 @@ def state_band_bar(
             ax.tick_params(axis="x", rotation=0)
 
         ax.legend(
-            title=legend_title if legend_title is not None else resolved_band,
+            title=(
+                legend_title
+                if legend_title is not None
+                else column_display_label(resolved_band, cfg)
+            ),
             bbox_to_anchor=(1.02, 1.0),
             loc="upper left",
             frameon=False,

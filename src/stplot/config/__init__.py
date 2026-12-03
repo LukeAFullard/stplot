@@ -2,9 +2,11 @@
 
 from stplot.config.loader import ensure_config, list_presets, load_config
 from stplot.config.models import (
+    DEFAULT_COLUMN_LABELS,
     Config,
     ExportConfig,
     ThemeConfig,
+    column_display_label,
     is_lower_better,
     merge_config_dicts,
     resolve_category_order,
@@ -16,9 +18,11 @@ from stplot.config.models import (
 )
 
 __all__ = [
+    "DEFAULT_COLUMN_LABELS",
     "Config",
     "ExportConfig",
     "ThemeConfig",
+    "column_display_label",
     "ensure_config",
     "is_lower_better",
     "list_presets",

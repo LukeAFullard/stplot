@@ -16,6 +16,7 @@ from matplotlib.patches import Circle, FancyBboxPatch, Polygon, Rectangle
 
 from stplot.config import (
     Config,
+    column_display_label,
     ensure_config,
     resolve_category_order,
     resolve_column,
@@ -989,7 +990,7 @@ def beeswarm_nof_plot(
             ax,
             title=None,
             xlabel=xlabel,
-            ylabel=ylabel or resolved_val,
+            ylabel=ylabel or column_display_label(resolved_val, cfg),
             config=cfg,
         )
         ax.xaxis.grid(False)
@@ -1913,8 +1914,9 @@ def top_bottom_sites_plot(
                 zorder=6,
             )
 
+        val_label = column_display_label(r_val, cfg)
         ax_bot.set_xlabel(
-            xlabel or f"{r_val} ({unit})" if unit else (xlabel or r_val),
+            xlabel or (f"{val_label} ({unit})" if unit else val_label),
             fontsize=cfg.theme.label_size,
             color=cfg.theme.text_color,
         )
