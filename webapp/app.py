@@ -28,6 +28,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 from registry import (  # noqa: E402
     PLOT_SPECS,
     categories,
+    default_plot_title,
     groups_by_indicator,
     specs_by_category,
     suggest_column,
@@ -1032,6 +1033,7 @@ elif step == "4. Plots & Maps":
     # Quick indicator / period slice filter for clean single-indicator plots
     ind_col = cfg.columns.get("indicator")
     per_col = cfg.columns.get("period")
+    pick_ind = pick_per = None
     sc1, sc2 = st.columns(2)
     if ind_col in plot_df.columns:
         ind_opts = ["(All)"] + sorted(plot_df[ind_col].dropna().astype(str).unique().tolist())
@@ -1107,7 +1109,13 @@ elif step == "4. Plots & Maps":
 
     # Common & extra parameters
     ec_title, ec_sub = st.columns(2)
-    plot_title = ec_title.text_input("Title", value=spec.label, key=f"title_{spec.name}")
+    auto_title = default_plot_title(
+        spec, indicator=pick_ind, period=pick_per, labels=dict(cfg.labels)
+    )
+    # Keyed on the slice so the default follows the chosen indicator / period.
+    plot_title = ec_title.text_input(
+        "Title", value=auto_title, key=f"title_{spec.name}_{pick_ind}_{pick_per}"
+    )
     plot_sub = ec_sub.text_input("Subtitle (optional)", value="", key=f"sub_{spec.name}")
 
     if spec.extra_params:

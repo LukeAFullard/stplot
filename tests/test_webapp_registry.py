@@ -142,3 +142,13 @@ def test_webapp_stplot_calls_and_registry_params_valid() -> None:
                         assert kw.arg in valid, (
                             f"webapp/app.py:{node.lineno}: invalid kwarg {kw.arg!r} for {src}"
                         )
+
+
+def test_default_plot_title_follows_slice() -> None:
+    spec = registry.PLOT_SPECS["state_band_bar"]
+    assert registry.default_plot_title(spec) == spec.label
+    assert registry.default_plot_title(spec, indicator="(All)", period="(All)") == spec.label
+    title = registry.default_plot_title(
+        spec, indicator="DRP", period="2020-2025", labels={"DRP": "Dissolved Reactive P"}
+    )
+    assert title == f"Dissolved Reactive P — {spec.label}, 2020-2025"

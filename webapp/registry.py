@@ -923,3 +923,26 @@ def groups_by_indicator(spec: PlotSpec) -> bool:
     return any(
         cp.config_key in ("indicator", "attribute") and not cp.optional for cp in spec.col_params
     )
+
+
+def default_plot_title(
+    spec: PlotSpec,
+    *,
+    indicator: str | None = None,
+    period: str | None = None,
+    labels: dict[str, str] | None = None,
+) -> str:
+    """Build a data-driven default title, e.g. ``"Dissolved Reactive Phosphorus — State Band
+    Distribution, 2020-2025"``, from the current indicator / period slice.
+
+    ``indicator`` / ``period`` of ``None`` or ``"(All)"`` are left out; ``labels`` maps raw
+    indicator codes to display names (``Config.labels``).
+    """
+    labels = labels or {}
+    parts = [spec.label]
+    if indicator and indicator != "(All)":
+        parts.insert(0, labels.get(indicator, indicator))
+    title = " — ".join(parts)
+    if period and period != "(All)":
+        title += f", {period}"
+    return title
