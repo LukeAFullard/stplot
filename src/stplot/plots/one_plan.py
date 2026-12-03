@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import textwrap
 from pathlib import Path
+from typing import Any
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mtick
@@ -470,6 +471,7 @@ def compliance_dot_matrix(
     indicator_col: str | None = None,
     result_col: str | None = None,
     interim_col: str | None = None,
+    pass_values: list[Any] | tuple[Any, ...] | None = None,
     site_order: list[str] | None = None,
     indicator_order: list[str] | None = None,
     palette_key: str = "one_plan_report",
@@ -485,6 +487,11 @@ def compliance_dot_matrix(
 
     Filled circles indicate Final results (``nOK == "OK"`` or ``interim_col == False``);
     hollow ringed circles indicate Interim results (e.g., ``Insufficient data``).
+
+    ``result_col`` must hold Pass/Fail (or boolean / ``1``/``0``) values. To plot grade
+    letters instead, pass ``pass_values`` (e.g. ``["A", "B"]``): those count as Pass and
+    every other non-missing value as Fail. Otherwise a ``ValueError`` is raised rather
+    than silently drawing every result as Fail.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -512,6 +519,17 @@ def compliance_dot_matrix(
     fail_color = resolved_palette.get("Fail", "#263742")
 
     work = df.copy()
+    pass_set = {str(v).strip().lower() for v in pass_values} if pass_values is not None else None
+    if pass_set is None and not _is_boolean_like(work[resolved_res]):
+        tokens = work[resolved_res].dropna().astype(str).str.strip().str.lower()
+        unknown = sorted(set(tokens) - {"pass", "fail", "true", "false", "1", "0"})
+        if tokens.empty or unknown:
+            raise ValueError(
+                f"compliance_dot_matrix: column {resolved_res!r} must hold Pass/Fail or "
+                f"boolean values (found {unknown[:10]}). Pass pass_values=[...] to count "
+                "categories such as grade letters as Pass, or run "
+                "stplot.transform.derive_pass_fail() first."
+            )
     sites = (
         list(site_order)
         if site_order is not None
@@ -550,11 +568,12 @@ def compliance_dot_matrix(
             raw_res = row[resolved_res]
             if pd.isna(raw_res):
                 continue
-            is_pass = (
-                bool(raw_res)
-                if isinstance(raw_res, (bool, np.bool_))
-                else str(raw_res).strip().lower() in {"pass", "true", "1"}
-            )
+            if pass_set is not None:
+                is_pass = str(raw_res).strip().lower() in pass_set
+            elif isinstance(raw_res, (bool, np.bool_)):
+                is_pass = bool(raw_res)
+            else:
+                is_pass = str(raw_res).strip().lower() in {"pass", "true", "1"}
 
             is_interim = False
             if ok_col and ok_col in work.columns and pd.notna(row[ok_col]):

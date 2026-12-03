@@ -1260,8 +1260,10 @@ elif step == "4. Plots & Maps":
         )
 
     heatmap_pass_values: list[str] | None = None
-    if spec.name == "fmu_indicator_heatmap":
-        band_c = kwargs.get("value_col") or cfg.columns.get("state_band")
+    if spec.name in ("fmu_indicator_heatmap", "compliance_dot_matrix"):
+        band_c = (
+            kwargs.get("value_col") or kwargs.get("result_col") or cfg.columns.get("state_band")
+        )
         observed = (
             sorted(plot_df[band_c].dropna().astype(str).unique().tolist())
             if band_c in plot_df.columns
@@ -1270,12 +1272,17 @@ elif step == "4. Plots & Maps":
         default_pass = [v for v in observed if v.lower() in ("pass", "true")] or [
             v for v in observed if v in ("A", "B")
         ]
-        if observed and not pd.api.types.is_numeric_dtype(plot_df[band_c]):
+        already_pass_fail = {v.lower() for v in observed} <= {"pass", "fail", "true", "false"}
+        if (
+            observed
+            and not pd.api.types.is_numeric_dtype(plot_df[band_c])
+            and not (spec.name == "compliance_dot_matrix" and already_pass_fail)
+        ):
             heatmap_pass_values = st.multiselect(
                 "Categories counted as achieving the target",
                 observed,
                 default=default_pass,
-                key="heat_pass_values",
+                key=f"pass_values_{spec.name}",
             )
 
     summary_fmu = None

@@ -26,7 +26,10 @@ from stplot.config import (
 from stplot.plots.maps import publication_map
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns, validate_unique_keys
-from stplot.transform.filters import derive_trend_direction_3level
+from stplot.transform.filters import (
+    derive_trend_direction_3level,
+    resolve_trend_direction_column,
+)
 
 
 def _contrast_text(hex_color: str) -> str:
@@ -264,6 +267,16 @@ def site_report_card(
         raise ValueError("site_report_card: Input DataFrame is empty.")
 
     trend_symbols = {"Improving": "↗", "Indeterminate": "→", "Degrading": "↘"}
+    if trend_col is not None and trend_col in work.columns:
+        # Raw IPCC/LWP likelihoods ("Very likely improving", "Likely increasing", ...)
+        # collapse to Improving / Indeterminate / Degrading so pills use the trend palette.
+        work, trend_col = resolve_trend_direction_column(
+            work,
+            direction_col=trend_col,
+            auto_derive_direction=True,
+            config=cfg,
+            context="site_report_card",
+        )
 
     with mpl_theme(cfg):
         fig_w = max(9.0, 2.05 * n + 0.8)

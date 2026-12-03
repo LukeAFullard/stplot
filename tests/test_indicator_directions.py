@@ -34,9 +34,7 @@ def test_default_indicator_directions_and_case_insensitivity() -> None:
 def test_user_can_update_via_yaml_config_or_overrides(tmp_path: Path) -> None:
     custom_yaml = tmp_path / "custom.yaml"
     custom_yaml.write_text(
-        "indicator_directions:\n"
-        "  MY_CUSTOM_INDEX: higher_is_better\n"
-        "  DRP: higher_is_better\n",
+        "indicator_directions:\n  MY_CUSTOM_INDEX: higher_is_better\n  DRP: higher_is_better\n",
         encoding="utf-8",
     )
     cfg = load_config(custom_yaml)

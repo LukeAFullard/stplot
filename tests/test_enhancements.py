@@ -95,3 +95,54 @@ def test_flower_plot_many_petals_use_radial_labels_and_cap(tmp_path: Path) -> No
     big = pd.DataFrame({"npID": [f"I{i}" for i in range(50)], "Score": [50] * 50})
     with pytest.raises(ValueError, match="cannot be labelled"):
         stp.plots.ecosystem_flower_plot(big, indicator_col="npID", score_col="Score")
+
+
+# --- 5. compliance_dot_matrix pass_values ---------------------------------------------
+
+
+def test_compliance_dot_matrix_refuses_grades_without_pass_values() -> None:
+    df = _demo()
+    kw = {"site_col": "sID", "indicator_col": "npID", "result_col": "NOF_Grade"}
+    with pytest.raises(ValueError, match="pass_values"):
+        stp.plots.compliance_dot_matrix(df, **kw)
+    fig, ax = stp.plots.compliance_dot_matrix(df, pass_values=["A", "B"], **kw)
+    import matplotlib.colors as mcolors
+
+    faces = [mcolors.to_hex(c.get_facecolors()[0]) for c in ax.collections]
+    plt.close(fig)
+    assert len(set(faces)) == 2  # both Pass and Fail colours drawn
+
+
+def test_compliance_dot_matrix_accepts_pass_fail_and_bools() -> None:
+    df = pd.DataFrame({"s": ["a", "b"], "i": ["x", "x"], "r": ["Pass", "Fail"]})
+    fig, _ = stp.plots.compliance_dot_matrix(df, site_col="s", indicator_col="i", result_col="r")
+    plt.close(fig)
+    df["r"] = [True, False]
+    fig, _ = stp.plots.compliance_dot_matrix(df, site_col="s", indicator_col="i", result_col="r")
+    plt.close(fig)
+
+
+# --- 6. site_report_card trend pills ----------------------------------------------------
+
+
+def test_site_report_card_normalises_raw_trend_labels(tmp_path: Path) -> None:
+    import matplotlib.colors as mcolors
+
+    cfg = stp.load_config("npsfm_lawa")
+    df = pd.DataFrame(
+        {
+            "npID": ["DRP", "NH4N", "ECOLI"],
+            "NOF_Grade": ["A", "B", "C"],
+            "DirectionConf": ["Very likely improving", "As likely as not", "Likely degrading"],
+        }
+    )
+    fig, ax = stp.plots.site_report_card(
+        df, site_name="Site 1", trend_col="DirectionConf", config=cfg
+    )
+    texts = {t.get_text() for t in ax.texts}
+    faces = {mcolors.to_hex(p.get_facecolor()) for p in ax.patches}
+    stp.plots.save_figure(fig, tmp_path / "card.png")
+    plt.close(fig)
+    assert {"↗ Improving", "→ Indeterminate", "↘ Degrading"} <= texts
+    assert "#bdbdbd" not in faces
+    assert mcolors.to_hex(cfg.palettes["trend_directions"]["Improving"]) in faces

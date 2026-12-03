@@ -237,9 +237,21 @@ def test_grade_summary_over_time_and_save_html(tmp_path: Path) -> None:
         {
             "yearz": ["2019 - 2023"] * 5 + ["2020 - 2024"] * 5 + ["2021 - 2025"] * 5,
             "NOF_Grade": [
-                "A", "A", "B", "C", "D",
-                "A", "B", "B", "C", "D",
-                "A", "A", "A", "B", "C",
+                "A",
+                "A",
+                "B",
+                "C",
+                "D",
+                "A",
+                "B",
+                "B",
+                "C",
+                "D",
+                "A",
+                "A",
+                "A",
+                "B",
+                "C",
             ],
         }
     )
