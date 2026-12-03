@@ -39,6 +39,9 @@ def _default_pass_set() -> set[str]:
     return {"A", "B", "PASS", "TRUE", "1", "SUITABLE", "GREEN"}
 
 
+_FLOWER_MAX_PETALS = 36
+
+
 def ecosystem_flower_plot(
     df: pd.DataFrame,
     *,
@@ -105,6 +108,18 @@ def ecosystem_flower_plot(
             )
         else:
             summary["_weight"] = 1.0
+        if summary[resolved_ind].duplicated().any():
+            # Several rows per indicator (e.g. one per site): one petal per indicator.
+            summary = (
+                summary.dropna(subset=["_score"])
+                .groupby(resolved_ind, sort=False)
+                .agg(
+                    _score=("_score", "mean"),
+                    _grade=("_grade", lambda g: str(g.mode().iloc[0])),
+                    _weight=("_weight", "sum"),
+                )
+                .reset_index()
+            )
     else:
         validate_columns(work, [resolved_ind, resolved_grade], context="ecosystem_flower_plot")
         pass_set = (
@@ -137,6 +152,14 @@ def ecosystem_flower_plot(
         raise ValueError("ecosystem_flower_plot: No valid numeric scores to plot.")
 
     n = len(summary)
+    if n > _FLOWER_MAX_PETALS:
+        raise ValueError(
+            f"ecosystem_flower_plot: {n} petals cannot be labelled legibly (max "
+            f"{_FLOWER_MAX_PETALS}). Filter to fewer indicators or use bullet_scorecard / "
+            "grade_matrix for long lists."
+        )
+    # Above ~12 petals horizontal labels collide; switch to radial single-line labels.
+    radial_labels = n > 12
     weights = summary["_weight"].to_numpy(dtype=float)
     total_w = float(weights.sum())
     # Start at 12 o'clock (pi/2) and proceed clockwise
@@ -281,6 +304,24 @@ def ecosystem_flower_plot(
             )
 
             ind_name = resolve_label(str(row[resolved_ind]), cfg)
+            if radial_labels:
+                # Rotate along the petal axis, flipping on the left so text reads upright.
+                deg = float(np.degrees(t_mid)) % 360.0
+                left = 90.0 < deg < 270.0
+                ax.text(
+                    (r_max + 0.04) * np.cos(t_mid),
+                    (r_max + 0.04) * np.sin(t_mid),
+                    f"{textwrap.shorten(ind_name, width=22, placeholder='…')} {score:.0f}%",
+                    rotation=deg - 180.0 if left else deg,
+                    rotation_mode="anchor",
+                    ha="right" if left else "left",
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    fontweight="bold",
+                    color=cfg.theme.text_color,
+                    zorder=6,
+                )
+                continue
             ind_short = textwrap.fill(ind_name, width=18)
             ax.text(
                 lx,
@@ -333,8 +374,9 @@ def ecosystem_flower_plot(
             zorder=6,
         )
 
-        ax.set_xlim(-1.46, 1.46)
-        ax.set_ylim(-1.38, 1.38)
+        lim = 1.62 if radial_labels else 1.46
+        ax.set_xlim(-lim, lim)
+        ax.set_ylim(-(lim - 0.08), lim - 0.08)
         ax.axis("off")
 
         fig.suptitle(
@@ -556,6 +598,7 @@ def bullet_scorecard(
     xlabel: str = "Score / % Compliance",
     ylabel: str = "",
     figsize: tuple[float, float] | None = None,
+    max_rows: int | None = 25,
     ax: Axes | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
@@ -564,6 +607,11 @@ def bullet_scorecard(
     Each horizontal row shows qualitative shaded background ranges (e.g., Poor / Fair /
     Good / Excellent), a crisp dark actual value bar, a bold vertical target marker
     (e.g., National Bottom Line or One Plan target), and a right-hand gap readout.
+
+    Args:
+        max_rows: Keep the chart readable by showing at most this many rows: those
+            furthest below target (or lowest value when there is no target), in their
+            original order, with a "Showing N of M" note. ``None`` shows every row.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -578,6 +626,22 @@ def bullet_scorecard(
     work = df.copy().reset_index(drop=True)
     if work.empty:
         raise ValueError("bullet_scorecard: Input DataFrame is empty.")
+    if max_rows is not None and max_rows < 1:
+        raise ValueError(f"bullet_scorecard: max_rows must be >= 1 or None, got {max_rows}.")
+
+    n_total = len(work)
+    if max_rows is not None and n_total > max_rows:
+        score = pd.to_numeric(work[value_col], errors="coerce").fillna(0.0)
+        if target_col is not None:
+            score = score - pd.to_numeric(work[target_col], errors="coerce").fillna(0.0)
+        keep = score.sort_values(kind="stable").index[:max_rows]
+        work = work.loc[sorted(keep)].reset_index(drop=True)
+        trunc_note = (
+            f"Showing {max_rows} of {n_total} rows "
+            f"({'furthest below target' if target_col or target is not None else 'lowest values'})"
+        )
+    else:
+        trunc_note = None
 
     vals = pd.to_numeric(work[value_col], errors="coerce").fillna(0.0).to_numpy(dtype=float)
     if target_col is not None:
@@ -732,6 +796,18 @@ def bullet_scorecard(
                 ha="center",
                 va="top",
                 fontsize=cfg.theme.subtitle_size,
+                color=cfg.theme.caption_color,
+            )
+        if trunc_note:
+            ax.text(
+                0.0,
+                -0.08,
+                trunc_note,
+                transform=ax.transAxes,
+                ha="left",
+                va="top",
+                fontsize=cfg.theme.caption_size,
+                style="italic",
                 color=cfg.theme.caption_color,
             )
         fig.tight_layout(rect=(0.0, 0.0, 1.0, 0.87 if subtitle else 0.92))

@@ -580,6 +580,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("value_col", "value", "Value column", optional=False),
             ColumnParam("target_col", None, "Target column (optional)", optional=True),
         ),
+        extra_params={"max_rows": 25},
     ),
     "beeswarm_nof_plot": PlotSpec(
         name="beeswarm_nof_plot",
