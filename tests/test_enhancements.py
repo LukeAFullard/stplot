@@ -146,3 +146,50 @@ def test_site_report_card_normalises_raw_trend_labels(tmp_path: Path) -> None:
     assert {"↗ Improving", "→ Indeterminate", "↘ Degrading"} <= texts
     assert "#bdbdbd" not in faces
     assert mcolors.to_hex(cfg.palettes["trend_directions"]["Improving"]) in faces
+
+
+# --- 7. Paired plots: short log spans and repeated periods -----------------------------
+
+
+def _paired(periods: list[str], sites: list[str]) -> pd.DataFrame:
+    rows = [
+        {
+            "DischargeSite": s,
+            "Period": p,
+            "UpstreamValue": 0.008 + 0.001 * i,
+            "DownstreamValue": 0.02 + 0.001 * i,
+            "UpstreamGrade": "B",
+            "DownstreamGrade": "D",
+        }
+        for i, (s, p) in enumerate((s, p) for s in sites for p in periods)
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_short_log_span_labels_minor_ticks(tmp_path: Path) -> None:
+    df = _paired(["2020-2025"], ["Site A", "Site B", "Site C"])
+    fig, ax = stp.plots.upstream_downstream_comparison(df)
+    stp.plots.save_figure(fig, tmp_path / "c.png")
+    lo, hi = ax.get_ylim()
+    visible = [
+        t.get_text()
+        for t in ax.get_yticklabels(minor=True) + ax.get_yticklabels()
+        if t.get_text() and lo <= t.get_position()[1] <= hi
+    ]
+    plt.close(fig)
+    assert len(visible) >= 3, visible
+    assert all(t.get_rotation() == 0 for t in ax.get_xticklabels())
+
+
+def test_paired_timeseries_rejects_repeated_periods() -> None:
+    df = _paired(["2015-2020", "2020-2025"], ["Site A", "Site B"])
+    with pytest.raises(ValueError, match="single discharge site"):
+        stp.plots.upstream_downstream_timeseries(df, period_col="Period")
+    fig, ax = stp.plots.upstream_downstream_timeseries(
+        df[df.DischargeSite == "Site A"], period_col="Period"
+    )
+    labels = [t.get_text() for t in ax.get_xticklabels()]
+    plt.close(fig)
+    assert labels == ["2015-2020", "2020-2025"]
+    with pytest.raises(ValueError, match="single period"):
+        stp.plots.upstream_downstream_comparison(df)

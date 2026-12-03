@@ -1071,6 +1071,13 @@ elif step == "4. Plots & Maps":
         if pick_per != "(All)":
             plot_df = plot_df[plot_df[per_col].astype(str) == pick_per]
 
+    # The paired time series shows one discharge's rolling periods.
+    if spec.name == "upstream_downstream_timeseries" and "DischargeSite" in plot_df.columns:
+        dis_opts = sorted(plot_df["DischargeSite"].dropna().astype(str).unique().tolist())
+        if dis_opts:
+            pick_dis = st.selectbox("Discharge site", dis_opts, key="ud_ts_site")
+            plot_df = plot_df[plot_df["DischargeSite"].astype(str) == pick_dis]
+
     # Per-site cards need exactly one site's rows (one row per indicator).
     picked_site = None
     site_c = cfg.columns.get("site_id")

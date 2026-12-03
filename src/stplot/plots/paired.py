@@ -14,7 +14,20 @@ from matplotlib.patches import Patch
 
 from stplot.config import Config, ensure_config, resolve_palette
 from stplot.theme.mpl import mpl_theme, style_axes
-from stplot.transform.columns import validate_columns
+from stplot.transform.columns import validate_columns, validate_unique_keys
+
+
+def _category_xticks(ax: Axes, labels: list[str], *, wrap: int = 14) -> None:
+    """Readable categorical x tick labels: wrapped and horizontal when they fit."""
+    import textwrap
+
+    wrapped = [textwrap.fill(lbl, width=wrap) for lbl in labels]
+    ax.set_xticks(range(len(labels)))
+    if len(labels) <= 8:
+        ax.set_xticklabels(wrapped, rotation=0, ha="center")
+    else:
+        ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor")
+    ax.set_xlim(-0.6, len(labels) - 0.4)
 
 
 def upstream_downstream_comparison(
@@ -68,6 +81,12 @@ def upstream_downstream_comparison(
     if group_col is not None:
         required.append(group_col)
     validate_columns(df, required, context="upstream_downstream_comparison")
+    validate_unique_keys(
+        df,
+        [site_col],
+        context="upstream_downstream_comparison",
+        hint="Filter to a single period and indicator (one row per discharge site).",
+    )
 
     work = df.copy().reset_index(drop=True)
     if group_col is not None:
@@ -165,9 +184,9 @@ def upstream_downstream_comparison(
 
             format_log_axis(ax, "y")
 
-        ax.set_xticks(range(len(work)))
-        ax.set_xticklabels(work[site_col].astype(str), rotation=90, ha="center")
-        ax.set_xlim(-0.6, len(work) - 0.4)
+        _category_xticks(ax, work[site_col].astype(str).tolist())
+        if log_scale:
+            ax.margins(y=0.12)
 
         style_axes(ax, title=None, xlabel=None, ylabel=ylabel, config=cfg)
         if title:
@@ -299,9 +318,15 @@ def upstream_downstream_timeseries(
         context="upstream_downstream_timeseries",
     )
 
+    validate_unique_keys(
+        df,
+        [p_col],
+        context="upstream_downstream_timeseries",
+        hint="Filter to a single discharge site and indicator (one row per period).",
+    )
+
     resolved_palette = resolve_palette(palette, cfg, "state_bands")
     work = df.copy().reset_index(drop=True)
-    x_positions = list(range(len(work)))
 
     with mpl_theme(cfg):
         if ax is None:
@@ -377,9 +402,9 @@ def upstream_downstream_timeseries(
 
             format_log_axis(ax, "y")
 
-        ax.set_xticks(x_positions)
-        ax.set_xticklabels(work[p_col].astype(str), rotation=90, ha="center")
-        ax.set_xlim(-0.6, len(work) - 0.4)
+        _category_xticks(ax, work[p_col].astype(str).tolist())
+        if log_scale:
+            ax.margins(y=0.12)
 
         style_axes(ax, title=None, xlabel=None, ylabel=ylabel, config=cfg)
         if title:

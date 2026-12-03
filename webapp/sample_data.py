@@ -96,51 +96,38 @@ def make_npsfm_example() -> dict[str, object]:
 
     state_df = pd.DataFrame(rows)
 
-    # Paired upstream / downstream discharge DataFrame
-    paired_df = pd.DataFrame(
-        [
-            {
-                "DischargeSite": "Palmerston North WWTP",
-                "Freshwater.Management.Unit.FMU": "Manawatū",
-                "Period": "2020-2025",
-                "npID": "DRP",
-                "UpstreamValue": 0.011,
-                "DownstreamValue": 0.024,
-                "UpstreamGrade": "B",
-                "DownstreamGrade": "D",
-            },
-            {
-                "DischargeSite": "Feilding WWTP",
-                "Freshwater.Management.Unit.FMU": "Manawatū",
-                "Period": "2020-2025",
-                "npID": "DRP",
-                "UpstreamValue": 0.014,
-                "DownstreamValue": 0.019,
-                "UpstreamGrade": "C",
-                "DownstreamGrade": "D",
-            },
-            {
-                "DischargeSite": "Marton WWTP",
-                "Freshwater.Management.Unit.FMU": "Rangitīkei",
-                "Period": "2020-2025",
-                "npID": "DRP",
-                "UpstreamValue": 0.008,
-                "DownstreamValue": 0.013,
-                "UpstreamGrade": "A",
-                "DownstreamGrade": "C",
-            },
-            {
-                "DischargeSite": "Levin WWTP",
-                "Freshwater.Management.Unit.FMU": "Horowhenua",
-                "Period": "2020-2025",
-                "npID": "DRP",
-                "UpstreamValue": 0.015,
-                "DownstreamValue": 0.022,
-                "UpstreamGrade": "C",
-                "DownstreamGrade": "D",
-            },
-        ]
-    )
+    # Paired upstream / downstream discharge DataFrame: rolling 5-year periods per
+    # discharge, oldest to newest.
+    def _drp_grade(v: float) -> str:
+        return "A" if v <= 0.006 else "B" if v <= 0.010 else "C" if v <= 0.018 else "D"
+
+    discharges = [
+        ("Palmerston North WWTP", "Manawatū", 0.011, 0.024),
+        ("Feilding WWTP", "Manawatū", 0.014, 0.019),
+        ("Marton WWTP", "Rangitīkei", 0.008, 0.013),
+        ("Levin WWTP", "Horowhenua", 0.015, 0.022),
+    ]
+    rolling = ["2008-2012", "2011-2015", "2014-2018", "2017-2021", "2020-2025"]
+    paired_rows = []
+    for d_idx, (name, fmu, up_now, down_now) in enumerate(discharges):
+        for p_idx, period in enumerate(rolling):
+            # Older periods were worse downstream (upgrades since) and similar upstream.
+            age = len(rolling) - 1 - p_idx
+            up = round(up_now * (1.0 + 0.04 * age + 0.03 * ((d_idx + p_idx) % 2)), 4)
+            down = round(down_now * (1.0 + 0.22 * age), 4)
+            paired_rows.append(
+                {
+                    "DischargeSite": name,
+                    "Freshwater.Management.Unit.FMU": fmu,
+                    "Period": period,
+                    "npID": "DRP",
+                    "UpstreamValue": up,
+                    "DownstreamValue": down,
+                    "UpstreamGrade": _drp_grade(up),
+                    "DownstreamGrade": _drp_grade(down),
+                }
+            )
+    paired_df = pd.DataFrame(paired_rows)
 
     # Observation time series for trend_timeseries
     dates = pd.date_range("2016-01-15", periods=60, freq="ME")

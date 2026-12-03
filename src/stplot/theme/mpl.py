@@ -132,6 +132,30 @@ def format_log_value(val: float, _pos: int | None = None) -> str:
     return f"{val:.1e}"
 
 
+def _short_span_minor_formatter(axis_obj: Any) -> Any:
+    """Minor-tick formatter that only labels when the axis spans too few decades.
+
+    A log axis covering less than ~1.3 decades shows at most one labelled major tick,
+    so the reader cannot read values. Evaluated at draw time from the current view:
+    below 0.6 decades every minor tick (2..9) is labelled, below 1.3 decades only 2 and 5.
+    """
+    import math
+
+    def _fmt(val: float, _pos: int | None = None) -> str:
+        lo, hi = sorted(axis_obj.get_view_interval())
+        if lo <= 0 or val <= 0:
+            return ""
+        span = math.log10(hi / lo)
+        if span >= 1.3:
+            return ""
+        mantissa = round(val / 10 ** math.floor(math.log10(val) + 1e-9), 6)
+        if span < 0.6 or mantissa in (2.0, 5.0):
+            return format_log_value(val)
+        return ""
+
+    return _fmt
+
+
 def format_log_axis(
     ax: Axes,
     axis: str = "y",
@@ -175,10 +199,8 @@ def format_log_axis(
             ax_obj.set_major_formatter(FuncFormatter(format_log_value))
 
         if show_minor_ticks:
-            ax_obj.set_minor_locator(
-                LogLocator(base=10.0, subs=np.arange(2, 10) * 0.1, numticks=100)
-            )
-            ax_obj.set_minor_formatter(NullFormatter())
+            ax_obj.set_minor_locator(LogLocator(base=10.0, subs=np.arange(2, 10), numticks=100))
+            ax_obj.set_minor_formatter(FuncFormatter(_short_span_minor_formatter(ax_obj)))
             if show_minor_grid:
                 ax.grid(True, which="minor", axis=target, linestyle=":", linewidth=0.4, alpha=0.45)
         else:
