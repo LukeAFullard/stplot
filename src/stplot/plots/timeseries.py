@@ -16,7 +16,7 @@ from stplot.config import (
     resolve_palette,
 )
 from stplot.theme.plotly import build_plotly_log_axis, build_plotly_template
-from stplot.transform.columns import validate_columns
+from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.zones import summarise_by_group
 
 
@@ -383,6 +383,7 @@ def state_over_time(
     work["_site"] = work[r_site].astype(str)
     work["_period"] = work[r_period].astype(str)
     work["_band"] = work[r_band].astype(str)
+    validate_unique_keys(work, ["_site", "_period"], context="state_over_time")
 
     if sites is not None:
         site_list = [str(s) for s in sites]

@@ -32,8 +32,41 @@ def validate_columns(
         prefix = f"{context}: " if context else ""
         available = list(df.columns)
         raise KeyError(
-            f"{prefix}Missing required column(s): {missing}. "
-            f"Available columns: {available}."
+            f"{prefix}Missing required column(s): {missing}. Available columns: {available}."
+        )
+
+
+def validate_unique_keys(
+    df: pd.DataFrame,
+    keys: Iterable[str],
+    *,
+    context: str = "",
+    hint: str = "",
+) -> None:
+    """Validate that each combination of ``keys`` appears at most once in ``df``.
+
+    Plots that draw one mark per (site, period) cannot meaningfully combine several rows
+    (e.g. several indicators) into one mark, so they call this to fail fast with a clear
+    message instead of a cryptic pandas reindex/``float()`` error.
+
+    Args:
+        df: Input DataFrame to validate.
+        keys: Column names that together must uniquely identify a row.
+        context: Optional function or operation name included in the error message.
+        hint: Optional extra guidance appended to the error message.
+
+    Raises:
+        ValueError: If any key combination is duplicated.
+    """
+    key_list = list(keys)
+    dupes = df.duplicated(subset=key_list, keep=False)
+    if dupes.any():
+        prefix = f"{context}: " if context else ""
+        example = df.loc[dupes, key_list].drop_duplicates().head(3).to_dict(orient="records")
+        raise ValueError(
+            f"{prefix}Found {int(dupes.sum())} rows sharing the same {key_list} values "
+            f"(e.g. {example}); expected one row per combination. "
+            + (hint or "Filter to a single indicator (and period) before plotting.")
         )
 
 

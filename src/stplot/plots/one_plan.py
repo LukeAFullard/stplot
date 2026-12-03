@@ -20,6 +20,41 @@ from stplot.transform.columns import validate_columns
 from stplot.transform.filters import derive_pass_fail
 
 
+def _is_boolean_like(series: pd.Series) -> bool:
+    """True for bool dtype or object columns holding only True/False (plus missing values).
+
+    Real-world ``SitePasses`` columns with a blank cell load as ``object`` dtype
+    (``True``/``False``/``None``), which ``is_bool_dtype`` does not recognise.
+    """
+    if pd.api.types.is_bool_dtype(series):
+        return True
+    if series.dtype != object:
+        return False
+    non_null = series.dropna()
+    return not non_null.empty and non_null.map(lambda v: isinstance(v, (bool, np.bool_))).all()
+
+
+def _keep_pass_fail_rows(
+    work: pd.DataFrame,
+    cat_col: str,
+    pass_label: str,
+    fail_label: str,
+    *,
+    source_col: str,
+    context: str,
+) -> pd.DataFrame:
+    """Keep only Pass/Fail rows, raising a clear error if none exist."""
+    kept = work[work[cat_col].isin([pass_label, fail_label])]
+    if kept.empty:
+        found = sorted(work[cat_col].dropna().astype(str).unique().tolist())[:10]
+        raise ValueError(
+            f"{context}: No {pass_label!r}/{fail_label!r} values found in column "
+            f"{source_col!r} (found {found}). Run stplot.transform.derive_pass_fail() first, "
+            "or pass result_col= pointing at a Pass/Fail or boolean column."
+        )
+    return kept
+
+
 def pass_fail_bar(
     df: pd.DataFrame,
     *,
@@ -67,7 +102,7 @@ def pass_fail_bar(
     validate_columns(df, [resolved_group, resolved_result], context="pass_fail_bar")
 
     work = df.copy()
-    if pd.api.types.is_bool_dtype(work[resolved_result]):
+    if _is_boolean_like(work[resolved_result]):
         work = derive_pass_fail(
             work,
             passes_col=resolved_result,
@@ -81,7 +116,9 @@ def pass_fail_bar(
     else:
         cat_col = resolved_result
 
-    work = work[work[cat_col].isin([pass_label, fail_label])]
+    work = _keep_pass_fail_rows(
+        work, cat_col, pass_label, fail_label, source_col=resolved_result, context="pass_fail_bar"
+    )
     counts = pd.crosstab(work[resolved_group], work[cat_col])
     for col_name in (pass_label, fail_label):
         if col_name not in counts.columns:
@@ -253,7 +290,7 @@ def pass_fail_donuts(
     validate_columns(df, [resolved_group, resolved_result], context="pass_fail_donuts")
 
     work = df.copy()
-    if pd.api.types.is_bool_dtype(work[resolved_result]):
+    if _is_boolean_like(work[resolved_result]):
         work = derive_pass_fail(
             work,
             passes_col=resolved_result,
@@ -267,7 +304,14 @@ def pass_fail_donuts(
     else:
         cat_col = resolved_result
 
-    work = work[work[cat_col].isin([pass_label, fail_label])]
+    work = _keep_pass_fail_rows(
+        work,
+        cat_col,
+        pass_label,
+        fail_label,
+        source_col=resolved_result,
+        context="pass_fail_donuts",
+    )
     counts = pd.crosstab(work[resolved_group], work[cat_col])
     for col_name in (pass_label, fail_label):
         if col_name not in counts.columns:

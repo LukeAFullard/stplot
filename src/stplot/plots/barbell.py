@@ -13,7 +13,7 @@ from matplotlib.lines import Line2D
 
 from stplot.config import Config, ensure_config, resolve_column
 from stplot.theme.mpl import mpl_theme, style_axes
-from stplot.transform.columns import validate_columns
+from stplot.transform.columns import validate_columns, validate_unique_keys
 
 
 def barbell_plot(
@@ -190,6 +190,7 @@ def multi_node_barbell(
     work = df[[resolved_label, resolved_period, resolved_val]].dropna().copy()
     work[resolved_label] = work[resolved_label].astype(str)
     work[resolved_period] = work[resolved_period].astype(str)
+    validate_unique_keys(work, [resolved_label, resolved_period], context="multi_node_barbell")
 
     periods = (
         list(period_order)

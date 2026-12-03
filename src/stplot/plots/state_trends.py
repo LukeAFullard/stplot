@@ -44,7 +44,7 @@ def _normalize_trend_3level(df: pd.DataFrame, trend_col: str, cfg: Config) -> pd
     derived = derive_trend_direction_3level(
         df,
         confidence_col=trend_col,
-        output_col="_trend_3",
+        out_col="_trend_3",
         config=cfg,
     )
     return derived["_trend_3"].astype(str)
