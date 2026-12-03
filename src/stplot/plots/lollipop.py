@@ -16,7 +16,9 @@ from stplot.config import (
 )
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
-from stplot.transform.filters import derive_trend_direction_3level
+from stplot.transform.filters import (
+    resolve_trend_direction_column,
+)
 
 
 def _import_plotly_go() -> Any:
@@ -198,18 +200,13 @@ def trend_lollipop(
     validate_columns(df, [resolved_site, resolved_val], context="trend_lollipop")
 
     work = df.copy()
-    if direction_col is not None:
-        validate_columns(work, [direction_col], context="trend_lollipop")
-        resolved_dir = direction_col
-    elif auto_derive_direction and (
-        cfg.columns.get("trend_confidence") in work.columns
-        or cfg.columns.get("trend_category") in work.columns
-    ):
-        work = derive_trend_direction_3level(work, out_col="_stplot_trend_dir", config=cfg)
-        resolved_dir = "_stplot_trend_dir"
-    else:
-        resolved_dir = resolve_column(None, cfg, "trend_direction")
-        validate_columns(work, [resolved_dir], context="trend_lollipop")
+    work, resolved_dir = resolve_trend_direction_column(
+        work,
+        direction_col=direction_col,
+        auto_derive_direction=auto_derive_direction,
+        config=cfg,
+        context="trend_lollipop",
+    )
 
     resolved_palette = resolve_palette(palette, cfg, "trend_directions")
     resolved_order = resolve_category_order(direction_order, cfg, "trend_directions")

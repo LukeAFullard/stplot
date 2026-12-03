@@ -383,3 +383,44 @@ def build_fmu_vs_region_table(
         },
         orient="index",
     )
+
+
+_TREND_3LEVEL = ("Improving", "Indeterminate", "Degrading")
+
+
+def resolve_trend_direction_column(
+    df: pd.DataFrame,
+    *,
+    direction_col: str | None,
+    auto_derive_direction: bool,
+    config: Config,
+    context: str,
+    out_col: str = "_stplot_trend_dir",
+) -> tuple[pd.DataFrame, str]:
+    """Return ``(df, column)`` holding 3-level Improving/Indeterminate/Degrading labels.
+
+    Shared by trend plots. An explicit ``direction_col`` is used as-is when it already holds
+    3-level labels; when it holds raw IPCC/LWP likelihood labels (e.g. ``"Very likely
+    improving"``) and ``auto_derive_direction`` is True, it is collapsed via
+    :func:`derive_trend_direction_3level`. Without ``direction_col`` the configured
+    ``trend_confidence`` / ``trend_category`` columns are derived, falling back to
+    ``config.columns["trend_direction"]``.
+    """
+    if direction_col is not None:
+        validate_columns(df, [direction_col], context=context)
+        labels = df[direction_col].dropna().astype(str).str.strip()
+        already_3level = labels.isin(_TREND_3LEVEL).mean() >= 0.5 if len(labels) else True
+        if already_3level or not auto_derive_direction:
+            return df, direction_col
+        derived = derive_trend_direction_3level(
+            df, confidence_col=direction_col, out_col=out_col, config=config
+        )
+        return derived, out_col
+    if auto_derive_direction and (
+        config.columns.get("trend_confidence") in df.columns
+        or config.columns.get("trend_category") in df.columns
+    ):
+        return derive_trend_direction_3level(df, out_col=out_col, config=config), out_col
+    resolved = resolve_column(None, config, "trend_direction")
+    validate_columns(df, [resolved], context=context)
+    return df, resolved

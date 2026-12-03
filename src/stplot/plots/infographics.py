@@ -25,7 +25,7 @@ from stplot.config import (
 )
 from stplot.plots.maps import publication_map
 from stplot.theme.mpl import mpl_theme
-from stplot.transform.columns import validate_columns
+from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.filters import derive_trend_direction_3level
 
 
@@ -248,6 +248,12 @@ def site_report_card(
     resolved_ind = resolve_column(indicator_col, cfg, "indicator")
     resolved_band = resolve_column(band_col, cfg, "state_band")
     validate_columns(df, [resolved_ind, resolved_band], context="site_report_card")
+    validate_unique_keys(
+        df,
+        [resolved_ind],
+        context="site_report_card",
+        hint="Filter to a single site and period (one row per indicator) before plotting.",
+    )
 
     state_pal = resolve_palette(palette, cfg, "state_bands")
     tr_pal = resolve_palette(trend_palette, cfg, "trend_directions")

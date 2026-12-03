@@ -122,3 +122,76 @@ def test_pass_fail_plots_raise_clear_error_without_pass_fail_values(fn_name: str
     fn = getattr(stp.plots, fn_name)
     with pytest.raises(ValueError, match="derive_pass_fail"):
         fn(df, group_col="Attr", result_col="NOF_Grade")
+
+
+def test_trend_diverging_bar_derives_explicit_raw_ipcc_column() -> None:
+    """An explicit direction_col of raw IPCC labels used to yield an empty chart."""
+    df = _raw_ipcc_df()
+    fig, ax = stp.plots.trend_diverging_bar(
+        df, group_col="Freshwater.Management.Unit.FMU", direction_col="DirectionConf"
+    )
+    drawn = [p for p in ax.patches if abs(p.get_width()) > 0]
+    plt.close(fig)
+    assert drawn
+
+
+def test_trend_diverging_bar_raises_when_no_directions() -> None:
+    df = pd.DataFrame({"g": ["a", "b"], "dir": ["foo", "bar"]})
+    with pytest.raises(ValueError, match="Improving/Indeterminate/Degrading"):
+        stp.plots.trend_diverging_bar(
+            df, group_col="g", direction_col="dir", auto_derive_direction=False
+        )
+
+
+def test_trend_lollipop_derives_explicit_raw_ipcc_column() -> None:
+    pytest.importorskip("plotly")
+    fig = stp.plots.trend_lollipop(
+        _raw_ipcc_df(),
+        site_col="sID",
+        value_col="Percent.annual.change",
+        direction_col="DirectionConf",
+    )
+    names = {t.name for t in fig.data if t.name}
+    assert names <= {"Improving", "Indeterminate", "Degrading"} and names
+
+
+def test_horizontal_proportion_bar_uses_palette_matching_categories() -> None:
+    import matplotlib.colors as mcolors
+
+    df = _raw_ipcc_df()
+    fig, ax = stp.plots.horizontal_proportion_bar(
+        df, group_col="Freshwater.Management.Unit.FMU", category_col="NOF_Grade"
+    )
+    colors = {mcolors.to_hex(p.get_facecolor()) for p in ax.patches}
+    plt.close(fig)
+    assert "#999999" not in colors  # grey fallback means the palette did not match
+    assert len(colors) == 4
+
+
+def test_fmu_indicator_heatmap_requires_pass_values_for_grades() -> None:
+    df = _raw_ipcc_df()
+    kw = {"fmu_col": "Freshwater.Management.Unit.FMU", "indicator_col": "npID"}
+    with pytest.raises(ValueError, match="pass_values"):
+        stp.plots.fmu_indicator_heatmap(df, value_col="NOF_Grade", **kw)
+    fig, ax = stp.plots.fmu_indicator_heatmap(
+        df, value_col="NOF_Grade", pass_values=["A", "B"], **kw
+    )
+    texts = {t.get_text() for t in ax.texts}
+    plt.close(fig)
+    assert any(t not in ("0%", "") for t in texts)
+
+
+def test_barbell_small_values_are_readable() -> None:
+    df = pd.DataFrame({"site": ["a", "b"], "Baseline": [0.011, 0.008], "Current": [0.024, 0.013]})
+    fig, ax = stp.plots.barbell_plot(df, label_col="site")
+    labels = [t.get_text() for t in ax.texts]
+    xmax = ax.get_xlim()[1]
+    plt.close(fig)
+    assert "+0.013" in labels and "+0.005" in labels
+    assert xmax < 0.1  # no absolute 0.5 padding squashing the data
+
+
+def test_site_report_card_rejects_multiple_sites() -> None:
+    df = pd.DataFrame({"npID": ["DRP", "DRP"], "NOF_Grade": ["A", "B"]})
+    with pytest.raises(ValueError, match="single site"):
+        stp.plots.site_report_card(df, site_name="X", config="npsfm_lawa")

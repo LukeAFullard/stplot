@@ -16,6 +16,13 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
 
 
+def _format_number(value: float, fmt: str | None, *, signed: bool = False) -> str:
+    """Format with ``fmt`` if given, else 3 significant figures (keeps 0.011 readable)."""
+    if fmt is not None:
+        return fmt.format(value)
+    return f"{value:+.3g}" if signed else f"{value:.3g}"
+
+
 def barbell_plot(
     df: pd.DataFrame,
     *,
@@ -28,7 +35,7 @@ def barbell_plot(
     end_color: str | None = None,
     sort_by: str | None = "end",
     show_delta: bool = True,
-    delta_fmt: str = "{:+.1f}",
+    delta_fmt: str | None = None,
     title: str | None = None,
     xlabel: str | None = None,
     figsize: tuple[float, float] | None = None,
@@ -119,13 +126,16 @@ def barbell_plot(
                 max(work[start_col].max(), work[end_col].max())
                 - min(work[start_col].min(), work[end_col].min())
             )
-            pad = max(x_span * 0.03, 0.5)
+            # Scale-aware padding: an absolute floor would squash small-valued data
+            # (e.g. DRP in mg/L) against zero.
+            x_abs = float(max(work[start_col].abs().max(), work[end_col].abs().max()))
+            pad = x_span * 0.03 if x_span > 0 else max(x_abs * 0.05, 1e-9)
             for idx, row in work.iterrows():
                 x_max = max(float(row[start_col]), float(row[end_col]))
                 ax.text(
                     x_max + pad,
                     idx,
-                    delta_fmt.format(float(row["_delta"])),
+                    _format_number(float(row["_delta"]), delta_fmt, signed=True),
                     va="center",
                     ha="left",
                     fontsize=cfg.theme.tick_size - 1,
@@ -137,9 +147,10 @@ def barbell_plot(
         ax.set_yticklabels(work[resolved_label].astype(str))
         style_axes(ax, title=title, xlabel=xlabel, ylabel=None, config=cfg)
         ax.yaxis.grid(False)
+        # Legend below the axes so it never collides with the title.
         ax.legend(
             loc="upper center",
-            bbox_to_anchor=(0.5, 1.11),
+            bbox_to_anchor=(0.5, -0.1),
             ncol=2,
             frameon=False,
             fontsize=cfg.theme.legend_size,
@@ -305,7 +316,7 @@ def slopegraph(
     end_col: str = "Current",
     start_label: str | None = None,
     end_label: str | None = None,
-    value_fmt: str = "{:.1f}",
+    value_fmt: str | None = None,
     higher_is_better: bool = True,
     improve_color: str = "#29b6f6",
     degrade_color: str = "#ff6666",
@@ -325,7 +336,8 @@ def slopegraph(
         end_col: End/after value column.
         start_label: X-axis label for left column (defaults to ``start_col``).
         end_label: X-axis label for right column (defaults to ``end_col``).
-        value_fmt: Format string for numeric callout labels at each end.
+        value_fmt: Format string for numeric callout labels at each end (default: 3
+            significant figures, so small concentrations such as 0.011 stay readable).
         higher_is_better: Controls whether positive change is colored as improving or degrading.
         improve_color: Line/node color for improving trajectories.
         degrade_color: Line/node color for degrading trajectories.
@@ -367,7 +379,7 @@ def slopegraph(
             ax.text(
                 -0.04,
                 y0,
-                f"{lbl}  {value_fmt.format(y0)}",
+                f"{lbl}  {_format_number(y0, value_fmt)}",
                 ha="right",
                 va="center",
                 fontsize=cfg.theme.tick_size - 0.5,
@@ -376,7 +388,7 @@ def slopegraph(
             ax.text(
                 1.04,
                 y1,
-                f"{value_fmt.format(y1)}  {lbl}",
+                f"{_format_number(y1, value_fmt)}  {lbl}",
                 ha="left",
                 va="center",
                 fontsize=cfg.theme.tick_size - 0.5,

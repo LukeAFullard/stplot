@@ -1069,6 +1069,15 @@ elif step == "4. Plots & Maps":
         if pick_per != "(All)":
             plot_df = plot_df[plot_df[per_col].astype(str) == pick_per]
 
+    # Per-site cards need exactly one site's rows (one row per indicator).
+    picked_site = None
+    site_c = cfg.columns.get("site_id")
+    if spec.name == "site_report_card" and site_c in plot_df.columns:
+        site_opts = sorted(plot_df[site_c].dropna().astype(str).unique().tolist())
+        if site_opts:
+            picked_site = st.selectbox("Site", site_opts, key="site_card_site")
+            plot_df = plot_df[plot_df[site_c].astype(str) == picked_site]
+
     # Build dynamic parameter form
     kwargs: dict[str, Any] = {}
     avail_cols = plot_df.columns.tolist()
@@ -1112,7 +1121,18 @@ elif step == "4. Plots & Maps":
             elif isinstance(ev, float):
                 kwargs[ek] = float(box.number_input(ek, value=ev, key=f"ex_{spec.name}_{ek}"))
             else:
-                kwargs[ek] = box.text_input(ek, value=str(ev), key=f"ex_{spec.name}_{ek}")
+                default_ev = str(ev)
+                if picked_site is not None and ek == "site_name":
+                    default_ev = picked_site
+                elif picked_site is not None and ek == "fmu_name":
+                    z_c = cfg.columns.get("zone")
+                    if z_c in plot_df.columns and not plot_df.empty:
+                        default_ev = str(plot_df[z_c].iloc[0])
+                kwargs[ek] = box.text_input(
+                    ek,
+                    value=default_ev,
+                    key=f"ex_{spec.name}_{ek}_{picked_site or ''}",
+                )
 
     # Dedicated interactive editors for custom-dict executive cards
     custom_kpis_df = None
@@ -1231,6 +1251,25 @@ elif step == "4. Plots & Maps":
             key="ed_poster_takeaways",
         )
 
+    heatmap_pass_values: list[str] | None = None
+    if spec.name == "fmu_indicator_heatmap":
+        band_c = kwargs.get("value_col") or cfg.columns.get("state_band")
+        observed = (
+            sorted(plot_df[band_c].dropna().astype(str).unique().tolist())
+            if band_c in plot_df.columns
+            else []
+        )
+        default_pass = [v for v in observed if v.lower() in ("pass", "true")] or [
+            v for v in observed if v in ("A", "B")
+        ]
+        if observed and not pd.api.types.is_numeric_dtype(plot_df[band_c]):
+            heatmap_pass_values = st.multiselect(
+                "Categories counted as achieving the target",
+                observed,
+                default=default_pass,
+                key="heat_pass_values",
+            )
+
     summary_fmu = None
     if spec.name == "style_summary_table":
         z_col_s = cfg.columns.get("zone")
@@ -1273,6 +1312,9 @@ elif step == "4. Plots & Maps":
                 kwargs.setdefault("boundary", st.session_state["boundary_gdf"])
             if "zones_gdf" in sig.parameters and st.session_state["boundary_gdf"] is not None:
                 kwargs.setdefault("zones_gdf", st.session_state["boundary_gdf"])
+
+            if heatmap_pass_values:
+                kwargs.setdefault("pass_values", heatmap_pass_values)
 
             # Special-case custom / multi-df signatures cleanly
             if spec.name == "style_summary_table":
@@ -1319,7 +1361,11 @@ elif step == "4. Plots & Maps":
                 summary_df = plot_df.drop_duplicates(
                     subset=[kwargs.get("label_col", cfg.columns.get("site_id", "sID"))]
                 ).head(8)
-                result = fn(summary_df, df, **kwargs)
+                # History: every period for the same sites / indicator slice as the table.
+                history_df = df
+                if ind_col in df.columns and ind_col in plot_df.columns:
+                    history_df = df[df[ind_col].isin(plot_df[ind_col].unique())]
+                result = fn(summary_df, history_df, **kwargs)
             elif spec.name in (
                 "publication_map",
                 "fmu_factsheet_panel",

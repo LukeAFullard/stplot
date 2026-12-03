@@ -310,6 +310,14 @@ def fmu_indicator_heatmap(
         agg_col = "_metric"
     elif not pd.api.types.is_numeric_dtype(val_series):
         # String Pass/Fail column (e.g., derived One Plan ComplianceResult)
+        normalized = val_series.astype(str).str.strip().str.lower()
+        if not normalized.isin({"pass", "fail", "true", "false", "1", "0"}).any():
+            found = sorted(val_series.astype(str).unique().tolist())[:8]
+            raise ValueError(
+                f"fmu_indicator_heatmap: column {resolved_val!r} holds {found}, not Pass/Fail "
+                "values, so '% achieving target' is undefined. Pass pass_values= listing the "
+                "categories that count as achieving the target (e.g. pass_values=['A', 'B'])."
+            )
         work["_metric"] = (
             val_series.astype(str).str.strip().str.lower().isin({"pass", "true", "1"}).astype(float)
             * 100.0

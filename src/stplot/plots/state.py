@@ -168,13 +168,21 @@ def horizontal_proportion_bar(
     resolved_group = resolve_column(group_col, cfg, "site_id")
     validate_columns(df, [resolved_group, category_col], context="horizontal_proportion_bar")
 
-    resolved_palette = (
-        dict(palette)
-        if palette is not None
-        else cfg.palettes.get(palette_key, resolve_palette(None, cfg, "state_bands"))
-    )
-
     counts = pd.crosstab(df[resolved_group], df[category_col])
+    if palette is not None:
+        resolved_palette = dict(palette)
+    else:
+        # Prefer ``palette_key``, but only if it actually covers the data's categories;
+        # otherwise use whichever configured palette covers the most of them (e.g. NOF
+        # state bands) instead of rendering every bar in the grey fallback colour.
+        observed = {str(c) for c in counts.columns}
+        candidates = [palette_key, "state_bands", *cfg.palettes.keys()]
+        resolved_palette = max(
+            (dict(cfg.palettes[k]) for k in dict.fromkeys(candidates) if k in cfg.palettes),
+            key=lambda pal: len(observed & {str(k) for k in pal}),
+            default=resolve_palette(None, cfg, "state_bands"),
+        )
+
     if category_order is not None:
         order = [c for c in category_order if c in counts.columns]
     else:
@@ -231,9 +239,10 @@ def horizontal_proportion_bar(
         ax.tick_params(axis="y", length=0, pad=8)
 
         if show_legend:
+            # Legend below the axes so it never collides with the title.
             ax.legend(
                 loc="upper center",
-                bbox_to_anchor=(0.5, 1.12),
+                bbox_to_anchor=(0.5, -0.08),
                 ncol=len(pcts.columns),
                 frameon=False,
                 fontsize=cfg.theme.legend_size,

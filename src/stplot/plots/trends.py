@@ -14,7 +14,9 @@ from matplotlib.figure import Figure
 from stplot.config import Config, ensure_config, resolve_column, resolve_palette
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
-from stplot.transform.filters import derive_trend_direction_3level
+from stplot.transform.filters import (
+    resolve_trend_direction_column,
+)
 
 
 def trend_diverging_bar(
@@ -49,20 +51,23 @@ def trend_diverging_bar(
     validate_columns(df, [resolved_group], context="trend_diverging_bar")
 
     work = df.copy()
-    if direction_col is not None:
-        validate_columns(work, [direction_col], context="trend_diverging_bar")
-        resolved_dir = direction_col
-    elif auto_derive_direction and (
-        cfg.columns.get("trend_confidence") in work.columns
-        or cfg.columns.get("trend_category") in work.columns
-    ):
-        work = derive_trend_direction_3level(work, out_col="_stplot_trend_dir", config=cfg)
-        resolved_dir = "_stplot_trend_dir"
-    else:
-        resolved_dir = resolve_column(None, cfg, "trend_direction")
-        validate_columns(work, [resolved_dir], context="trend_diverging_bar")
+    work, resolved_dir = resolve_trend_direction_column(
+        work,
+        direction_col=direction_col,
+        auto_derive_direction=auto_derive_direction,
+        config=cfg,
+        context="trend_diverging_bar",
+    )
 
+    found = sorted(work[resolved_dir].dropna().astype(str).unique().tolist())[:8]
     work = work[work[resolved_dir].isin(["Improving", "Indeterminate", "Degrading"])]
+    if work.empty:
+        raise ValueError(
+            "trend_diverging_bar: No Improving/Indeterminate/Degrading values in column "
+            f"{resolved_dir!r} (found {found}). Pass direction_col= with trend likelihood "
+            "labels and auto_derive_direction=True, or derive them first with "
+            "stplot.transform.derive_trend_direction_3level()."
+        )
     counts = pd.crosstab(work[resolved_group], work[resolved_dir])
     for col_name in ("Degrading", "Indeterminate", "Improving"):
         if col_name not in counts.columns:
