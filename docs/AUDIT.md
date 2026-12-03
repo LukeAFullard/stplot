@@ -78,18 +78,22 @@ Regression tests:
 
 ## 3. Enhancements to existing plots and infographics
 
-1. **Axis titles use raw column names** (`Freshwater.Management.Unit.FMU`, `Median`, `npID`). Route axis and legend titles through `resolve_label` / display labels.
-2. **Default titles in the app are template names** ("10x10 Waffle Infographic", "2-Period Barbell Plot"), and these flow into Word captions. Build titles from the data instead, e.g. "DRP — State by FMU, 2020–2025".
-3. **`bullet_scorecard`** becomes unreadable above about 25 rows. Add `max_rows`/paging, or facet by FMU.
-4. **`ecosystem_flower_plot`** labels collide with more than about 12 petals, e.g. sites × indicators. Aggregate per indicator, or raise above a limit.
-5. **`compliance_dot_matrix`** shows every NOF row as "Fail". Accept `pass_values` like the heatmap, or refuse non-Pass/Fail input.
-6. **`site_report_card`** shows trend pills in grey with raw "Likely improving" text. Normalise to three levels and colour them with the trend palette.
-7. **`upstream_downstream_timeseries` / `upstream_downstream_comparison`**: the log axis shows a single tick label. Add minor labels, or use linear when the range is under one decade. The x-axis repeats the period label when there is one period per site.
-8. **`state_trend_butterfly`**: the Indeterminate segment has no % label. Label every segment above about 8%.
-9. **`water_quality_stripes`**: tick and legend text are very small. Scale fonts with figure height.
-10. **`regional_infographic_poster`**: content uses about 45% of the width. Use a responsive grid, or a fixed A4/A3 aspect.
-11. **Accessibility**: NOF band C (`#e6e600`) has low contrast with white text and backgrounds. Check palettes for colour-vision deficiency and add redundant encodings (shape or hatch) for State bands on maps and dot plots.
-12. Small multiples everywhere: an `facet_col=` / `indicator=` loop helper would remove the need to pre-slice before most templates.
+All twelve were implemented after the audit. Tests are in `tests/test_enhancements.py`, plus the new small-multiples cases in `tests/test_webapp_e2e.py`.
+
+| # | Issue found | Implemented |
+|---|---|---|
+| 1 | Axis and legend titles used raw column names (`Freshwater.Management.Unit.FMU`, `NOF_Grade`). | New `stplot.config.column_display_label`: `config.labels` first, then the role label of the mapped column ("FMU", "State Band"), then the name with dots/underscores replaced. Applied in `style_axes` and the explicit fallbacks. |
+| 2 | Default app titles were template names, and these flowed into Word captions. | `registry.default_plot_title` builds "Dissolved Reactive Phosphorus — State Band Stacked Bar, 2020-2025" from the current slice. The title updates when the slice changes. |
+| 3 | `bullet_scorecard` was unreadable above about 25 rows. | `max_rows=25` keeps the rows furthest below target, with a "Showing N of M" note. Exposed in the app. |
+| 4 | `ecosystem_flower_plot` labels collided. | Duplicate indicators are aggregated to one petal. Above 12 petals, labels switch to radial single-line text. Above 36 petals it raises a clear error. |
+| 5 | `compliance_dot_matrix` drew NOF grades as all "Fail". | New `pass_values=`. Non-Pass/Fail input without it now raises a clear error. The app's "categories counted as achieving the target" picker covers it. |
+| 6 | `site_report_card` trend pills were grey, raw labels. | Raw IPCC/LWP labels are collapsed to Improving / Indeterminate / Degrading and coloured with the trend palette. |
+| 7 | Paired u/s–d/s plots showed one log tick label, and the time series repeated the period label. | Log axes spanning under 1.3 decades label their minor ticks. A latent bug also left the top decade with no minor ticks; it is fixed. Tick labels are wrapped and horizontal. Repeated periods or sites now raise a clear error. The app adds a discharge-site picker, and the demo has rolling periods. |
+| 8 | The `state_trend_butterfly` Indeterminate segment had no label. | `min_label_pct=8` labels every segment, including the centred one. |
+| 9 | `water_quality_stripes` text was tiny, with large empty margins. | Fonts scale with figure height, capped by stripe height, and margins are set in inches. Several sites per period without `entity_col` now raises, instead of silently showing the first site's band. |
+| 10 | `regional_infographic_poster` wasted space and clipped the waffle label. | The map column is sized to the region's aspect ratio and the panels are top-anchored. The waffle uses the new `layout="below"`, and the takeaways box is sized to its wrapped text. |
+| 11 | Accessibility: low-contrast text on fills. | New `stplot.theme.colors` (`contrast_text_color`, `contrast_ratio`, `relative_luminance`, `category_hatches`). It picks text colour by WCAG contrast and replaces five copies of a brightness cut-off that put white text on the band A blue. Pass/Fail labels, paired grade markers and badges follow their fill. `state_band_bar(hatch=True)` adds a redundant hatch encoding. |
+| 12 | No facet helper. | `stplot.plots.small_multiples(df, plot_fn, facet_col=...)` draws one panel per indicator / FMU, with a merged shared legend in canonical order. It is available in the app's Multi-Panel expander. |
 
 ## 4. Suggested new plots, infographics and tables
 

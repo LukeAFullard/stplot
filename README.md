@@ -166,6 +166,8 @@ Every processing and plotting function accepts an optional `config` (a preset na
 - **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`.
 - **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`.
 - **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`.
+- **Small Multiples**: `small_multiples(df, "state_band_bar", facet_col="npID", ncols=3)` repeats any `ax=`-aware template once per indicator / FMU, with one shared legend.
+- **Readable Labels & Accessibility**: axis and legend titles go through `stplot.config.column_display_label` (config `labels` → role label such as "FMU" / "State Band" → cleaned column name). `stplot.theme.contrast_text_color` / `contrast_ratio` pick WCAG-compliant text on coloured fills, and `state_band_bar(hatch=True)` adds a redundant hatch encoding per band.
 - **Clean Log Axes & Export**: `log_scale=True` support with human-readable tick formatting (`format_log_axis`, `build_plotly_log_axis`), plus `save_figure(...)` and `batch_export_by_group(...)`.
 
 ### Word & HTML Report Assembly (`stplot.reporting`)
