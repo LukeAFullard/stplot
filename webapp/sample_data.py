@@ -268,6 +268,7 @@ columns:
   indicator: "VarName"
   state_band: "PassFail"
   value: "Median"
+  state_value: "Median"
   zone: "Water.management.subzone.One.Plan"
   period: "Period"
   x: "NZTM.X"

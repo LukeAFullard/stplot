@@ -41,6 +41,7 @@ all = [
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
+    "streamlit>=1.40",  # headless end-to-end tests of the web app (tests/test_webapp_e2e.py)
 ]
 
 [tool.hatch.build.targets.wheel]

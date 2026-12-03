@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "webapp/**"
+      - "src/**"
+      - "pyproject.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -25,6 +27,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      # Ship a wheel of this exact commit next to index.html so the browser app runs the
+      # same library code as the repository (index.html falls back to PyPI without it).
+      - name: Build index.html and matching stplot wheel
+        run: |
+          uv venv --python 3.12
+          .venv/bin/python webapp/build.py --wheel
+          git diff --exit-code webapp/index.html || {
+            echo "::error::webapp/index.html is stale; run python webapp/build.py and commit."
+            exit 1
+          }
+          rm -rf webapp/__pycache__
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

@@ -38,3 +38,7 @@ outputs/
 .DS_Store
 .vscode/
 .idea/
+
+# stlite web app: wheel built from the repo at deploy time (python webapp/build.py --wheel)
+webapp/*.whl
+webapp/_wheel_build/

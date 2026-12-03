@@ -1,0 +1,178 @@
+"""End-to-end tests driving the real Streamlit web app (``webapp/app.py``) headlessly.
+
+Uses ``streamlit.testing.v1.AppTest`` to click through every workflow step and every
+registered plot template for both built-in demos, so wiring regressions between the app
+and the library are caught in CI rather than by users in the browser.
+"""
+
+from __future__ import annotations
+
+import io
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("streamlit")
+pytest.importorskip("plotly")
+pytest.importorskip("geopandas")
+pytest.importorskip("docxtpl")
+
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+WEBAPP_DIR = Path(__file__).resolve().parents[1] / "webapp"
+if str(WEBAPP_DIR) not in sys.path:
+    sys.path.insert(0, str(WEBAPP_DIR))
+
+import registry  # noqa: E402
+
+DEMOS = {"npsfm": "NPS-FM Demo", "one_plan": "One Plan Demo"}
+
+# Plots that legitimately refuse a demo's data with a clear message.
+EXPECTED_REFUSALS = {
+    # One Plan Pass/Fail charts given NOF grades.
+    ("npsfm", "pass_fail_bar"),
+    ("npsfm", "pass_fail_donuts"),
+}
+
+
+def _app(demo: str, step: str) -> AppTest:
+    at = AppTest.from_file(str(WEBAPP_DIR / "app.py"), default_timeout=240)
+    at.run()
+    [b for b in at.sidebar.button if b.label == DEMOS[demo]][0].click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    at.sidebar.radio[0].set_value(step).run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _button(at: AppTest, label: str):
+    matches = [b for b in at.button if b.label == label]
+    assert matches, f"No button {label!r}; have {[b.label for b in at.button]}"
+    return matches[0]
+
+
+def _errors(at: AppTest) -> list[str]:
+    return [str(e.value) for e in at.error] + [str(e.value) for e in at.exception]
+
+
+@pytest.mark.parametrize("demo", list(DEMOS))
+def test_every_plot_template_renders_or_explains(demo: str) -> None:
+    """Every plot either renders cleanly or is disabled with an explanation."""
+    at = _app(demo, "4. Plots & Maps")
+    failures: dict[str, str] = {}
+    rendered = 0
+    for cat in registry.categories():
+        for spec in registry.specs_by_category(cat):
+            at.selectbox[0].set_value(cat).run()
+            [s for s in at.selectbox if s.label == "Plot template"][0].set_value(spec.name).run()
+            gen = _button(at, "Generate Plot")
+            if gen.disabled:
+                assert at.warning, f"{spec.name} disabled without an explanation"
+                continue
+            gen.click().run()
+            errs = _errors(at)
+            if (demo, spec.name) in EXPECTED_REFUSALS:
+                assert errs, f"{spec.name} was expected to refuse {demo} data"
+                continue
+            if errs:
+                failures[spec.name] = errs[0][:300]
+            else:
+                rendered += 1
+    assert not failures, failures
+    assert rendered >= 30
+
+
+def test_word_report_basket_round_trip() -> None:
+    """Generate a plot, add it to the basket (outside the Generate click), build the .docx."""
+    at = _app("npsfm", "4. Plots & Maps")
+    _button(at, "Generate Plot").click().run()  # default: state_band_bar
+    assert not _errors(at)
+    # This button used to be nested inside `if st.button("Generate Plot")` and never fired.
+    _button(at, "➕ Add to Word Report Basket").click().run()
+    assert len(at.session_state["report_figures"]) == 1
+    # Output persists across reruns instead of vanishing on the next interaction.
+    assert any(s.label == "Plot template" for s in at.selectbox)
+
+    at.sidebar.radio[0].set_value("5. Summary Tables").run()
+    _button(at, "Build Table").click().run()
+    assert not _errors(at)
+    _button(at, "➕ Add Table to Word Report Basket").click().run()
+    assert len(at.session_state["report_tables"]) == 1
+
+    at.sidebar.radio[0].set_value("6. Word & HTML Report").run()
+    _button(at, "📄 Generate Word (.docx) Report").click().run()
+    assert not _errors(at), _errors(at)
+    assert any("Word report generated" in str(s.value) for s in at.success)
+
+    _button(at, "🌐 Build Interactive HTML Companion").click().run()
+    assert not _errors(at), _errors(at)
+
+
+def test_removing_basket_figure_keeps_other_captions() -> None:
+    at = _app("npsfm", "4. Plots & Maps")
+    for _ in range(2):
+        _button(at, "Generate Plot").click().run()
+        _button(at, "➕ Add to Word Report Basket").click().run()
+    figs = at.session_state["report_figures"]
+    assert len({f["id"] for f in figs}) == 2
+    figs[1]["caption"] = "Second figure caption"
+
+    at.sidebar.radio[0].set_value("6. Word & HTML Report").run()
+    first_id = figs[0]["id"]
+    [b for b in at.button if b.key == f"rm_fig_{first_id}"][0].click().run()
+    remaining = at.session_state["report_figures"]
+    assert len(remaining) == 1
+    assert remaining[0]["caption"] == "Second figure caption"
+
+
+@pytest.mark.parametrize("demo", list(DEMOS))
+def test_summary_tables_build(demo: str) -> None:
+    at = _app(demo, "5. Summary Tables")
+    table_box = [s for s in at.selectbox if s.label == "Table generator"][0]
+    failures = {}
+    for choice in table_box.options:
+        [s for s in at.selectbox if s.label == "Table generator"][0].set_value(choice).run()
+        build = _button(at, "Build Table")
+        if build.disabled:
+            assert at.warning, f"{choice} disabled without an explanation"
+            continue
+        build.click().run()
+        errs = _errors(at)
+        if errs:
+            failures[choice] = errs[0][:300]
+    assert not failures, failures
+
+
+def test_qa_and_prep_buttons() -> None:
+    at = _app("one_plan", "3. QA & Prep")
+    for label in (
+        "Run Pre-Flight QA Audit (`audit_results_data`)",
+        "Validate Mapped Columns (`validate_columns`)",
+        "Derive One Plan Pass/Fail",
+        "Split Full vs Preliminary Records",
+    ):
+        _button(at, label).click().run()
+        assert not _errors(at), (label, _errors(at))
+
+
+def test_batch_export_builds_zip() -> None:
+    at = _app("npsfm", "7. Batch Export (ZIP)")
+    _button(at, "Run Batch Export & Build ZIP").click().run()
+    assert not _errors(at), _errors(at)
+    links = [m.value for m in at.markdown if "application/zip;base64," in str(m.value)]
+    assert links, "No ZIP download link rendered"
+    import base64
+
+    b64 = links[0].split("base64,", 1)[1].split('"', 1)[0]
+    names = zipfile.ZipFile(io.BytesIO(base64.b64decode(b64))).namelist()
+    assert len(names) >= 2 and all(n.endswith(".png") for n in names)
+
+
+def test_multipanel_can_be_added_to_basket() -> None:
+    at = _app("npsfm", "4. Plots & Maps")
+    _button(at, "Compose Multi-Panel Figure").click().run()
+    assert not _errors(at), _errors(at)
+    _button(at, "➕ Add Multi-Panel to Report Basket").click().run()
+    assert len(at.session_state["report_figures"]) == 1

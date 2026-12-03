@@ -11,19 +11,34 @@
 - **Batch Export**: Export any plot across every FMU or indicator into a single `.zip` archive.
 
 ## Running Locally
-Serve `webapp/` over local HTTP (browsers block WASM workers from `file://` URLs):
+Build the page plus a wheel of the current repository code, then serve `webapp/` over local
+HTTP (browsers block WASM workers from `file://` URLs):
 
 ```bash
+python webapp/build.py --wheel
 python -m http.server 8000 --directory webapp
 ```
-Then open `http://localhost:8000` in your browser. First load takes ~30–60 seconds while Pyodide downloads and caches `stplot[all]`.
+Then open `http://localhost:8000` in your browser. First load takes ~30–60 seconds while Pyodide
+downloads its packages.
+
+At start-up the page installs `stplot-<version>-py3-none-any.whl` if it is served next to
+`index.html`, so the app always runs the library code it was built from. Without that wheel it
+falls back to the latest `stplot[all]` release on PyPI (which may lag behind the repository).
+
+You can also run the same app natively with `streamlit run webapp/app.py` (from `webapp/`).
 
 ## Rebuilding `index.html`
-`webapp/index.html` is generated from `webapp/app.py`, `webapp/registry.py`, and `webapp/sample_data.py`. After editing any of those files, regenerate `index.html`:
+`webapp/index.html` is generated from `webapp/app.py`, `webapp/registry.py`, and
+`webapp/sample_data.py`. After editing any of those files, regenerate it (CI checks it is in sync):
 
 ```bash
 python webapp/build.py
 ```
 
+## Testing
+`tests/test_webapp_e2e.py` drives the real app headlessly with Streamlit's `AppTest`: it clicks
+through every workflow step and every plot template for both demos, and builds the Word report,
+HTML companion, and batch ZIP. Install `stplot[dev]` (includes Streamlit) and run `pytest`.
+
 ## GitHub Pages Hosting
-`.github/workflows/pages.yml` automatically deploys `webapp/` to GitHub Pages whenever `webapp/` changes on `main`. Enable **Settings → Pages → Source: GitHub Actions** once to publish at `https://lukeafullard.github.io/stplot/`.
+`.github/workflows/pages.yml` builds the matching wheel and deploys `webapp/` to GitHub Pages whenever `webapp/`, `src/`, or `pyproject.toml` changes on `main`. Enable **Settings → Pages → Source: GitHub Actions** once to publish at `https://lukeafullard.github.io/stplot/`.

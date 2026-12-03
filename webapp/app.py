@@ -25,7 +25,13 @@ import yaml
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from registry import PLOT_SPECS, categories, specs_by_category  # noqa: E402
+from registry import (  # noqa: E402
+    PLOT_SPECS,
+    categories,
+    groups_by_indicator,
+    specs_by_category,
+    suggest_column,
+)
 from sample_data import make_npsfm_example, make_one_plan_example  # noqa: E402
 
 import stplot as stp  # noqa: E402
@@ -175,7 +181,16 @@ def _load_example(preset: str) -> None:
     st.session_state["config_dict"] = yaml.safe_load(str(bundle["config_yaml"]))
     df = bundle["state_df"]
     if preset == "horizons_one_plan":
-        df = stp.transform.derive_pass_fail(df, config=_get_config())
+        # The demo config maps state_band -> "PassFail"; derive it from the boolean
+        # SitePasses column (and nOK sufficiency flags) so every plot finds it.
+        demo_cfg = _get_config()
+        df = stp.transform.derive_pass_fail(
+            df,
+            passes_col="SitePasses",
+            ok_col="nOK",
+            out_col=demo_cfg.columns["state_band"],
+            config=demo_cfg,
+        )
     st.session_state["raw_df"] = df.copy()
     st.session_state["work_df"] = df.copy()
     st.session_state["prelim_df"] = None
@@ -244,6 +259,136 @@ def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: s
     </html>
     """
     components.html(html, height=580, scrolling=False)
+
+
+_BOUNDARY_REQUIRED = {"publication_map", "fmu_factsheet_panel", "regional_infographic_poster"}
+
+
+def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> str | None:
+    """Explain why ``spec`` cannot run on the loaded data (or None if it can)."""
+    cols = set(plot_df.columns)
+    if spec.name in _BOUNDARY_REQUIRED and st.session_state["boundary_gdf"] is None:
+        return (
+            f"`{spec.name}` needs FMU / zone boundary polygons. Upload a boundary "
+            "(GeoJSON / GPKG / zipped SHP) in Step 2, or load the NPS-FM Demo."
+        )
+    if spec.name == "trend_timeseries" and st.session_state["timeseries_df"] is None:
+        return (
+            "`trend_timeseries` needs an observation time series (date + value columns). "
+            "Upload one under Step 2 → Optional Auxiliary Files, or load the NPS-FM Demo."
+        )
+    if spec.data_kind == "paired" and st.session_state["paired_df"] is None:
+        return (
+            f"`{spec.name}` needs paired upstream/downstream (or baseline/current) data. "
+            "Upload a paired file in Step 2, run Step 3 → Auto-Pair, or load the NPS-FM Demo."
+        )
+    if spec.data_kind == "trend" or spec.name in ("state_trend_sparktable", "state_trend_map"):
+        trend_cols = {
+            cfg.columns.get(k) for k in ("trend_confidence", "trend_slope", "trend_direction")
+        }
+        if not cols & {c for c in trend_cols if c}:
+            return (
+                f"`{spec.name}` needs pre-computed trend results (e.g. a trend confidence "
+                "or slope column), which the active dataset does not contain. Merge a trend "
+                "file in Step 2 or map the trend columns in Step 1."
+            )
+    return None
+
+
+def _next_id(prefix: str) -> str:
+    """Return a session-unique id (never reused, unlike ``len(list) + 1`` after removals)."""
+    st.session_state["id_seq"] = st.session_state.get("id_seq", 0) + 1
+    return f"{prefix}_{st.session_state['id_seq']}"
+
+
+def _add_figure_to_basket(item: dict[str, Any]) -> None:
+    """Append a rendered figure dict (slot/title/caption/png_bytes/kind) to the Word basket."""
+    entry = {k: item[k] for k in ("slot", "title", "caption", "png_bytes", "kind")}
+    entry["id"] = _next_id("fig")
+    st.session_state["report_figures"].append(entry)
+
+
+def _render_output(out: dict[str, Any]) -> None:
+    """Render a persisted Step 4 output plus its download / report-basket actions."""
+    uid = out["uid"]
+    added = st.session_state.setdefault("added_outputs", set())
+    if out["backend"] == "matplotlib":
+        st.image(out["png_bytes"], use_container_width=True)
+        st.caption(out["caption"])
+        dl1, dl2, dl3 = st.columns(3)
+        _download_button(
+            "Download PNG",
+            data=out["png_bytes"],
+            file_name=f"{out['spec']}.png",
+            mime="image/png",
+            container=dl1,
+        )
+        _download_button(
+            "Download SVG",
+            data=out["svg_bytes"],
+            file_name=f"{out['spec']}.svg",
+            mime="image/svg+xml",
+            container=dl2,
+        )
+        if (uid, "word") in added:
+            dl3.success("In Word Report Basket")
+        elif dl3.button("➕ Add to Word Report Basket", key=f"add_word_{uid}"):
+            _add_figure_to_basket({**out, "slot": f"{out['spec']}_fig", "kind": "matplotlib"})
+            added.add((uid, "word"))
+            st.rerun()
+
+    elif out["backend"] == "plotly":
+        _render_plotly_with_capture(out["fig"], out["spec"], out["title"], out["caption"])
+        st.caption(out["caption"])
+        h1, h2 = st.columns(2)
+        _download_button(
+            "Download Interactive HTML",
+            data=out["fig"].to_html(include_plotlyjs="cdn").encode("utf-8"),
+            file_name=f"{out['spec']}.html",
+            mime="text/html",
+            container=h1,
+        )
+        if (uid, "html") in added:
+            h2.success("In HTML Companion Pack")
+        elif h2.button("➕ Add to HTML Companion Pack", key=f"add_html_{uid}"):
+            st.session_state["plotly_figures_html"].append(
+                {"title": out["title"], "fig": out["fig"]}
+            )
+            added.add((uid, "html"))
+            st.rerun()
+
+    elif out["backend"] == "folium":
+        components.html(out["html"], height=560)
+        f1, f2 = st.columns(2)
+        _download_button(
+            "Download Interactive Map HTML",
+            data=out["html"].encode("utf-8"),
+            file_name=f"{out['spec']}.html",
+            mime="text/html",
+            container=f1,
+        )
+        if (uid, "html") in added:
+            f2.success("In HTML Companion Pack")
+        elif f2.button("➕ Add to HTML Companion Pack", key=f"add_html_{uid}"):
+            st.session_state["folium_maps_html"].append({"title": out["title"], "map": out["map"]})
+            added.add((uid, "html"))
+            st.rerun()
+        st.info(
+            "Tip: For static 300-DPI maps inside Word reports, use `static_fmu_map`, "
+            "`state_trend_map`, or `publication_map`."
+        )
+
+    elif out["backend"] == "table":
+        components.html(out["html"], height=420, scrolling=True)
+        _download_button(
+            "Download HTML Table",
+            data=out["html"].encode("utf-8"),
+            file_name=f"{out['spec']}.html",
+            mime="text/html",
+        )
+
+    with st.expander("📋 Copy as Python"):
+        st.code(out["snippet"], language="python")
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +463,15 @@ if step == "1. Config":
         cfg_upload = st.file_uploader(
             "Or upload custom YAML / TOML config", type=["yaml", "yml", "toml"]
         )
-        if cfg_upload is not None:
+        upload_sig = (
+            (cfg_upload.name, cfg_upload.size, getattr(cfg_upload, "file_id", ""))
+            if cfg_upload is not None
+            else None
+        )
+        # Apply an uploaded config once per file; re-applying it on every rerun would
+        # silently discard later "Apply Config Changes" edits.
+        if cfg_upload is not None and st.session_state.get("cfg_upload_sig") != upload_sig:
+            st.session_state["cfg_upload_sig"] = upload_sig
             raw_bytes = cfg_upload.getvalue()
             if cfg_upload.name.lower().endswith(".toml"):
                 import tomllib
@@ -557,7 +710,7 @@ elif step == "3. QA & Prep":
     with t1:
         if st.button("Run Pre-Flight QA Audit (`audit_results_data`)", type="primary"):
             report = stp.transform.audit_results_data(df, config=cfg)
-            st.text(report.summary())
+            st.table(report.to_dataframe())
             if report.warnings:
                 for w in report.warnings:
                     st.warning(w)
@@ -715,11 +868,26 @@ elif step == "3. QA & Prep":
                 st.error(str(exc))
 
     with t4:
+        band_out = cfg.columns.get("state_band", "ComplianceResult")
+        pf_src_opts = df.columns.tolist()
+        pf_default = next(
+            (c for c in ("SitePasses", "Passes", "Pass") if c in pf_src_opts),
+            band_out if band_out in pf_src_opts else pf_src_opts[0],
+        )
+        pf_src = st.selectbox(
+            "Boolean pass column for Pass/Fail derivation",
+            pf_src_opts,
+            index=pf_src_opts.index(pf_default),
+            key="pf_src_col",
+        )
+        pf_out = band_out if band_out != pf_src else "ComplianceResult"
         dc1, dc2, dc3 = st.columns(3)
         if dc1.button("Derive One Plan Pass/Fail"):
             try:
-                st.session_state["work_df"] = stp.transform.derive_pass_fail(df, config=cfg)
-                st.success("Added PassFail column.")
+                st.session_state["work_df"] = stp.transform.derive_pass_fail(
+                    df, passes_col=pf_src, out_col=pf_out, config=cfg
+                )
+                st.success(f"Added `{pf_out}` column (Pass / Fail / insufficient-data labels).")
             except Exception as exc:
                 st.error(str(exc))
         if dc2.button("Derive 3-Level Trend Direction"):
@@ -825,9 +993,8 @@ elif step == "4. Plots & Maps":
                 "title": plotly_png_up.name,
                 "caption": f"Interactive chart: {plotly_png_up.name}",
             }
-            st.session_state["report_figures"].append(
+            _add_figure_to_basket(
                 {
-                    "id": f"fig_{len(st.session_state['report_figures']) + 1}",
                     "slot": meta["slot"],
                     "title": meta["title"],
                     "caption": meta["caption"],
@@ -868,7 +1035,16 @@ elif step == "4. Plots & Maps":
     sc1, sc2 = st.columns(2)
     if ind_col in plot_df.columns:
         ind_opts = ["(All)"] + sorted(plot_df[ind_col].dropna().astype(str).unique().tolist())
-        pick_ind = sc1.selectbox("Slice by Indicator (optional)", ind_opts)
+        # Plots that draw one mark per indicator need all indicators; everything else
+        # (values, bands, rankings) is only meaningful for a single indicator at a time.
+        default_ind_idx = 0 if groups_by_indicator(spec) or len(ind_opts) < 2 else 1
+        pick_ind = sc1.selectbox(
+            "Slice by Indicator",
+            ind_opts,
+            index=default_ind_idx,
+            key=f"slice_ind_{spec.name}",
+            help="Most plots compare sites for one indicator; '(All)' pools every indicator.",
+        )
         if pick_ind != "(All)":
             plot_df = plot_df[plot_df[ind_col].astype(str) == pick_ind]
     if per_col in plot_df.columns and spec.name not in (
@@ -884,18 +1060,31 @@ elif step == "4. Plots & Maps":
     ):
         per_opts = ["(All)"] + sorted(plot_df[per_col].dropna().astype(str).unique().tolist())
         default_per_idx = len(per_opts) - 1 if len(per_opts) > 1 else 0
-        pick_per = sc2.selectbox("Slice by Period (optional)", per_opts, index=default_per_idx)
+        pick_per = sc2.selectbox(
+            "Slice by Period (optional)",
+            per_opts,
+            index=default_per_idx,
+            key=f"slice_per_{spec.name}",
+        )
         if pick_per != "(All)":
             plot_df = plot_df[plot_df[per_col].astype(str) == pick_per]
 
     # Build dynamic parameter form
     kwargs: dict[str, Any] = {}
     avail_cols = plot_df.columns.tolist()
+    import inspect
+
+    fn_params = (
+        inspect.signature(getattr(stp.plots, spec.name)).parameters
+        if hasattr(stp.plots, spec.name)
+        else {}
+    )
     if spec.col_params:
         st.subheader("Column Mapping")
         p_cols = st.columns(min(3, len(spec.col_params)))
         for idx, cp in enumerate(spec.col_params):
-            default_col = cfg.columns.get(cp.config_key) if cp.config_key else None
+            fn_default = fn_params[cp.param].default if cp.param in fn_params else None
+            default_col = suggest_column(cp, avail_cols, dict(cfg.columns), fn_default)
             options = (["(None)"] + avail_cols) if cp.optional else avail_cols
             def_idx = options.index(default_col) if default_col in options else 0
             chosen = p_cols[idx % len(p_cols)].selectbox(
@@ -962,32 +1151,44 @@ elif step == "4. Plots & Maps":
         )
     elif spec.name == "domain_summary_strip":
         st.subheader("Domain Summary Strip Editor")
+        st.caption(
+            "`proportions` is a JSON object of category → % for the mini bar; "
+            "`trend` is Improving / Indeterminate / Degrading."
+        )
         custom_domains_df = st.data_editor(
             pd.DataFrame(
                 [
                     {
-                        "domain": "Rivers (SoE)",
+                        "name": "Rivers (SoE)",
+                        "headline": "72%",
+                        "headline_label": "Band A/B/C",
                         "n_sites": 48,
-                        "pass_pct": 72.0,
-                        "summary": "72% A/B/C",
+                        "proportions": '{"A": 20, "B": 30, "C": 22, "D": 28}',
+                        "trend": "Improving",
                     },
                     {
-                        "domain": "Lakes",
+                        "name": "Lakes",
+                        "headline": "50%",
+                        "headline_label": "Meeting TLI target",
                         "n_sites": 8,
-                        "pass_pct": 50.0,
-                        "summary": "50% meeting TLI",
+                        "proportions": '{"A": 12, "B": 38, "C": 25, "D": 25}',
+                        "trend": "Indeterminate",
                     },
                     {
-                        "domain": "Estuaries",
+                        "name": "Estuaries",
+                        "headline": "67%",
+                        "headline_label": "Good / Fair",
                         "n_sites": 6,
-                        "pass_pct": 67.0,
-                        "summary": "67% Good/Fair",
+                        "proportions": '{"A": 17, "B": 50, "C": 33}',
+                        "trend": "Degrading",
                     },
                     {
-                        "domain": "Coastal",
+                        "name": "Coastal",
+                        "headline": "86%",
+                        "headline_label": "Swimmable",
                         "n_sites": 14,
-                        "pass_pct": 86.0,
-                        "summary": "86% swimmable",
+                        "proportions": '{"A": 50, "B": 36, "C": 14}',
+                        "trend": "Improving",
                     },
                 ]
             ),
@@ -1030,12 +1231,28 @@ elif step == "4. Plots & Maps":
             key="ed_poster_takeaways",
         )
 
+    summary_fmu = None
+    if spec.name == "style_summary_table":
+        z_col_s = cfg.columns.get("zone")
+        fmu_opts = (
+            sorted(plot_df[z_col_s].dropna().astype(str).unique().tolist())
+            if z_col_s in plot_df.columns
+            else []
+        )
+        if fmu_opts:
+            summary_fmu = st.selectbox("FMU to compare against Whole Region", fmu_opts)
+        else:
+            st.warning(f"Zone/FMU column `{z_col_s}` not found in the data.")
+
     with st.expander("Advanced parameters (JSON kwargs override for any function parameter)"):
         adv_json = st.text_area(
             "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
         )
 
-    if st.button("Generate Plot", type="primary"):
+    missing_reason = _missing_data_reason(spec, plot_df, cfg)
+    if missing_reason:
+        st.warning(missing_reason)
+    if st.button("Generate Plot", type="primary", disabled=bool(missing_reason)):
         try:
             extra_kw = json.loads(adv_json) if adv_json.strip() else {}
             kwargs.update(extra_kw)
@@ -1045,8 +1262,6 @@ elif step == "4. Plots & Maps":
                     "Publish the latest release to PyPI so stlite installs it automatically."
                 )
             fn = getattr(stp.plots, spec.name)
-            import inspect
-
             sig = inspect.signature(fn)
             if "title" in sig.parameters and plot_title:
                 kwargs.setdefault("title", plot_title)
@@ -1061,7 +1276,14 @@ elif step == "4. Plots & Maps":
 
             # Special-case custom / multi-df signatures cleanly
             if spec.name == "style_summary_table":
-                tbl = stp.transform.build_fmu_vs_region_table(plot_df, config=cfg)
+                if summary_fmu is None:
+                    raise ValueError("Select an FMU / zone to compare against the whole region.")
+                tbl = stp.transform.build_fmu_vs_region_table(
+                    plot_df,
+                    fmu=summary_fmu,
+                    fmu_col=cfg.columns.get("zone"),
+                    config=cfg,
+                )
                 result = fn(tbl, config=cfg)
             elif spec.name == "intervention_spotlight_card":
                 result = fn(**kwargs)
@@ -1083,7 +1305,15 @@ elif step == "4. Plots & Maps":
                 items = custom_gauges_df.to_dict(orient="records")
                 result = fn(items, **kwargs)
             elif spec.name == "domain_summary_strip":
-                domains = custom_domains_df.to_dict(orient="records")
+                domains = []
+                for row in custom_domains_df.to_dict(orient="records"):
+                    entry = {k: v for k, v in row.items() if pd.notna(v) and str(v).strip()}
+                    if isinstance(entry.get("proportions"), str):
+                        entry["proportions"] = json.loads(entry["proportions"])
+                    if "n_sites" in entry:
+                        entry["n_sites"] = int(entry["n_sites"])
+                    if entry.get("name"):
+                        domains.append(entry)
                 result = fn(domains, **kwargs)
             elif spec.name == "state_trend_sparktable":
                 summary_df = plot_df.drop_duplicates(
@@ -1130,114 +1360,47 @@ elif step == "4. Plots & Maps":
                 config=cfg,
             )
 
-            # Render by backend
-            if spec.backend == "matplotlib":
-                fig = result[0] if isinstance(result, tuple) else result
-                png_bytes = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
-                svg_bytes = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
-                plt.close(fig)
-
-                st.image(png_bytes, use_container_width=True)
-                st.caption(auto_caption)
-
-                dl1, dl2, dl3 = st.columns(3)
-                _download_button(
-                    "Download PNG",
-                    data=png_bytes,
-                    file_name=f"{spec.name}.png",
-                    mime="image/png",
-                    container=dl1,
-                )
-                _download_button(
-                    "Download SVG",
-                    data=svg_bytes,
-                    file_name=f"{spec.name}.svg",
-                    mime="image/svg+xml",
-                    container=dl2,
-                )
-                st.session_state["last_rendered_mpl"] = {
-                    "slot": f"{spec.name}_fig",
-                    "title": plot_title or spec.label,
-                    "caption": auto_caption,
-                    "png_bytes": png_bytes,
-                    "kind": "matplotlib",
-                }
-                if dl3.button("➕ Add to Word Report Basket"):
-                    item = dict(st.session_state["last_rendered_mpl"])
-                    item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
-                    st.session_state["report_figures"].append(item)
-                    st.success("Added to Word Report Basket!")
-
-            elif spec.backend == "plotly":
-                _render_plotly_with_capture(
-                    result, spec.name, plot_title or spec.label, auto_caption
-                )
-                st.caption(auto_caption)
-                html_bytes = result.to_html(include_plotlyjs="cdn").encode("utf-8")
-                _download_button(
-                    "Download Interactive HTML",
-                    data=html_bytes,
-                    file_name=f"{spec.name}.html",
-                    mime="text/html",
-                )
-                st.session_state["plotly_figures_html"].append(
-                    {"title": plot_title or spec.label, "fig": result}
-                )
-
-            elif spec.backend == "folium":
-                map_html = result._repr_html_()
-                components.html(map_html, height=560)
-                _download_button(
-                    "Download Interactive Map HTML",
-                    data=map_html.encode("utf-8"),
-                    file_name=f"{spec.name}.html",
-                    mime="text/html",
-                )
-                st.info(
-                    "Tip: For static 300-DPI maps inside Word reports, use `static_fmu_map`, `state_trend_map`, or `publication_map`."
-                )
-                st.session_state["folium_maps_html"].append(
-                    {"title": plot_title or spec.label, "map": result}
-                )
-
-            elif spec.backend == "table":
-                html_tbl = result.to_html()
-                components.html(html_tbl, height=420, scrolling=True)
-                _download_button(
-                    "Download HTML Table",
-                    data=html_tbl.encode("utf-8"),
-                    file_name=f"{spec.name}.html",
-                    mime="text/html",
-                )
-
             # Reproducible Python snippet
             printable_kw = {
                 k: v for k, v in kwargs.items() if k not in ("config", "boundary", "zones_gdf")
             }
-            kw_str = ", ".join(f"{k}={v!r}" for k, v in printable_kw.items())
-            with st.expander("📋 Copy as Python"):
-                st.code(
-                    f"import stplot as stp\n"
+            kw_str = "".join(f", {k}={v!r}" for k, v in printable_kw.items())
+            out: dict[str, Any] = {
+                "uid": _next_id("out"),
+                "spec": spec.name,
+                "backend": spec.backend,
+                "title": plot_title or spec.label,
+                "caption": auto_caption,
+                "snippet": (
+                    "import stplot as stp\n"
                     f"cfg = stp.load_config({cfg.name!r})\n"
-                    f"out = stp.plots.{spec.name}(df, {kw_str}, config=cfg)\n",
-                    language="python",
-                )
+                    f"out = stp.plots.{spec.name}(df{kw_str}, config=cfg)\n"
+                ),
+            }
+            if spec.backend == "matplotlib":
+                fig = result[0] if isinstance(result, tuple) else result
+                out["png_bytes"] = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
+                out["svg_bytes"] = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
+                plt.close(fig)
+            elif spec.backend == "plotly":
+                out["fig"] = result
+            elif spec.backend == "folium":
+                out["map"] = result
+                out["html"] = result._repr_html_()
+            elif spec.backend == "table":
+                out["html"] = result.to_html()
+            # Persist so the output (and its action buttons) survive reruns.
+            st.session_state["last_output"] = out
 
         except Exception as exc:
+            st.session_state.pop("last_output", None)
             st.error(f"Could not generate `{spec.name}`: {exc}")
             with st.expander("Traceback"):
                 st.code(traceback.format_exc())
 
-    # Allow adding last rendered matplotlib figure even after rerender
-    if (
-        "last_rendered_mpl" in st.session_state
-        and spec.backend == "matplotlib"
-        and st.button("➕ Add Last Rendered Matplotlib Figure to Report Basket", key="add_last_mpl")
-    ):
-        item = dict(st.session_state["last_rendered_mpl"])
-        item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
-        st.session_state["report_figures"].append(item)
-        st.success(f"Added '{item['title']}' to Word Report Basket!")
+    last_out = st.session_state.get("last_output")
+    if last_out is not None and last_out["spec"] == spec.name:
+        _render_output(last_out)
 
     st.divider()
     with st.expander("🧩 Multi-Panel Subplot Composer (`ax=` Grid)", expanded=False):
@@ -1279,6 +1442,19 @@ elif step == "4. Plots & Maps":
             if ind_col_mp in df.columns
             else ["(All)"]
         )
+        preferred_panels = [
+            "state_band_bar",
+            "trend_diverging_bar",
+            "horizontal_proportion_bar",
+            "state_distribution_plot",
+            "pass_fail_bar",
+            "top_bottom_sites_plot",
+        ]
+        panel_defaults = [
+            n
+            for n in preferred_panels
+            if n in ax_capable and _missing_data_reason(PLOT_SPECS[n], df, cfg) is None
+        ] or ax_capable
         panel_cfgs = []
         n_panels = nrows * ncols
         for i in range(n_panels):
@@ -1286,10 +1462,15 @@ elif step == "4. Plots & Maps":
             p_fn = pc1.selectbox(
                 f"Panel {i + 1} template",
                 ax_capable,
-                index=min(i, len(ax_capable) - 1),
+                index=ax_capable.index(panel_defaults[i % len(panel_defaults)]),
                 key=f"mp_fn_{i}",
             )
-            p_ind = pc2.selectbox(f"Panel {i + 1} indicator", ind_choices_mp, key=f"mp_ind_{i}")
+            p_ind = pc2.selectbox(
+                f"Panel {i + 1} indicator",
+                ind_choices_mp,
+                index=1 if len(ind_choices_mp) > 1 else 0,
+                key=f"mp_ind_{i}",
+            )
             p_title = pc3.text_input(
                 f"Panel {i + 1} title",
                 value=PLOT_SPECS[p_fn].label,
@@ -1324,38 +1505,45 @@ elif step == "4. Plots & Maps":
                 mp_png = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
                 mp_svg = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
                 plt.close(fig)
-                st.image(mp_png, use_container_width=True)
-                md1, md2, md3 = st.columns(3)
-                _download_button(
-                    "Download PNG",
-                    data=mp_png,
-                    file_name="multipanel.png",
-                    mime="image/png",
-                    container=md1,
-                )
-                _download_button(
-                    "Download SVG",
-                    data=mp_svg,
-                    file_name="multipanel.svg",
-                    mime="image/svg+xml",
-                    container=md2,
-                )
                 st.session_state["last_multipanel"] = {
+                    "uid": _next_id("mp"),
                     "slot": "multipanel_fig",
                     "title": suptitle or "Multi-Panel Figure",
                     "caption": f"{suptitle} ({', '.join(t for _, _, t in panel_cfgs)}).",
                     "png_bytes": mp_png,
+                    "svg_bytes": mp_svg,
                     "kind": "matplotlib",
                 }
-                if md3.button("➕ Add Multi-Panel to Report Basket", key="mp_add"):
-                    item = dict(st.session_state["last_multipanel"])
-                    item["id"] = f"fig_{len(st.session_state['report_figures']) + 1}"
-                    st.session_state["report_figures"].append(item)
-                    st.success("Added multi-panel figure to Word Report Basket!")
             except Exception as exc:
                 st.error(f"Multi-panel composition failed: {exc}")
                 with st.expander("Traceback"):
                     st.code(traceback.format_exc())
+
+        mp_out = st.session_state.get("last_multipanel")
+        if mp_out is not None:
+            st.image(mp_out["png_bytes"], use_container_width=True)
+            md1, md2, md3 = st.columns(3)
+            _download_button(
+                "Download PNG",
+                data=mp_out["png_bytes"],
+                file_name="multipanel.png",
+                mime="image/png",
+                container=md1,
+            )
+            _download_button(
+                "Download SVG",
+                data=mp_out["svg_bytes"],
+                file_name="multipanel.svg",
+                mime="image/svg+xml",
+                container=md2,
+            )
+            mp_added = st.session_state.setdefault("added_outputs", set())
+            if (mp_out["uid"], "word") in mp_added:
+                md3.success("In Word Report Basket")
+            elif md3.button("➕ Add Multi-Panel to Report Basket", key=f"mp_add_{mp_out['uid']}"):
+                _add_figure_to_basket(mp_out)
+                mp_added.add((mp_out["uid"], "word"))
+                st.rerun()
 
 
 # ---------------------------------------------------------------------------
@@ -1387,7 +1575,51 @@ elif step == "5. Summary Tables":
         "Top/Bottom N (for top movers / top-bottom sites)", min_value=1, max_value=50, value=5
     )
 
-    if st.button("Build Table", type="primary"):
+    z_col_t = cfg.columns.get("zone")
+    p_col_t = cfg.columns.get("period")
+    table_kwargs: dict[str, Any] = {}
+    if table_choice == "build_fmu_vs_region_table":
+        fmu_opts_t = (
+            sorted(df[z_col_t].dropna().astype(str).unique().tolist())
+            if z_col_t in df.columns
+            else []
+        )
+        if fmu_opts_t:
+            table_kwargs["fmu"] = st.selectbox("FMU to compare against Whole Region", fmu_opts_t)
+            table_kwargs["fmu_col"] = z_col_t
+    elif table_choice == "build_grade_change_table":
+        per_opts_t = (
+            sorted(df[p_col_t].dropna().astype(str).unique().tolist())
+            if p_col_t in df.columns
+            else []
+        )
+        if len(per_opts_t) >= 2:
+            gc_a, gc_b = st.columns(2)
+            table_kwargs["from_period"] = gc_a.selectbox("From period", per_opts_t, index=0)
+            table_kwargs["to_period"] = gc_b.selectbox(
+                "To period", per_opts_t, index=len(per_opts_t) - 1
+            )
+        else:
+            st.warning("Grade change tables need at least two periods in the active data.")
+
+    table_missing = None
+    if table_choice == "build_top_movers_table":
+        trend_cols_t = {
+            cfg.columns.get(k) for k in ("trend_confidence", "trend_slope", "sen_slope")
+        }
+        if not set(df.columns) & {c for c in trend_cols_t if c}:
+            table_missing = (
+                "`build_top_movers_table` ranks sites by pre-computed trend slope / confidence, "
+                "which the active dataset does not contain."
+            )
+    elif table_choice == "build_grade_change_table" and "from_period" not in table_kwargs:
+        table_missing = "`build_grade_change_table` needs at least two periods."
+    elif table_choice == "build_fmu_vs_region_table" and "fmu" not in table_kwargs:
+        table_missing = f"Zone/FMU column `{z_col_t}` not found in the active data."
+    if table_missing:
+        st.warning(table_missing)
+
+    if st.button("Build Table", type="primary", disabled=bool(table_missing)):
         try:
             fn = getattr(stp.transform, table_choice)
             if table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
@@ -1396,7 +1628,7 @@ elif step == "5. Summary Tables":
                     pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res
                 )
             else:
-                tbl_df = fn(df, config=cfg)
+                tbl_df = fn(df, **table_kwargs, config=cfg)
             st.session_state["last_table"] = (table_choice, tbl_df)
         except Exception as exc:
             st.error(f"Could not build `{table_choice}`: {exc}")
@@ -1430,7 +1662,7 @@ elif step == "5. Summary Tables":
         if tc3.button("➕ Add Table to Word Report Basket"):
             st.session_state["report_tables"].append(
                 {
-                    "id": f"tbl_{len(st.session_state['report_tables']) + 1}",
+                    "id": _next_id("tbl"),
                     "title": t_name.replace("build_", "").replace("_", " ").title(),
                     "caption": f"Summary table generated by {t_name}.",
                     "df": t_df.copy(),
@@ -1523,26 +1755,36 @@ elif step == "6. Word & HTML Report":
                 "Target FMU",
                 fmu_targets,
                 index=fmu_targets.index(cur_fmu) if cur_fmu in fmu_targets else 0,
-                key=f"fmu_tgt_{idx}",
+                key=f"fmu_tgt_{fig_item['id']}",
             )
             cur_dom = fig_item.get("target_domain", "(Top-Level Slot)")
             fig_item["target_domain"] = rc2.selectbox(
                 "Target Domain",
                 domain_targets,
                 index=domain_targets.index(cur_dom) if cur_dom in domain_targets else 0,
-                key=f"dom_tgt_{idx}",
+                key=f"dom_tgt_{fig_item['id']}",
             )
             fig_item["slot"] = rc3.text_input(
-                "Placeholder key", value=fig_item["slot"], key=f"slot_{idx}"
+                "Placeholder key", value=fig_item["slot"], key=f"slot_{fig_item['id']}"
             )
             fig_item["caption"] = fc2.text_area(
                 "Caption",
                 value=fig_item["caption"],
-                key=f"cap_{idx}",
+                key=f"cap_{fig_item['id']}",
                 height=80,
             )
-            if fc2.button("Remove Figure", key=f"rm_fig_{idx}"):
+            if fc2.button("Remove Figure", key=f"rm_fig_{fig_item['id']}"):
                 st.session_state["report_figures"].pop(idx)
+                st.rerun()
+
+    for t_idx, tbl_item in enumerate(st.session_state["report_tables"]):
+        with st.expander(f"Table {t_idx + 1}: {tbl_item['title']}"):
+            st.dataframe(tbl_item["df"].head(20), use_container_width=True)
+            tbl_item["caption"] = st.text_input(
+                "Caption", value=tbl_item["caption"], key=f"tcap_{tbl_item['id']}"
+            )
+            if st.button("Remove Table", key=f"rm_tbl_{tbl_item['id']}"):
+                st.session_state["report_tables"].pop(t_idx)
                 st.rerun()
 
     include_fmu_chapters = st.checkbox(
@@ -1581,10 +1823,12 @@ elif step == "6. Word & HTML Report":
                 "executive_summary": rep_summary,
                 "summary_text": rep_summary,
             }
+            numbered_caps: list[str] = []
             for idx, fig_item in enumerate(st.session_state["report_figures"]):
                 img_path = out_dir / f"basket_fig_{idx + 1}.png"
                 img_path.write_bytes(fig_item["png_bytes"])
                 numbered_cap = tracker.next_figure(fig_item["caption"])
+                numbered_caps.append(numbered_cap)
                 tgt_fmu = fig_item.get("target_fmu", "(Regional / Top-Level)")
                 tgt_dom = fig_item.get("target_domain", "(Top-Level Slot)")
                 if tgt_fmu != "(Regional / Top-Level)":
@@ -1603,21 +1847,38 @@ elif step == "6. Word & HTML Report":
                     context[f"{fig_item['slot']}_caption"] = numbered_cap
 
             context["fmus"] = list(fmus_by_name.values())
+
+            # Figures the template does not reference go to an appendix instead of being lost
+            # (and placed figures are not duplicated there).
+            from docxtpl import DocxTemplate
+
+            declared = DocxTemplate(str(tpl_path)).get_undeclared_template_variables()
+            unplaced: list[tuple[int, dict[str, Any], str]] = []
+            for idx, fig_item in enumerate(st.session_state["report_figures"]):
+                routed_to_fmu = fig_item.get("target_fmu", "(Regional / Top-Level)") != (
+                    "(Regional / Top-Level)"
+                )
+                placed = ("fmus" in declared) if routed_to_fmu else fig_item["slot"] in declared
+                if not placed:
+                    unplaced.append((idx, fig_item, numbered_caps[idx]))
             stp.reporting.render_docx_report(tpl_path, out_docx, context=context, config=cfg)
 
             # Append any extra basket figures & tables cleanly to the end of the Word document
             import docx
 
             doc = docx.Document(str(out_docx))
-            if st.session_state["report_figures"]:
-                doc.add_heading("Generated Figures Appendix", level=1)
-                for idx, fig_item in enumerate(st.session_state["report_figures"]):
+            if unplaced:
+                doc.add_heading("Figures", level=1)
+                for idx, fig_item, numbered_cap in unplaced:
                     img_path = out_dir / f"basket_fig_{idx + 1}.png"
                     doc.add_heading(fig_item["title"], level=2)
                     doc.add_picture(str(img_path), width=docx.shared.Inches(6.2))
-                    doc.add_paragraph(fig_item["caption"])
+                    doc.add_paragraph(numbered_cap)
+            if st.session_state["report_tables"]:
+                doc.add_heading("Summary Tables", level=1)
             for tbl_item in st.session_state["report_tables"]:
                 doc.add_heading(tbl_item["title"], level=2)
+                doc.add_paragraph(tracker.next_table(tbl_item["caption"]))
                 stp.reporting.add_styled_table(doc, tbl_item["df"], config=cfg)
             doc.save(str(out_docx))
 
@@ -1739,20 +2000,45 @@ elif step == "7. Batch Export (ZIP)":
         st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
         st.stop()
 
+    import inspect
+
+    def _batchable(name: str) -> bool:
+        spec_b = PLOT_SPECS[name]
+        if spec_b.data_kind not in ("state", "trend") or not hasattr(stp.plots, name):
+            return False
+        params = inspect.signature(getattr(stp.plots, name)).parameters.values()
+        # Functions with required keyword-only inputs (site_name, lake_name, ...) need
+        # per-call values, so they cannot be batch-exported generically.
+        return not any(
+            p.kind == p.KEYWORD_ONLY and p.default is inspect.Parameter.empty for p in params
+        )
+
     batch_plot = st.selectbox(
         "Plot function to batch-export",
-        [
-            k
-            for k, v in PLOT_SPECS.items()
-            if v.backend in ("matplotlib", "plotly", "folium") and v.data_kind in ("state", "trend")
-        ],
+        [k for k in PLOT_SPECS if _batchable(k)],
+        format_func=lambda k: f"{PLOT_SPECS[k].label} [{PLOT_SPECS[k].backend}]",
+    )
+    b_spec = PLOT_SPECS[batch_plot]
+    batch_missing = _missing_data_reason(b_spec, df, cfg)
+    if batch_missing:
+        st.warning(batch_missing)
+
+    grp_options = df.columns.tolist()
+    grp_default = next(
+        (cfg.columns.get(k) for k in ("indicator", "zone") if cfg.columns.get(k) in grp_options),
+        grp_options[0],
     )
     group_col = st.selectbox(
-        "Split & export by column (e.g. FMU or Indicator)", df.columns.tolist()
+        "Split & export by column (e.g. FMU or Indicator)",
+        grp_options,
+        index=grp_options.index(grp_default),
     )
-    fmt = st.selectbox("Output format", ["png", "svg", "html"], index=0)
+    # Static formats need Matplotlib; Plotly/Folium export to interactive HTML (no kaleido
+    # in the browser).
+    fmt_options = ["png", "svg", "pdf"] if b_spec.backend == "matplotlib" else ["html"]
+    fmt = st.selectbox("Output format", fmt_options, index=0)
 
-    if st.button("Run Batch Export & Build ZIP", type="primary"):
+    if st.button("Run Batch Export & Build ZIP", type="primary", disabled=bool(batch_missing)):
         try:
             out_dir = Path(tempfile.mkdtemp(prefix="stplot_batch_"))
             fn = getattr(stp.plots, batch_plot)
@@ -1761,14 +2047,15 @@ elif step == "7. Batch Export (ZIP)":
                 fn,
                 out_dir,
                 group_col=group_col,
-                filename_template=f"{batch_plot}_{{group}}.{fmt}",
+                filename_template=f"{batch_plot}_{{slug}}.{fmt}",
                 config=cfg,
             )
+            if not paths:
+                raise ValueError(f"No groups with data found in column `{group_col}`.")
             zip_buf = io.BytesIO()
             with zipfile.ZipFile(zip_buf, "w", zipfile.ZIP_DEFLATED) as zf:
-                for p in paths:
-                    zf.write(p, arcname=p.name)
-            zip_buf.seek(0)
+                for p in paths.values():
+                    zf.write(p, arcname=Path(p).name)
             st.success(f"Exported {len(paths)} files!")
             _download_button(
                 f"⬇️ Download {len(paths)} Figures (ZIP)",
@@ -1778,3 +2065,5 @@ elif step == "7. Batch Export (ZIP)":
             )
         except Exception as exc:
             st.error(f"Batch export failed: {exc}")
+            with st.expander("Traceback"):
+                st.code(traceback.format_exc())

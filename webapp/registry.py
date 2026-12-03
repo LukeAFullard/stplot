@@ -853,3 +853,73 @@ def categories() -> list[str]:
 def specs_by_category(category: str) -> list[PlotSpec]:
     """Return PlotSpecs belonging to ``category``."""
     return [s for s in PLOT_SPECS.values() if s.category == category]
+
+
+# ---------------------------------------------------------------------------
+# Column default suggestions
+# ---------------------------------------------------------------------------
+# Common column names for parameters that have no config key. Used so the column
+# pickers in Step 4 default to a sensible column instead of the DataFrame's first one.
+COLUMN_CANDIDATES: dict[str, tuple[str, ...]] = {
+    "start_col": ("Baseline", "UpstreamValue", "Upstream_Value", "Start", "Before"),
+    "end_col": ("Current", "DownstreamValue", "Downstream_Value", "End", "After"),
+    "upstream_val_col": ("UpstreamValue", "Upstream_Value", "Upstream"),
+    "downstream_val_col": ("DownstreamValue", "Downstream_Value", "Downstream"),
+    "upstream_value_col": ("UpstreamValue", "Upstream_Value", "Upstream"),
+    "downstream_value_col": ("DownstreamValue", "Downstream_Value", "Downstream"),
+    "from_col": ("BaselineGrade", "UpstreamGrade", "Upstream_Grade", "FromGrade", "From"),
+    "to_col": ("CurrentGrade", "DownstreamGrade", "Downstream_Grade", "ToGrade", "To"),
+    "upstream_grade_col": ("UpstreamGrade", "Upstream_Grade"),
+    "downstream_grade_col": ("DownstreamGrade", "Downstream_Grade"),
+    "site_col": ("DischargeSite", "Site", "SiteID", "sID"),
+    "label_col": ("DischargeSite", "Site", "SiteID", "sID"),
+    "date_col": ("Date", "SampleDate", "DateTime", "Datetime"),
+    "censored_col": ("Censored", "Censor", "LeftCensored", "IsCensored"),
+    "season_col": ("Season",),
+    "month_col": ("Month",),
+    "order_col": ("DistanceKm", "Distance", "Order", "SiteOrder"),
+    "target_col": ("Target", "TargetValue"),
+    "interim_col": ("Interim", "IsInterim"),
+}
+
+
+def _norm(name: str) -> str:
+    return "".join(ch for ch in str(name).lower() if ch.isalnum())
+
+
+def suggest_column(
+    cp: ColumnParam,
+    available: list[str],
+    config_columns: dict[str, Any],
+    fn_default: Any = None,
+) -> str | None:
+    """Return the best default column for ``cp`` among ``available`` (or None).
+
+    Order: config-mapped column > the function's own default > known candidate names
+    (case/punctuation-insensitive). Required params fall back to the first column;
+    optional params fall back to None.
+    """
+    preferred: list[str] = []
+    if cp.config_key and isinstance(config_columns.get(cp.config_key), str):
+        preferred.append(config_columns[cp.config_key])
+    if isinstance(fn_default, str):
+        preferred.append(fn_default)
+    preferred.extend(COLUMN_CANDIDATES.get(cp.param, ()))
+
+    for name in preferred:
+        if name in available:
+            return name
+    by_norm = {_norm(c): c for c in available}
+    for name in preferred:
+        if _norm(name) in by_norm:
+            return by_norm[_norm(name)]
+    if cp.optional or not available:
+        return None
+    return available[0]
+
+
+def groups_by_indicator(spec: PlotSpec) -> bool:
+    """True if a plot draws one mark/group per indicator (so slicing to one would be wrong)."""
+    return any(
+        cp.config_key in ("indicator", "attribute") and not cp.optional for cp in spec.col_params
+    )
