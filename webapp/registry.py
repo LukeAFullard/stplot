@@ -829,6 +829,7 @@ REPORTING_REGISTRY: dict[str, str] = {
 PLOT_HELPERS_REGISTRY: dict[str, str] = {
     "save_figure": "Step 4 & 7 — Export Matplotlib/Plotly/Folium figures",
     "batch_export_by_group": "Step 7 — Batch-generate figures per FMU/group into ZIP",
+    "small_multiples": "Step 4 — Multi-Panel expander: one panel per indicator / FMU",
 }
 
 # Explicit, justified exclusions from interactive UI controls

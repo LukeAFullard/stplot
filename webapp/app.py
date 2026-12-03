@@ -1587,6 +1587,70 @@ elif step == "4. Plots & Maps":
                 with st.expander("Traceback"):
                     st.code(traceback.format_exc())
 
+        st.markdown("---")
+        st.markdown("**🔁 Small Multiples (`small_multiples`)** — one panel per category")
+        sm1, sm2, sm3, sm4 = st.columns([2, 2, 1, 2])
+        sm_fn = sm1.selectbox(
+            "Template",
+            ax_capable,
+            index=ax_capable.index("state_band_bar") if "state_band_bar" in ax_capable else 0,
+            key="sm_fn",
+        )
+        facet_opts = [
+            c
+            for c in (cfg.columns.get("indicator"), cfg.columns.get("zone"))
+            if c and c in df.columns
+        ] or df.columns.tolist()
+        sm_facet = sm2.selectbox("One panel per", facet_opts, key="sm_facet")
+        sm_ncols = int(sm3.number_input("Columns", 1, 6, 3, key="sm_ncols"))
+        per_c = cfg.columns.get("period")
+        sm_periods = (
+            sorted(df[per_c].dropna().astype(str).unique().tolist()) if per_c in df.columns else []
+        )
+        sm_period = (
+            sm4.selectbox("Period", sm_periods, index=len(sm_periods) - 1, key="sm_period")
+            if sm_periods
+            else None
+        )
+        sm_title = st.text_input(
+            "Small-multiples title",
+            value=f"{PLOT_SPECS[sm_fn].label}" + (f", {sm_period}" if sm_period else ""),
+            key=f"sm_title_{sm_fn}_{sm_period}",
+        )
+        if st.button("Build Small Multiples", key="sm_go"):
+            try:
+                sm_df = df[df[per_c].astype(str) == sm_period] if sm_period else df
+                sm_kw: dict[str, Any] = {}
+                if (
+                    sm_facet == cfg.columns.get("zone")
+                    and "group_col" in _inspect.signature(getattr(stp.plots, sm_fn)).parameters
+                ):
+                    # Faceting by zone: group bars by indicator inside each panel instead.
+                    sm_kw["group_col"] = cfg.columns.get("indicator")
+                fig, _axes = stp.plots.small_multiples(
+                    sm_df,
+                    sm_fn,
+                    facet_col=sm_facet,
+                    ncols=sm_ncols,
+                    title=sm_title or None,
+                    config=cfg,
+                    **sm_kw,
+                )
+                sm_png = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
+                sm_svg = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
+                plt.close(fig)
+                st.session_state["last_multipanel"] = {
+                    "uid": _next_id("mp"),
+                    "slot": "multipanel_fig",
+                    "title": sm_title or PLOT_SPECS[sm_fn].label,
+                    "caption": f"{sm_title} — one panel per {sm_facet}.",
+                    "png_bytes": sm_png,
+                    "svg_bytes": sm_svg,
+                    "kind": "matplotlib",
+                }
+            except Exception as exc:
+                st.error(f"Small multiples failed: {exc}")
+
         mp_out = st.session_state.get("last_multipanel")
         if mp_out is not None:
             st.image(mp_out["png_bytes"], use_container_width=True)

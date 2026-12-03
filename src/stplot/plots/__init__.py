@@ -15,6 +15,7 @@ from stplot.plots.executive import (
     kpi_summary_cards,
 )
 from stplot.plots.export import save_figure
+from stplot.plots.facet import small_multiples
 from stplot.plots.infographics import (
     catchment_profile_infographic,
     catchment_report_card,
@@ -100,6 +101,7 @@ __all__ = [
     "regional_infographic_poster",
     "save_figure",
     "site_report_card",
+    "small_multiples",
     "slopegraph",
     "slugify",
     "state_band_bar",

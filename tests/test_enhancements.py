@@ -309,3 +309,63 @@ def test_state_band_bar_hatch_encoding(tmp_path: Path) -> None:
     stp.plots.save_figure(fig, tmp_path / "h.png")
     plt.close(fig)
     assert len(hatches) == 4 and len(legend_hatches) == 4
+
+
+# --- 12. Small multiples ------------------------------------------------------------------
+
+
+def test_small_multiples_one_panel_per_indicator(tmp_path: Path) -> None:
+    fig, axes = stp.plots.small_multiples(
+        _demo(),
+        "state_band_bar",
+        group_col="Freshwater.Management.Unit.FMU",
+        band_col="NOF_Grade",
+        ncols=3,
+        title="State by FMU",
+        config="npsfm_lawa",
+    )
+    visible = [ax for ax in axes.ravel() if ax.get_visible()]
+    titles = [ax.get_title() for ax in visible]
+    stp.plots.save_figure(fig, tmp_path / "facets.png")
+    assert axes.shape == (1, 2) and len(visible) == 2
+    assert any("Phosphorus" in t or "DRP" in t for t in titles)
+    assert all(ax.get_legend() is None for ax in visible)  # moved to one shared legend
+    assert len(fig.legends) == 1
+    plt.close(fig)
+
+
+def test_small_multiples_overrides_and_errors() -> None:
+    df = _demo()
+    fig, axes = stp.plots.small_multiples(
+        df,
+        stp.plots.state_band_bar,
+        facet_col="Freshwater.Management.Unit.FMU",
+        facet_order=["South", "North"],
+        group_col="npID",
+        band_col="NOF_Grade",
+        shared_legend=False,
+    )
+    assert [ax.get_title() for ax in axes.ravel()] == ["South", "North"]
+    plt.close(fig)
+    with pytest.raises(ValueError, match="does not accept ax"):
+        stp.plots.small_multiples(df, stp.plots.state_over_time)
+    with pytest.raises(ValueError, match="max_panels"):
+        stp.plots.small_multiples(df, "state_band_bar", facet_col="sID", max_panels=5)
+    with pytest.raises(ValueError, match="panel 'DRP'"):
+        stp.plots.small_multiples(df, "state_band_bar", band_col="missing_col")
+
+
+def test_small_multiples_shared_legend_is_union_in_canonical_order() -> None:
+    df = pd.DataFrame(
+        {
+            "npID": ["X", "X", "Y", "Y"],
+            "FMU": ["N", "S", "N", "S"],
+            "NOF_Grade": ["B", "A", "D", "C"],
+        }
+    )
+    fig, _ = stp.plots.small_multiples(
+        df, "state_band_bar", group_col="FMU", band_col="NOF_Grade", config="npsfm_lawa"
+    )
+    labels = [t.get_text() for t in fig.legends[0].get_texts()]
+    plt.close(fig)
+    assert labels == ["A", "B", "C", "D"]

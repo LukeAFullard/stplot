@@ -176,3 +176,12 @@ def test_multipanel_can_be_added_to_basket() -> None:
     assert not _errors(at), _errors(at)
     _button(at, "➕ Add Multi-Panel to Report Basket").click().run()
     assert len(at.session_state["report_figures"]) == 1
+
+
+@pytest.mark.parametrize("demo", list(DEMOS))
+def test_small_multiples_builds_and_can_be_added(demo: str) -> None:
+    at = _app(demo, "4. Plots & Maps")
+    _button(at, "Build Small Multiples").click().run()
+    assert not _errors(at), _errors(at)
+    _button(at, "➕ Add Multi-Panel to Report Basket").click().run()
+    assert len(at.session_state["report_figures"]) == 1
