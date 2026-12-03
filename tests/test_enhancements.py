@@ -193,3 +193,65 @@ def test_paired_timeseries_rejects_repeated_periods() -> None:
     assert labels == ["2015-2020", "2020-2025"]
     with pytest.raises(ValueError, match="single period"):
         stp.plots.upstream_downstream_comparison(df)
+
+
+# --- 8. state_trend_butterfly labels every segment -------------------------------------
+
+
+def test_butterfly_labels_indeterminate_segment() -> None:
+    df = pd.DataFrame(
+        {
+            "FMU": ["N"] * 10,
+            "Band": list("AABBCCDDAB"),
+            "Trend": ["Improving"] * 4 + ["Indeterminate"] * 3 + ["Degrading"] * 3,
+        }
+    )
+    fig, (_, ax_t) = stp.plots.state_trend_butterfly(
+        df, group_col="FMU", band_col="Band", trend_col="Trend", config="npsfm_lawa"
+    )
+    texts = sorted(t.get_text() for t in ax_t.texts)
+    plt.close(fig)
+    assert texts == ["30%", "30%", "40%"]
+
+
+# --- 9. water_quality_stripes scaling ------------------------------------------------------
+
+
+def _stripes_df(n_sites: int) -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"site": f"Site {i}", "Period": p, "Band": "ABCD"[(i + j) % 4]}
+            for i in range(n_sites)
+            for j, p in enumerate(["2015-2020", "2018-2023", "2020-2025"])
+        ]
+    )
+
+
+def test_stripes_fonts_scale_with_height_and_fit_rows(tmp_path: Path) -> None:
+    cfg = stp.load_config("npsfm_lawa")
+    fig, ax = stp.plots.water_quality_stripes(
+        _stripes_df(16), entity_col="site", band_col="Band", period_col="Period", config=cfg
+    )
+    sizes = {t.get_fontsize() for t in ax.texts}
+    gap_top_in = (1 - ax.get_position().y1) * fig.get_size_inches()[1]
+    stp.plots.save_figure(fig, tmp_path / "s.png")
+    plt.close(fig)
+    assert min(sizes) > cfg.theme.tick_size  # scaled up for a tall figure
+    assert gap_top_in < 1.0  # margins in inches, not a fixed fraction of a tall figure
+
+    fig, ax = stp.plots.water_quality_stripes(
+        _stripes_df(40),
+        entity_col="site",
+        band_col="Band",
+        period_col="Period",
+        figsize=(8, 4),
+        config=cfg,
+    )
+    row_pts = 72 * 4 * 0.7 / 40
+    assert max(t.get_fontsize() for t in ax.texts) <= 0.55 * row_pts + 1e-6
+    plt.close(fig)
+
+
+def test_stripes_without_entity_rejects_multiple_sites() -> None:
+    with pytest.raises(ValueError, match="entity_col"):
+        stp.plots.water_quality_stripes(_stripes_df(3), band_col="Band", period_col="Period")

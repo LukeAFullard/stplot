@@ -24,7 +24,7 @@ from stplot.config import (
     resolve_palette,
 )
 from stplot.theme.mpl import mpl_theme, style_axes
-from stplot.transform.columns import validate_columns
+from stplot.transform.columns import validate_columns, validate_unique_keys
 
 
 def _contrast_text(hex_color: str) -> str:
@@ -456,6 +456,15 @@ def water_quality_stripes(
     )
     if not periods:
         raise ValueError("water_quality_stripes: No valid period values found.")
+    validate_unique_keys(
+        work,
+        ["_entity", resolved_period],
+        context="water_quality_stripes",
+        hint=(
+            "Pass entity_col= (e.g. the site column) to draw one stripe row per site, "
+            "or filter to a single site and indicator."
+        ),
+    )
 
     resolved_pal = resolve_palette(palette, cfg, palette_name)
     pivot = (
@@ -473,6 +482,16 @@ def water_quality_stripes(
             fig, ax = plt.subplots(figsize=figsize or (11.0, fig_h))
         else:
             fig = ax.figure  # type: ignore[assignment]
+
+        # Text scales with the figure instead of using fixed point sizes: larger for tall
+        # figures, but never taller than a stripe so labels cannot overlap.
+        fig_w_in, fig_h_in = fig.get_size_inches()
+        font_scale = float(np.clip(np.sqrt(fig_h_in / 4.0), 1.0, 1.35))
+        row_pts = 72.0 * fig_h_in * 0.7 / max(n_rows, 1)
+        label_size = min(cfg.theme.tick_size * font_scale, 0.55 * row_pts)
+        tick_size = cfg.theme.tick_size * font_scale
+        legend_size = cfg.theme.legend_size * font_scale
+        title_size = (cfg.theme.title_size + 1) * font_scale
 
         ax.set_facecolor(cfg.theme.background_color)
         row_gap = 0.22 if n_rows > 1 else 0.0
@@ -505,7 +524,7 @@ def water_quality_stripes(
                     ent,
                     ha="right",
                     va="center",
-                    fontsize=cfg.theme.tick_size,
+                    fontsize=label_size,
                     fontweight="bold",
                     color=cfg.theme.text_color,
                 )
@@ -524,7 +543,7 @@ def water_quality_stripes(
             ax.set_xticks([i + 0.5 for i in tick_idx])
             ax.set_xticklabels(
                 [periods[i] for i in tick_idx],
-                fontsize=cfg.theme.tick_size - 0.5,
+                fontsize=tick_size,
                 color=cfg.theme.text_color,
             )
             ax.tick_params(axis="x", length=0, pad=6)
@@ -542,39 +561,55 @@ def water_quality_stripes(
                     )
                     for c in ordered_cats
                 ]
-                ax.legend(
+                # Legend sits a fixed physical distance below the period labels.
+                fig.legend(
                     handles,
                     ordered_cats,
-                    loc="upper center",
-                    bbox_to_anchor=(0.5, -0.18 if n_rows <= 2 else -0.12),
+                    loc="lower center",
+                    bbox_to_anchor=(0.5, 0.12 / fig_h_in),
                     ncol=min(len(ordered_cats), 6),
                     frameon=False,
-                    fontsize=cfg.theme.legend_size,
+                    fontsize=legend_size,
                 )
 
         if title and not minimal:
             fig.suptitle(
                 title,
-                fontsize=cfg.theme.title_size + 1,
+                fontsize=title_size,
                 fontweight=cfg.theme.title_weight,
                 color=cfg.theme.text_color,
-                y=0.98,
+                y=1.0 - 0.12 / fig_h_in,
+                va="top",
             )
             if subtitle:
                 fig.text(
                     0.5,
-                    0.91 if n_rows <= 2 else 0.93,
+                    1.0 - (0.2 + title_size / 72.0) / fig_h_in,
                     subtitle,
                     ha="center",
                     va="top",
-                    fontsize=cfg.theme.subtitle_size,
+                    fontsize=cfg.theme.subtitle_size * font_scale,
                     color=cfg.theme.caption_color,
                 )
+        if not minimal and ax is not None and fig.axes == [ax]:
+            # Margins in inches so tall figures do not grow large empty bands.
+            top_in = (0.3 + title_size / 72.0 if title else 0.15) + (
+                0.3 * font_scale if subtitle and title else 0.0
+            )
+            bottom_in = (
+                0.25
+                + 1.6 * tick_size / 72.0
+                + (0.2 + 1.8 * legend_size / 72.0 if show_legend else 0.0)
+            )
+            left_in = 0.25
+            if entity_col is not None:
+                longest = max((len(str(e)) for e in entities), default=0)
+                left_in += 0.6 * label_size / 72.0 * longest + 0.2
             fig.subplots_adjust(
-                left=0.22 if entity_col is not None else 0.05,
-                right=0.97,
-                top=0.83 if subtitle else 0.88,
-                bottom=0.20 if show_legend else 0.12,
+                left=min(left_in / fig_w_in, 0.45),
+                right=0.98,
+                top=1.0 - top_in / fig_h_in,
+                bottom=bottom_in / fig_h_in,
             )
 
     return fig, ax

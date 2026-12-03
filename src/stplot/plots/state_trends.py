@@ -65,6 +65,7 @@ def state_trend_butterfly(
     subtitle: str | None = None,
     state_xlabel: str = "Current State (% of Sites)",
     trend_xlabel: str = "← % Degrading   |   % Improving →",
+    min_label_pct: float = 8.0,
     figsize: tuple[float, float] | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, tuple[Axes, Axes]]:
@@ -72,6 +73,10 @@ def state_trend_butterfly(
 
     Allows instant row-by-row comparison of current water quality state (100% stacked NOF
     grades or One Plan Pass/Fail) alongside trend trajectory (`% Degrading` vs `% Improving`).
+
+    Args:
+        min_label_pct: Segments at least this wide (% of sites) get a percentage label,
+            including the centred Indeterminate segment.
 
     Returns:
         Tuple of ``(fig, (ax_state, ax_trend))``.
@@ -136,7 +141,7 @@ def state_trend_butterfly(
                 zorder=3,
             )
             for idx, v in enumerate(vals):
-                if v >= 10.0:
+                if v >= min_label_pct:
                     ax_state.text(
                         left_acc[idx] + v / 2.0,
                         ys[idx],
@@ -225,7 +230,7 @@ def state_trend_butterfly(
         )
 
         for idx in range(n_grp):
-            if deg[idx] >= 10.0:
+            if deg[idx] >= min_label_pct:
                 ax_trend.text(
                     -(ind[idx] / 2.0 + deg[idx] / 2.0),
                     ys[idx],
@@ -237,7 +242,20 @@ def state_trend_butterfly(
                     color=_contrast_text(c_deg),
                     zorder=4,
                 )
-            if imp[idx] >= 10.0:
+            if ind[idx] >= min_label_pct:
+                ax_trend.text(
+                    0.0,
+                    ys[idx],
+                    f"{ind[idx]:.0f}%",
+                    ha="center",
+                    va="center",
+                    fontsize=cfg.theme.caption_size - 0.5,
+                    fontweight="bold",
+                    color=_contrast_text(c_ind),
+                    bbox={"boxstyle": "square,pad=0.1", "facecolor": c_ind, "edgecolor": "none"},
+                    zorder=5,
+                )
+            if imp[idx] >= min_label_pct:
                 ax_trend.text(
                     ind[idx] / 2.0 + imp[idx] / 2.0,
                     ys[idx],
