@@ -3,6 +3,7 @@
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.batch import batch_export_by_group, slugify
 from stplot.plots.choropleth import fmu_choropleth_map, small_multiple_maps
+from stplot.plots.criteria import criteria_ratio_plot, discharge_effect_chart
 from stplot.plots.domains import (
     discharge_impact_card,
     domain_summary_strip,
@@ -76,6 +77,8 @@ from stplot.plots.trend_detail import trend_forest_plot, trend_likelihood_bar
 from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 
 __all__ = [
+    "criteria_ratio_plot",
+    "discharge_effect_chart",
     "fmu_choropleth_map",
     "small_multiple_maps",
     "fmu_icon_array_card",

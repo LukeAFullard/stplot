@@ -144,8 +144,8 @@ def test_grade_transition_matrix(results, cfg) -> None:
 def test_summarise_pass_rate_and_coverage(results, cfg) -> None:
     cur = results[(results.Period == "2020-2025") & (results.npID == "DRP")]
     rate = stp.transform.summarise_pass_rate(cur, config=cfg)
-    assert set(rate.columns) == {FMU, "n", "n_pass", "pct_pass"}
-    assert rate["n"].sum() == 12
+    assert {FMU, "n", "n_pass", "pct_pass"} <= set(rate.columns)
+    assert rate["n"].sum() == 11  # the FilterOK=False row is not counted
     cov = stp.transform.build_monitoring_coverage(
         results[results.Period == "2020-2025"].iloc[1:], config=cfg
     )

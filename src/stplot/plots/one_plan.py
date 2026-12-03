@@ -19,7 +19,8 @@ from stplot.config import Config, ensure_config, resolve_column, resolve_palette
 from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
-from stplot.transform.filters import derive_pass_fail
+from stplot.transform.filters import _to_pass_bool, derive_pass_fail
+from stplot.transform.status import STATUS_INSUFFICIENT, STATUS_INTERIM, classify_data_status
 
 
 def _is_boolean_like(series: pd.Series) -> bool:
@@ -486,8 +487,12 @@ def compliance_dot_matrix(
 ) -> tuple[Figure, Axes]:
     """Plot a Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
 
-    Filled circles indicate Final results (``nOK == "OK"`` or ``interim_col == False``);
-    hollow ringed circles indicate Interim results (e.g., ``Insufficient data``).
+    Filled circles are Final results and hollow ringed circles Interim (preliminary)
+    results, classified from the ``filter_ok`` column by
+    :func:`stplot.transform.classify_data_status` (``nOK = "Final" / "Interim" /
+    "Insufficient"``, legacy ``"OK"``, or boolean ``FilterOK``). Insufficient results are
+    never shown as a pass or fail: they get a small grey dash. A boolean ``interim_col``
+    (True = interim) overrides the classification.
 
     ``result_col`` must hold Pass/Fail (or boolean / ``1``/``0``) values. To plot grade
     letters instead, pass ``pass_values`` (e.g. ``["A", "B"]``): those count as Pass and
@@ -549,6 +554,11 @@ def compliance_dot_matrix(
 
     has_interim_pass = False
     has_interim_fail = False
+    has_insufficient = False
+    status = None
+    if ok_col and ok_col in work.columns and interim_col is None:
+        status = classify_data_status(work[ok_col], config=cfg)
+        work["_stplot_status"] = status.to_numpy()
 
     with mpl_theme(cfg):
         if ax is None:
@@ -566,6 +576,18 @@ def compliance_dot_matrix(
             if s_val not in site_to_y or i_val not in ind_to_x:
                 continue
 
+            if status is not None and row["_stplot_status"] == STATUS_INSUFFICIENT:
+                has_insufficient = True
+                ax.scatter(
+                    ind_to_x[i_val],
+                    site_to_y[s_val],
+                    s=marker_size * 0.5,
+                    marker="_",
+                    color=cfg.theme.caption_color,
+                    linewidths=2.0,
+                    zorder=4,
+                )
+                continue
             raw_res = row[resolved_res]
             if pd.isna(raw_res):
                 continue
@@ -577,12 +599,10 @@ def compliance_dot_matrix(
                 is_pass = str(raw_res).strip().lower() in {"pass", "true", "1"}
 
             is_interim = False
-            if ok_col and ok_col in work.columns and pd.notna(row[ok_col]):
-                ok_val = row[ok_col]
-                if isinstance(ok_val, (bool, np.bool_)):
-                    is_interim = bool(ok_val) if interim_col else not bool(ok_val)
-                else:
-                    is_interim = str(ok_val).strip().upper() != "OK"
+            if status is not None:
+                is_interim = row["_stplot_status"] == STATUS_INTERIM
+            elif ok_col and ok_col in work.columns and pd.notna(row[ok_col]):
+                is_interim = bool(_to_pass_bool(row[ok_col]) is True)
 
             color = pass_color if is_pass else fail_color
             if is_interim:
@@ -683,6 +703,19 @@ def compliance_dot_matrix(
                 )
             )
 
+        if has_insufficient:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="_",
+                    color="w",
+                    label="Insufficient data",
+                    markeredgecolor=cfg.theme.caption_color,
+                    markeredgewidth=2.0,
+                    markersize=12,
+                )
+            )
         ax.legend(
             handles=handles,
             loc="upper left",

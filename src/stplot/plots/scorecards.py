@@ -26,6 +26,7 @@ from stplot.config import (
 from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
+from stplot.transform.filters import as_band_labels
 
 
 def _default_pass_set() -> set[str]:
@@ -915,7 +916,7 @@ def beeswarm_nof_plot(
     resolved_site = resolve_column(site_col, cfg, "site_id")
     validate_columns(df, [resolved_val], context="beeswarm_nof_plot")
 
-    work = df.copy()
+    work = as_band_labels(df.copy(), resolved_band)
     work["_val"] = pd.to_numeric(work[resolved_val], errors="coerce")
     work = work.dropna(subset=["_val"]).reset_index(drop=True)
     if work.empty:
@@ -1063,7 +1064,7 @@ def beeswarm_nof_plot(
         if present_bands:
             order = resolve_category_order(None, cfg, "state_bands")
             ordered = [b for b in order if b in present_bands] + [
-                b for b in sorted(present_bands) if b not in order
+                b for b in sorted(present_bands, key=str) if b not in order
             ]
             handles = [
                 plt.Line2D(

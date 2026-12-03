@@ -57,6 +57,8 @@ def _init_state() -> None:
         "prelim_df": None,
         "paired_df": None,
         "timeseries_df": None,
+        "discharge_df": None,
+        "stats_df": None,
         "boundary_gdf": None,
         "lookup_df": None,
         "report_figures": [],  # list of dicts: {id, slot, title, caption, png_bytes, kind}
@@ -181,19 +183,14 @@ def _load_example(preset: str) -> None:
     st.session_state["preset_name"] = bundle["preset"]
     st.session_state["config_dict"] = yaml.safe_load(str(bundle["config_yaml"]))
     df = bundle["state_df"]
-    if preset == "horizons_one_plan":
-        # The demo config maps state_band -> "PassFail"; derive it from the boolean
-        # SitePasses column (and nOK sufficiency flags) so every plot finds it.
-        demo_cfg = _get_config()
-        df = stp.transform.derive_pass_fail(
-            df,
-            passes_col="SitePasses",
-            ok_col="nOK",
-            out_col=demo_cfg.columns["state_band"],
-            config=demo_cfg,
-        )
     st.session_state["raw_df"] = df.copy()
+    if preset == "horizons_one_plan":
+        # Insufficient rows still carry a SitePasses value in One Plan outputs; blank it
+        # so it can never be counted as a pass or fail (the raw copy keeps it for QA).
+        df = stp.transform.mask_insufficient_results(df, config=_get_config())
     st.session_state["work_df"] = df.copy()
+    st.session_state["discharge_df"] = bundle.get("discharge_df")
+    st.session_state["stats_df"] = bundle.get("stats_df")
     st.session_state["prelim_df"] = None
     st.session_state["paired_df"] = bundle["paired_df"]
     st.session_state["timeseries_df"] = bundle["timeseries_df"]
@@ -283,6 +280,19 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             "`trend_timeseries` needs an observation time series (date + value columns). "
             "Upload one under Step 2 → Optional Auxiliary Files, or load the NPS-FM Demo."
         )
+    if spec.data_kind == "discharge" and st.session_state.get("discharge_df") is None:
+        return (
+            f"`{spec.name}` needs the One Plan discharge sheet. Load it in Step 2 → One Plan "
+            "workbook, or load the One Plan Demo."
+        )
+    if spec.name == "criteria_ratio_plot":
+        need = [cfg.columns.get(k) for k in ("state_value", "criteria_value", "attribute")]
+        if not all(c in cols for c in need):
+            return (
+                "`criteria_ratio_plot` needs each result's statistic and its own limit "
+                f"(columns {need[0]!r} / {need[1]!r}, config keys `state_value` / "
+                "`criteria_value`), e.g. One Plan TestStat / CriteriaValue."
+            )
     if spec.data_kind == "paired" and st.session_state["paired_df"] is None:
         return (
             f"`{spec.name}` needs paired upstream/downstream (or baseline/current) data. "
@@ -684,6 +694,70 @@ elif step == "2. Data & Merging":
                 except Exception as exc:
                     st.error(f"Period merge failed: {exc}")
 
+    with st.expander("One Plan workbook: discharge and summary-statistics sheets"):
+        st.caption(
+            "Horizons State workbooks also hold a **One Plan - Discharge** sheet "
+            "(`discharge_effect_chart`) and a **Summary Stats - All Sites** sheet "
+            "(`pivot_summary_stats`). Load them from the same workbook (several period files "
+            "are stacked with `merge_period_files`)."
+        )
+        up_wb = st.file_uploader(
+            "One Plan workbook(s)", type=["xlsx", "xls"], accept_multiple_files=True
+        )
+        wb1, wb2 = st.columns(2)
+        dis_sheet = wb1.text_input("Discharge sheet", value="One Plan - Discharge")
+        stats_sheet = wb2.text_input("Summary stats sheet", value="Summary Stats - All Sites")
+        if up_wb and st.button("Load Discharge & Summary Sheets"):
+            import tempfile
+
+            loaded = []
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                paths = []
+                for item in up_wb:
+                    p = Path(tmp_dir) / item.name
+                    p.write_bytes(item.getvalue())
+                    paths.append(p)
+                for key, sheet_name in (("discharge_df", dis_sheet), ("stats_df", stats_sheet)):
+                    try:
+                        st.session_state[key] = (
+                            stp.io.merge_period_files(paths, sheet_name=sheet_name, config=cfg)
+                            if len(paths) > 1
+                            else stp.io.read_results(paths[0], sheet_name=sheet_name)
+                        )
+                        loaded.append(f"{sheet_name}: {len(st.session_state[key]):,} rows")
+                    except Exception as exc:
+                        st.warning(f"Could not read sheet {sheet_name!r}: {exc}")
+            if loaded:
+                st.success("Loaded " + "; ".join(loaded))
+        dis_df_cur = st.session_state.get("discharge_df")
+        if dis_df_cur is not None:
+            st.markdown(
+                "**Discharge lookup** (`discharge_lookup_template` / `link_discharges`): "
+                "discharge names are not on the main sheet, so FMU, coordinates and the "
+                "receiving-water sites come from a lookup you fill in once."
+            )
+            lk1, lk2 = st.columns(2)
+            try:
+                tmpl = stp.transform.discharge_lookup_template(dis_df_cur, config=cfg)
+                _download_button(
+                    "Download blank discharge lookup (.csv)",
+                    data=tmpl.to_csv(index=False),
+                    file_name="discharge_lookup.csv",
+                    mime="text/csv",
+                    container=lk1,
+                )
+            except Exception as exc:
+                lk1.error(str(exc))
+            up_dlk = lk2.file_uploader("Filled discharge lookup", type=["csv", "xlsx"])
+            if up_dlk is not None and lk2.button("Link Discharges"):
+                try:
+                    st.session_state["discharge_df"] = stp.transform.link_discharges(
+                        dis_df_cur, _read_uploaded_table(up_dlk), on_missing="keep", config=cfg
+                    )
+                    st.success("Linked discharge lookup columns.")
+                except Exception as exc:
+                    st.error(str(exc))
+
     st.divider()
     st.subheader("Optional Auxiliary Files")
     ac1, ac2, ac3, ac4 = st.columns(4)
@@ -773,6 +847,121 @@ elif step == "3. QA & Prep":
             st.caption(
                 f"Separated preliminary records: {len(st.session_state['prelim_df']):,} rows"
             )
+        f_ok = cfg.columns.get("filter_ok")
+        if f_ok in df.columns:
+            parts = stp.transform.split_by_data_status(df, config=cfg)
+            st.caption(
+                "Data status (`classify_data_status`): "
+                + " · ".join(f"{k} {len(v):,}" for k, v in parts.items())
+                + ". Interim results are shown as preliminary; Insufficient results are "
+                "never counted as a pass or fail."
+            )
+            if st.button("Blank Results on Insufficient Rows (`mask_insufficient_results`)"):
+                try:
+                    st.session_state["work_df"] = stp.transform.mask_insufficient_results(
+                        df, config=cfg
+                    )
+                    st.success(f"Blanked results on {len(parts['Insufficient']):,} rows.")
+                except Exception as exc:
+                    st.error(str(exc))
+            if st.button("Add DataStatus Column (`add_data_status`)"):
+                st.session_state["work_df"] = stp.transform.add_data_status(df, config=cfg)
+                st.success("Added `DataStatus` (Final / Interim / Insufficient).")
+
+        st.subheader("Row-Level Data Checks (`find_data_issues`)")
+        st.caption(
+            "Pass flag vs statistic and limit, plausible ranges, over-range placeholder "
+            "values, sample years longer than the period, Insufficient rows with results, "
+            "untrimmed text and shared labels. Runs on the data as loaded."
+        )
+        if st.button("Find Data Issues"):
+            raw = st.session_state.get("raw_df")
+            src = raw if raw is not None else df
+            try:
+                issues = stp.transform.find_data_issues(src, config=cfg)
+                st.session_state["data_issues"] = issues
+            except Exception as exc:
+                st.error(str(exc))
+        issues_df = st.session_state.get("data_issues")
+        if issues_df is not None:
+            if issues_df.empty:
+                st.success("No row-level issues found.")
+            else:
+                st.dataframe(
+                    stp.transform.summarise_data_issues(issues_df), use_container_width=True
+                )
+                st.dataframe(issues_df.astype({"Value": str}), use_container_width=True, height=260)
+                _download_button(
+                    "Download issues (.csv)",
+                    data=issues_df.to_csv(index=False),
+                    file_name="data_issues.csv",
+                    mime="text/csv",
+                )
+
+        frames = {"Main results": df}
+        for key, name in (("discharge_df", "Discharge"), ("stats_df", "Summary stats")):
+            if st.session_state.get(key) is not None:
+                frames[name] = st.session_state[key]
+        if len(frames) > 1 and st.button("Compare Status Labels Across Sheets"):
+            vocab = stp.transform.audit_status_vocabulary(frames, config=cfg)
+            st.dataframe(vocab, use_container_width=True)
+            styles = vocab.groupby("Table")["Vocabulary"].agg(lambda v: sorted(set(v)))
+            if styles.map(tuple).nunique() > 1:
+                st.warning(
+                    "Sheets use different data-status vocabularies: "
+                    + "; ".join(f"{t}: {', '.join(v)}" for t, v in styles.items())
+                )
+
+        st.subheader("Criteria, Labels & Site Coverage")
+        cc1, cc2, cc3 = st.columns(3)
+        if cc1.button("Infer Directions from Criteria (`infer_indicator_directions`)"):
+            try:
+                dirs = stp.transform.infer_indicator_directions(df, config=cfg)
+                st.dataframe(
+                    pd.DataFrame(
+                        {
+                            "Indicator": list(dirs),
+                            "From criteria": list(dirs.values()),
+                            "In config": [cfg.indicator_directions.get(k, "—") for k in dirs],
+                        }
+                    ),
+                    use_container_width=True,
+                )
+            except Exception as exc:
+                st.error(str(exc))
+        if cc2.button("Make Labels Unique (`disambiguate_labels`)"):
+            try:
+                st.session_state["work_df"] = stp.transform.disambiguate_labels(df, config=cfg)
+                st.success("Trimmed labels and suffixed labels shared by several criteria.")
+            except Exception as exc:
+                st.error(str(exc))
+        if cc3.button("Site × Period Presence (`build_site_period_presence`)"):
+            try:
+                st.dataframe(
+                    stp.transform.build_site_period_presence(df, config=cfg),
+                    use_container_width=True,
+                )
+            except Exception as exc:
+                st.error(str(exc))
+        p_col3 = cfg.columns.get("period")
+        if p_col3 in df.columns and df[p_col3].nunique() > 1:
+            per_opts3 = sorted(df[p_col3].dropna().astype(str).unique().tolist())
+            keep_per = st.multiselect(
+                "Keep only sites present in all of these periods (`filter_consistent_sites`)",
+                per_opts3,
+                default=[per_opts3[0], per_opts3[-1]],
+            )
+            if keep_per and st.button("Apply Consistent-Site Filter"):
+                try:
+                    st.session_state["work_df"] = stp.transform.filter_consistent_sites(
+                        df, periods=keep_per, config=cfg
+                    )
+                    st.success(
+                        f"Kept {st.session_state['work_df'][cfg.columns['site_id']].nunique()} "
+                        "sites present in every selected period."
+                    )
+                except Exception as exc:
+                    st.error(str(exc))
 
     with t2:
         st.subheader("Filter Sites (`filter_sites`)")
@@ -1045,6 +1234,8 @@ elif step == "4. Plots & Maps":
 
     # Pick source DataFrame based on data_kind
     plot_df = df
+    if spec.data_kind == "discharge" and st.session_state.get("discharge_df") is not None:
+        plot_df = st.session_state["discharge_df"]
     if spec.data_kind == "paired" and st.session_state["paired_df"] is not None:
         use_paired = st.checkbox("Use uploaded/demo Paired u/s–d/s dataset", value=True)
         if use_paired:
@@ -1075,6 +1266,41 @@ elif step == "4. Plots & Maps":
         )
         if pick_ind != "(All)":
             plot_df = plot_df[plot_df[ind_col].astype(str) == pick_ind]
+    # One Plan: one variable can have several criteria (E. coli bathing / year-round /
+    # stock drinking water). Most templates need one row per site, so pick one criterion.
+    attr_col = cfg.columns.get("attribute")
+    pick_crit = None
+    if (
+        pick_ind not in (None, "(All)")
+        and attr_col
+        and attr_col != ind_col
+        and attr_col in plot_df.columns
+        and not groups_by_indicator(spec)
+        and plot_df[attr_col].nunique() > 1
+    ):
+        crit_opts = sorted(plot_df[attr_col].dropna().astype(str).unique().tolist())
+        lab_col = cfg.columns.get("attribute_label")
+        crit_labels = (
+            plot_df.dropna(subset=[attr_col])
+            .astype({attr_col: str})
+            .groupby(attr_col)[lab_col]
+            .first()
+            .map(lambda v: stp.config.resolve_label(" ".join(str(v).split()), cfg))
+            .to_dict()
+            if lab_col in plot_df.columns
+            else {}
+        )
+        pick_crit = st.selectbox(
+            "Slice by Criterion",
+            ["(All)", *crit_opts],
+            index=1,
+            format_func=lambda c: crit_labels.get(c, c),
+            key=f"slice_crit_{spec.name}_{pick_ind}",
+            help=f"{pick_ind} has several criteria; most plots need one row per site.",
+        )
+        if pick_crit != "(All)":
+            plot_df = plot_df[plot_df[attr_col].astype(str) == pick_crit]
+            pick_ind = crit_labels.get(pick_crit, pick_crit)
     if per_col in plot_df.columns and spec.name not in (
         "grade_matrix",
         "grade_summary_over_time",
@@ -1327,6 +1553,21 @@ elif step == "4. Plots & Maps":
                 default=default_pass,
                 key=f"pass_values_{spec.name}",
             )
+
+    if spec.name == "site_report_card":
+        # One Plan: a variable can have several criteria; label card rows by criterion.
+        ind_c4 = kwargs.get("indicator_col") or cfg.columns.get("indicator")
+        for alt_key in ("attribute_label", "attribute"):
+            alt = cfg.columns.get(alt_key)
+            if (
+                ind_c4 in plot_df.columns
+                and plot_df[ind_c4].duplicated().any()
+                and alt in plot_df.columns
+                and not plot_df[alt].duplicated().any()
+            ):
+                kwargs["indicator_col"] = alt
+                st.caption(f"Several criteria per indicator: card rows use `{alt}`.")
+                break
 
     if spec.name in ("grade_transition_heatmap", "grade_shift_strip"):
         per_c4 = cfg.columns.get("period")
@@ -1756,6 +1997,9 @@ elif step == "5. Summary Tables":
             "build_attribute_band_table",
             "build_trend_likelihood_table",
             "build_grade_transition_matrix",
+            "build_site_period_presence",
+            "find_data_issues",
+            "pivot_summary_stats",
         ],
     )
     top_n = st.number_input(
@@ -1818,6 +2062,13 @@ elif step == "5. Summary Tables":
             "`build_trend_likelihood_table` needs a trend likelihood column "
             f"(`{cfg.columns.get('trend_confidence')}`, config key `trend_confidence`)."
         )
+    elif table_choice == "pivot_summary_stats" and st.session_state.get("stats_df") is None:
+        table_missing = (
+            "`pivot_summary_stats` needs the One Plan summary-statistics sheet: load it in "
+            "Step 2 → One Plan workbook, or load the One Plan Demo."
+        )
+    elif table_choice == "build_site_period_presence" and p_col_t not in df.columns:
+        table_missing = f"Period column `{p_col_t}` not found in the active data."
     elif table_choice == "build_fmu_vs_region_table" and "fmu" not in table_kwargs:
         table_missing = f"Zone/FMU column `{z_col_t}` not found in the active data."
     if table_missing:
@@ -1826,7 +2077,15 @@ elif step == "5. Summary Tables":
     if st.button("Build Table", type="primary", disabled=bool(table_missing)):
         try:
             fn = getattr(stp.transform, table_choice)
-            if table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
+            if table_choice == "pivot_summary_stats":
+                tbl_df = fn(st.session_state["stats_df"], config=cfg)
+            elif table_choice == "find_data_issues":
+                raw_t = st.session_state.get("raw_df")
+                tbl_df = fn(raw_t if raw_t is not None else df, config=cfg)
+                tbl_df = tbl_df.astype({"Value": str})
+            elif table_choice == "build_site_period_presence":
+                tbl_df = fn(df, config=cfg)
+            elif table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
                 res = fn(df, n=int(top_n), config=cfg)
                 tbl_df = (
                     pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res

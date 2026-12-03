@@ -25,6 +25,7 @@ from stplot.theme.colors import category_hatches
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.categories import order_categories
 from stplot.transform.columns import validate_columns
+from stplot.transform.filters import as_band_labels
 from stplot.transform.zones import summarise_by_group
 
 
@@ -95,7 +96,7 @@ def state_band_bar(
     )
     # Keep only categories with at least one non-zero value while preserving canonical order
     active_cols = [c for c in summary.columns if summary[c].sum() > 0]
-    summary = summary[active_cols]
+    summary = summary.loc[:, active_cols]
 
     colors = [resolved_palette.get(str(col), "#999999") for col in summary.columns]
 
@@ -185,6 +186,7 @@ def horizontal_proportion_bar(
     resolved_group = resolve_column(group_col, cfg, "site_id")
     validate_columns(df, [resolved_group, category_col], context="horizontal_proportion_bar")
 
+    df = as_band_labels(df, category_col)
     counts = pd.crosstab(df[resolved_group], df[category_col])
     if palette is not None:
         resolved_palette = dict(palette)
@@ -206,7 +208,7 @@ def horizontal_proportion_bar(
         palette_keys = [k for k in resolved_palette if k in counts.columns]
         extras = [c for c in counts.columns if c not in palette_keys]
         order = [*palette_keys, *extras]
-    counts = counts[order]
+    counts = counts.loc[:, order]
 
     totals = counts.sum(axis=1)
     pcts = counts.div(totals.replace(0, pd.NA), axis=0).mul(100.0).fillna(0.0)
@@ -312,6 +314,8 @@ def state_distribution_plot(
     resolved_band = band_col if band_col is not None else cfg.columns.get("state_band")
     resolved_palette = resolve_palette(palette, cfg, "state_bands")
     work = df.dropna(subset=[resolved_group, resolved_val]).copy()
+    work = as_band_labels(work, resolved_band, missing_label="Not assessed")
+    resolved_palette = {"Not assessed": "#d9d9d9", **resolved_palette}
 
     with mpl_theme(cfg):
         if ax is None:

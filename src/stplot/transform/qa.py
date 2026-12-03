@@ -9,22 +9,20 @@ from typing import Any
 import pandas as pd
 
 from stplot.config import Config, ensure_config, resolve_column
-
-_DEFAULT_OK_VALUES = {"TRUE", "T", "1", "OK", "YES", "PASS", "VALID"}
+from stplot.transform.status import STATUS_FINAL, classify_data_status
 
 
 def _is_ok_mask(
-    series: pd.Series, ok_values: tuple[Any, ...] | list[Any] | None = None
+    series: pd.Series,
+    ok_values: tuple[Any, ...] | list[Any] | None = None,
+    config: str | Path | Config | None = None,
 ) -> pd.Series:
-    """Return boolean mask identifying full/sufficient records (FilterOK=True or nOK='OK')."""
-    if ok_values is not None:
-        ok_set = {str(v).strip().upper() for v in ok_values}
-        return series.notna() & series.astype(str).str.strip().str.upper().isin(ok_set)
+    """Return a boolean mask of Final (full / sufficient) records.
 
-    if pd.api.types.is_bool_dtype(series):
-        return series.fillna(False).astype(bool)
-
-    return series.notna() & series.astype(str).str.strip().str.upper().isin(_DEFAULT_OK_VALUES)
+    Uses :func:`stplot.transform.classify_data_status`, so ``FilterOK=True``, ``nOK="OK"``
+    and ``nOK="Final"`` are all full results.
+    """
+    return classify_data_status(series, ok_values=ok_values, config=config) == STATUS_FINAL
 
 
 def split_full_and_preliminary(
@@ -36,9 +34,11 @@ def split_full_and_preliminary(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split a results DataFrame into ``(full_df, preliminary_df)`` by data sufficiency.
 
-    Supports both NZ NPS-FM (``FilterOK`` boolean/string) and Horizons One Plan
-    (``nOK == "OK"`` vs ``"Insufficient data"`` / ``"Insufficient FLOW data"``), without
-    silently dropping preliminary records.
+    Full rows are those classed ``"Final"`` by :func:`stplot.transform.classify_data_status`
+    (``FilterOK=True``, One Plan ``nOK = "Final"`` or legacy ``"OK"``). Everything else
+    (``Interim`` and ``Insufficient``) goes to the preliminary frame, so no record is
+    silently dropped. Use :func:`stplot.transform.split_by_data_status` to separate Interim
+    from Insufficient.
 
     Args:
         df: Input results DataFrame (not mutated).
@@ -62,7 +62,7 @@ def split_full_and_preliminary(
             f"Available columns: [{available}]."
         )
 
-    mask = _is_ok_mask(df[r_filter], ok_values=ok_values)
+    mask = _is_ok_mask(df[r_filter], ok_values=ok_values, config=cfg)
     full_df = df.loc[mask].copy().reset_index(drop=True)
     prelim_df = df.loc[~mask].copy().reset_index(drop=True)
     return full_df, prelim_df
@@ -87,6 +87,9 @@ class AuditReport:
     n_missing_coords: int = 0
     unmapped_labels: list[str] = field(default_factory=list)
     unmapped_directions: list[str] = field(default_factory=list)
+    status_counts: dict[str, int] = field(default_factory=dict)
+    unrecognised_status_values: list[str] = field(default_factory=list)
+    issue_counts: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -112,6 +115,9 @@ class AuditReport:
             "n_missing_coords": self.n_missing_coords,
             "unmapped_labels": list(self.unmapped_labels),
             "unmapped_directions": list(self.unmapped_directions),
+            "status_counts": dict(self.status_counts),
+            "unrecognised_status_values": list(self.unrecognised_status_values),
+            "issue_counts": dict(self.issue_counts),
             "warnings": list(self.warnings),
         }
 
@@ -128,6 +134,15 @@ class AuditReport:
                 "Preliminary / Insufficient",
                 f"{self.n_preliminary:,}" if self.filter_col else "Not checked",
             ),
+            (
+                "Final / Interim / Insufficient",
+                " / ".join(
+                    f"{self.status_counts.get(k, 0):,}"
+                    for k in ("Final", "Interim", "Insufficient")
+                )
+                if self.status_counts
+                else "Not checked",
+            ),
             ("Duplicate Key Rows", f"{self.n_duplicates:,}"),
             ("Unassigned / Missing FMUs", f"{self.n_unassigned_zones:,}"),
             ("Missing Coordinates (X/Y)", f"{self.n_missing_coords:,}"),
@@ -138,6 +153,12 @@ class AuditReport:
             (
                 "Unmapped Indicator Directions",
                 ", ".join(self.unmapped_directions) if self.unmapped_directions else "None",
+            ),
+            (
+                "Data Issues (find_data_issues)",
+                ", ".join(f"{k}: {v:,}" for k, v in self.issue_counts.items())
+                if self.issue_counts
+                else "None",
             ),
         ]
         return pd.DataFrame(rows, columns=["Check", "Result"])
@@ -177,14 +198,20 @@ def audit_results_data(
     filter_col: str | None = None,
     x_col: str | None = None,
     y_col: str | None = None,
+    attribute_col: str | None = None,
     ok_values: tuple[Any, ...] | list[Any] | None = None,
+    check_issues: bool = True,
     config: str | Path | Config | None = None,
 ) -> AuditReport:
     """Run a non-mutating pre-flight QA audit on a state or trends results DataFrame.
 
-    Checks schema completeness, Full vs Preliminary data sufficiency (``FilterOK`` / ``nOK``),
-    duplicate `(site, indicator, period)` rows, unassigned FMUs/zones, missing coordinates,
-    and indicator codes missing from ``config.labels`` or ``config.indicator_directions``.
+    Checks schema completeness, data sufficiency (Final / Interim / Insufficient from
+    ``FilterOK`` / ``nOK``, including unrecognised status labels), duplicate
+    ``(site, indicator[, attribute], period)`` rows, unassigned FMUs/zones, missing
+    coordinates, indicator codes missing from ``config.labels`` or
+    ``config.indicator_directions`` (directions are also inferred from a ``below_passes``
+    column when present), and, with ``check_issues``, the row-level checks of
+    :func:`stplot.transform.find_data_issues` (counts in ``issue_counts``).
 
     Returns:
         An :class:`AuditReport` instance with ``.summary_text()``, ``.to_dataframe()``,
@@ -205,6 +232,7 @@ def audit_results_data(
     r_filter = _opt_col(filter_col, "filter_ok")
     r_x = _opt_col(x_col, "x")
     r_y = _opt_col(y_col, "y")
+    r_attr = _opt_col(attribute_col, "attribute")
 
     # 1. Missing required columns
     missing_cols: list[str] = []
@@ -218,6 +246,8 @@ def audit_results_data(
 
     # 2. Full vs Preliminary split
     n_rows = len(df)
+    status_counts: dict[str, int] = {}
+    unrecognised: list[str] = []
     n_full = n_rows
     n_prelim = 0
     pct_full = 100.0 if n_rows > 0 else 0.0
@@ -226,7 +256,7 @@ def audit_results_data(
 
     if r_filter and r_filter in df.columns:
         used_filter = r_filter
-        mask = _is_ok_mask(df[r_filter], ok_values=ok_values)
+        mask = _is_ok_mask(df[r_filter], ok_values=ok_values, config=cfg)
         n_full = int(mask.sum())
         n_prelim = int((~mask).sum())
         pct_full = (100.0 * n_full / n_rows) if n_rows > 0 else 0.0
@@ -237,9 +267,24 @@ def audit_results_data(
                 f"{n_prelim:,} preliminary/insufficient row(s) found in '{r_filter}' "
                 f"({100.0 - pct_full:.1f}%). Use split_full_and_preliminary() before plotting."
             )
+        from stplot.transform.status import _norm, status_lookup
+
+        status = classify_data_status(df[r_filter], ok_values=ok_values, config=cfg)
+        status_counts = {k: int(v) for k, v in status.value_counts().items()}
+        if ok_values is None:
+            lookup = status_lookup(cfg)
+            unrecognised = sorted({str(v) for v in df[r_filter].dropna() if _norm(v) not in lookup})
+            if unrecognised:
+                warnings.append(
+                    f"Unrecognised data-status value(s) in '{r_filter}' treated as "
+                    f"Insufficient: {unrecognised[:10]}. Add them to config.status_values."
+                )
 
     # 3. Duplicate key rows
-    dup_keys = [c for c in (r_site, r_ind, r_period) if c and c in df.columns]
+    # One indicator can have several criteria (One Plan E. coli has 6), so the attribute
+    # column is part of the key when present.
+    dup_keys = [c for c in (r_site, r_ind, r_attr, r_period) if c and c in df.columns]
+    dup_keys = list(dict.fromkeys(dup_keys))
     n_dups = int(df.duplicated(subset=dup_keys, keep=False).sum()) if len(dup_keys) >= 2 else 0
     if n_dups > 0:
         warnings.append(f"{n_dups:,} duplicate row(s) detected on {dup_keys}.")
@@ -271,10 +316,47 @@ def audit_results_data(
         dir_keys = {k.lower() for k in cfg.indicator_directions}
         unmapped_labels = [i for i in inds if i.lower() not in lbl_keys]
         unmapped_dirs = [i for i in inds if i.lower() not in dir_keys]
+        r_below = cfg.columns.get("below_passes")
+        if r_below and r_below in df.columns:
+            from stplot.transform.checks import infer_indicator_directions
+
+            inferred = infer_indicator_directions(
+                df, indicator_col=r_ind, below_passes_col=r_below, config=cfg
+            )
+            conflicts = [
+                f"{k} (config {cfg.indicator_directions[k]}, criteria {v})"
+                for k, v in inferred.items()
+                if k in cfg.indicator_directions and v != cfg.indicator_directions[k]
+            ]
+            if conflicts:
+                warnings.append(
+                    f"Indicator direction(s) disagree with the criteria's {r_below}: {conflicts}"
+                )
+            unmapped_dirs = [i for i in unmapped_dirs if inferred.get(i) in (None, "mixed")]
         if unmapped_dirs:
             warnings.append(
                 f"Indicator(s) not in config.indicator_directions (defaulting to lower_is_better): "
                 f"{unmapped_dirs}"
+            )
+
+    issue_counts: dict[str, int] = {}
+    if check_issues:
+        from stplot.transform.checks import find_data_issues
+
+        issues = find_data_issues(
+            df,
+            site_col=r_site,
+            indicator_col=r_ind,
+            period_col=r_period,
+            filter_col=r_filter,
+            config=cfg,
+        )
+        issue_counts = {str(k): int(v) for k, v in issues["Issue"].value_counts().items()}
+        serious = issues[issues["Severity"] != "info"]["Issue"].value_counts()
+        if not serious.empty:
+            warnings.append(
+                "Data issues found (run find_data_issues() for the rows): "
+                + ", ".join(f"{k} ({v})" for k, v in serious.items())
             )
 
     return AuditReport(
@@ -293,5 +375,8 @@ def audit_results_data(
         n_missing_coords=n_missing_coords,
         unmapped_labels=unmapped_labels,
         unmapped_directions=unmapped_dirs,
+        status_counts=status_counts,
+        unrecognised_status_values=unrecognised,
+        issue_counts=issue_counts,
         warnings=warnings,
     )

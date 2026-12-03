@@ -73,6 +73,14 @@ class Config:
     # and National Bottom Lines, e.g. {"NO3N": 6.9}. Used by threshold-aware templates.
     band_thresholds: dict[str, dict[str, list[float]]] = field(default_factory=dict)
     bottom_lines: dict[str, float] = field(default_factory=dict)
+    # Data-sufficiency vocabulary: raw filter_ok values per class ("final" / "interim" /
+    # "insufficient"), matched case-insensitively. See stplot.transform.classify_data_status.
+    status_values: dict[str, list[str]] = field(default_factory=dict)
+    # Plausible value range per indicator for QA, e.g. {"Fils": {"min": 0, "max": 100}};
+    # "allow_zero": false flags zeros (e.g. clarity, DO saturation).
+    valid_ranges: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Placeholder / over-range values per indicator flagged by QA, e.g. {"Ecoli": [241960]}.
+    sentinel_values: dict[str, list[float]] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
@@ -99,6 +107,15 @@ class Config:
                 for ind, bands in data.get("band_thresholds", {}).items()
             },
             bottom_lines={str(k): float(v) for k, v in data.get("bottom_lines", {}).items()},
+            status_values={
+                str(k).lower(): [str(x) for x in (v or [])]
+                for k, v in data.get("status_values", {}).items()
+            },
+            valid_ranges={str(k): dict(v or {}) for k, v in data.get("valid_ranges", {}).items()},
+            sentinel_values={
+                str(k): [float(x) for x in (v or [])]
+                for k, v in data.get("sentinel_values", {}).items()
+            },
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
@@ -140,6 +157,15 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **override.get("band_thresholds", {}),
         },
         "bottom_lines": {**base.get("bottom_lines", {}), **override.get("bottom_lines", {})},
+        "status_values": {
+            **base.get("status_values", {}),
+            **override.get("status_values", {}),
+        },
+        "valid_ranges": {**base.get("valid_ranges", {}), **override.get("valid_ranges", {})},
+        "sentinel_values": {
+            **base.get("sentinel_values", {}),
+            **override.get("sentinel_values", {}),
+        },
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }
@@ -270,7 +296,11 @@ def resolve_label(
     """Resolve a human-readable display label (including macrons) for a raw code/name."""
     if overrides and value in overrides:
         return overrides[value]
-    return config.labels.get(value, value)
+    if value in config.labels:
+        return config.labels[value]
+    # Tolerate stray whitespace in source labels (e.g. "Ammoniacal-N (Mean) ").
+    stripped = " ".join(str(value).split()) if isinstance(value, str) else value
+    return config.labels.get(stripped, stripped)
 
 
 # Human-readable axis / legend titles for configured column roles, in priority order

@@ -362,8 +362,9 @@ def create_one_plan_report_template(
         Per-FMU overview, conditional per-domain subsections (``fmu.rivers_soe``,
         ``fmu.rivers_impact``, ``fmu.lakes``, ``fmu.estuaries``, ``fmu.coastal``,
         ``fmu.discharges``), and WMS subzone compliance table.
-      - **Appendix**: Data Sufficiency (``nOK``: ``OK`` vs ``Insufficient data`` /
-        ``Insufficient FLOW data``) & appended summary tables.
+      - **Appendix**: Data Sufficiency (``nOK``: ``Final`` / ``Interim`` /
+        ``Insufficient``, with flow-limited results counted as Final) & appended
+        summary tables.
 
     Returns:
         Resolved :class:`pathlib.Path` to the written ``.docx`` template.
@@ -479,6 +480,14 @@ def create_one_plan_report_template(
     # Appendix
     doc.add_page_break()
     _add_h1(doc, "Appendix — Data Sufficiency (nOK) & Regional Tables", accent_rgb)
+    doc.add_paragraph(
+        "Each result is classed by data sufficiency (nOK). Final results have the "
+        "required number of samples and are counted in compliance summaries; results "
+        "where the flow record was insufficient (FlowOK = False) are still Final. Interim "
+        "results do not yet have the full record and are reported as preliminary (hollow "
+        "markers, separate tables). Insufficient results are not assessed and are never "
+        "counted as a pass or fail."
+    )
     doc.add_paragraph("{{ data_sufficiency_notes }}")
 
     doc.save(str(out_path))

@@ -86,45 +86,59 @@ def build_data_sufficiency_table(
     *,
     group_col: str | None = None,
     filter_col: str | None = None,
+    flow_col: str | None = None,
     total_label: str = "Whole Region",
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
-    """Cross-tabulate data sufficiency (``nOK`` / ``FilterOK``) counts by group with ``% Full``.
+    """Count Final / Interim / Insufficient results by group, with ``% Full``.
 
-    Ideal for report appendices showing exact counts of ``OK``, ``Insufficient data``,
-    and ``Insufficient FLOW data`` per FMU or per indicator.
+    Raw sufficiency labels (``nOK`` = Final / Interim / Insufficient, legacy ``OK`` /
+    ``Insufficient data``, or boolean ``FilterOK``) are mapped to the three canonical
+    classes with :func:`stplot.transform.classify_data_status`, so tables from old and new
+    result files line up. If a flow-sufficiency column is present (``flow_col``, config key
+    ``"flow_ok"``, e.g. One Plan ``FlowOK``), a ``Flow-limited`` column counts results
+    whose flow record was insufficient (these still count as Final).
+
+    Required columns (config keys): ``group_col`` (``"zone"``, falling back to ``"fmu"``)
+    and ``filter_col`` (``"filter_ok"``).
 
     Returns:
-        Summary ``pd.DataFrame`` with one row per group plus a ``Whole Region`` total row.
+        DataFrame with ``Group``, ``Final``, ``Interim``, ``Insufficient``, optional
+        ``Flow-limited``, ``Total`` and ``% Full``, plus a ``total_label`` row.
     """
+    from stplot.transform.filters import _to_pass_bool
+    from stplot.transform.status import DATA_STATUS_LEVELS, STATUS_FINAL, classify_data_status
+
     cfg = ensure_config(config)
     r_group = resolve_column(group_col, cfg, "zone")
     if r_group not in df.columns and cfg.columns.get("fmu") in df.columns:
         r_group = cfg.columns["fmu"]
     r_filter = resolve_column(filter_col, cfg, "filter_ok")
     validate_columns(df, [r_group, r_filter], context="build_data_sufficiency_table")
+    r_flow = flow_col or cfg.columns.get("flow_ok")
 
     work = df.copy()
     work["_grp"] = (
         work[r_group].fillna("Unassigned").astype(str).map(lambda g: resolve_label(g, cfg))
     )
-    work["_status"] = work[r_filter].fillna("Missing").astype(str)
-    work["_ok"] = _is_ok_mask(work[r_filter])
+    work["_status"] = classify_data_status(work[r_filter], config=cfg)
+    work["_ok"] = work["_status"] == STATUS_FINAL
 
-    ct = pd.crosstab(work["_grp"], work["_status"])
-    # Put OK/True first if present
-    preferred = [c for c in ("OK", "True", "TRUE", "1") if c in ct.columns]
-    others = [c for c in ct.columns if c not in preferred]
-    ct = ct[preferred + sorted(others)]
-
-    ct["Total"] = ct.sum(axis=1)
+    ct = pd.crosstab(work["_grp"], work["_status"]).reindex(
+        columns=DATA_STATUS_LEVELS, fill_value=0
+    )
+    count_cols = list(DATA_STATUS_LEVELS)
+    if r_flow and r_flow in work.columns:
+        flow_bad = work[r_flow].map(_to_pass_bool).eq(False)
+        ct["Flow-limited"] = work.assign(_f=flow_bad).groupby("_grp")["_f"].sum().astype(int)
+        count_cols.append("Flow-limited")
+    ct.columns.name = None
+    ct["Total"] = ct[list(DATA_STATUS_LEVELS)].sum(axis=1)
     ok_by_grp = work.groupby("_grp")["_ok"].mean().reindex(ct.index) * 100.0
     ct["% Full"] = ok_by_grp.map(lambda v: f"{v:.1f}%")
 
-    # Append Whole Region total row
-    tot_row: dict[str, object] = {c: int(ct[c].sum()) for c in preferred + sorted(others)}
-    tot_n = int(ct["Total"].sum())
-    tot_row["Total"] = tot_n
+    tot_row: dict[str, object] = {c: int(ct[c].sum()) for c in count_cols}
+    tot_row["Total"] = int(ct["Total"].sum())
     tot_pct = (100.0 * float(work["_ok"].mean())) if len(work) > 0 else 0.0
     tot_row["% Full"] = f"{tot_pct:.1f}%"
 

@@ -1,0 +1,432 @@
+"""Criterion-relative templates for One Plan style results with site-specific limits.
+
+One Plan limits vary by site (DRP has three different limits), so a single set of band
+edges per indicator does not fit. These templates express each result relative to its
+own limit instead.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+
+from stplot.config import Config, ensure_config, resolve_column, resolve_label
+from stplot.theme.mpl import mpl_theme
+from stplot.transform.columns import validate_columns
+from stplot.transform.filters import _to_pass_bool
+from stplot.transform.status import (
+    STATUS_FINAL,
+    STATUS_INSUFFICIENT,
+    STATUS_INTERIM,
+    classify_data_status,
+)
+
+
+def _pass_fail_colors(cfg: Config) -> tuple[str, str]:
+    pal = cfg.palettes.get("state_bands", {})
+    return pal.get("Pass", "#2e8b57"), pal.get("Fail", "#d95f59")
+
+
+def _status_series(df: pd.DataFrame, filter_col: str | None, cfg: Config) -> pd.Series:
+    col = filter_col or cfg.columns.get("filter_ok")
+    if col and col in df.columns:
+        return classify_data_status(df[col], config=cfg)
+    return pd.Series(STATUS_FINAL, index=df.index)
+
+
+def criteria_ratio_plot(
+    df: pd.DataFrame,
+    *,
+    value_col: str | None = None,
+    criteria_col: str | None = None,
+    below_passes_col: str | None = None,
+    site_col: str | None = None,
+    attribute_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    mode: str = "auto",
+    max_rows: int = 40,
+    show_interim: bool = True,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Each result as a multiple of its own limit (log scale; values above 1 fail).
+
+    The ratio is ``value / limit`` for criteria where lower is better
+    (``below_passes`` True) and ``limit / value`` where higher is better (clarity, MCI,
+    DO saturation), so "2×" always means twice as far from compliance as the limit
+    allows. Dots are coloured by the reported pass flag (``result_col``), hollow for
+    Interim results; Insufficient results are left out and counted in a note.
+
+    ``mode="site"`` (one attribute): one row per site, sorted. ``mode="criteria"``: one
+    row per attribute with a dot per site. ``"auto"`` picks ``"site"`` for one attribute.
+
+    Required columns (config keys): ``value_col`` (``"state_value"``), ``criteria_col``
+    (``"criteria_value"``), ``site_col`` (``"site_id"``), ``attribute_col``
+    (``"attribute"``); ``below_passes_col`` (``"below_passes"``), ``result_col``
+    (``"state_band"``) and ``filter_col`` (``"filter_ok"``) are used when present.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+
+    Raises:
+        ValueError: If no rows have a positive value and limit, or ``mode`` is unknown.
+    """
+    cfg = ensure_config(config)
+    r_val = resolve_column(value_col, cfg, "state_value")
+    r_crit = resolve_column(criteria_col, cfg, "criteria_value")
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_attr = resolve_column(attribute_col, cfg, "attribute")
+    validate_columns(df, [r_val, r_crit, r_site, r_attr], context="criteria_ratio_plot")
+    r_below = below_passes_col or cfg.columns.get("below_passes")
+    r_res = result_col or cfg.columns.get("state_band")
+    label_col = cfg.columns.get("attribute_label")
+
+    work = df.copy()
+    work["_status"] = _status_series(work, filter_col, cfg).to_numpy()
+    n_insufficient = int((work["_status"] == STATUS_INSUFFICIENT).sum())
+    keep = work["_status"] != STATUS_INSUFFICIENT
+    if not show_interim:
+        keep &= work["_status"] != STATUS_INTERIM
+    work = work[keep]
+    v = pd.to_numeric(work[r_val], errors="coerce")
+    c = pd.to_numeric(work[r_crit], errors="coerce")
+    lower_better = (
+        work[r_below].map(_to_pass_bool).fillna(True).astype(bool)
+        if r_below and r_below in work.columns
+        else pd.Series(True, index=work.index)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(lower_better, v / c, c / v)
+    work["_ratio"] = ratio
+    valid = np.isfinite(work["_ratio"]) & (work["_ratio"] > 0)
+    n_dropped = int((~valid).sum())
+    work = work[valid]
+    if work.empty:
+        raise ValueError(
+            "criteria_ratio_plot: no rows with a positive value and limit to plot "
+            f"(columns {r_val!r} / {r_crit!r})."
+        )
+    if r_res and r_res in work.columns:
+        work["_pass"] = work[r_res].map(_to_pass_bool)
+    else:
+        work["_pass"] = work["_ratio"] <= 1
+    attrs = list(dict.fromkeys(work[r_attr].astype(str)))
+    if mode == "auto":
+        mode = "site" if len(attrs) == 1 else "criteria"
+    if mode not in ("site", "criteria"):
+        raise ValueError("criteria_ratio_plot: mode must be 'auto', 'site' or 'criteria'.")
+
+    def _attr_label(a: str) -> str:
+        if label_col and label_col in work.columns:
+            lab = work.loc[work[r_attr].astype(str) == a, label_col].dropna()
+            if not lab.empty:
+                return resolve_label(" ".join(str(lab.iloc[0]).split()), cfg)
+        return resolve_label(a, cfg)
+
+    pass_c, fail_c = _pass_fail_colors(cfg)
+    note_bits: list[str] = []
+    if mode == "site":
+        work = work.sort_values("_ratio", ascending=False)
+        if len(work) > max_rows:
+            note_bits.append(f"showing the {max_rows} furthest from the limit of {len(work)}")
+            work = work.head(max_rows)
+        rows = [resolve_label(str(s), cfg) for s in work[r_site]]
+        y = np.arange(len(work))[::-1].astype(float)
+        tick_pos = list(y)
+    else:
+        order = (
+            work.groupby(r_attr)["_ratio"].median().sort_values(ascending=False).index.astype(str)
+        )
+        rows = [_attr_label(a) for a in order]
+        pos = {a: len(order) - 1 - i for i, a in enumerate(order)}
+        tick_pos = [pos[a] for a in order]
+        rng = np.random.default_rng(0)
+        y = work[r_attr].astype(str).map(pos).to_numpy() + rng.uniform(-0.25, 0.25, len(work))
+
+    if n_insufficient:
+        note_bits.append(f"{n_insufficient} Insufficient result(s) not shown")
+    if n_dropped:
+        note_bits.append(f"{n_dropped} without a positive value / limit")
+
+    with mpl_theme(cfg):
+        if ax is None:
+            height = 1.6 + 0.28 * len(rows) if mode == "site" else 1.6 + 0.42 * len(rows)
+            fig, ax = plt.subplots(figsize=figsize or (8.5, max(3.2, height)))
+        else:
+            fig = ax.figure  # type: ignore[assignment]
+        interim = (work["_status"] == STATUS_INTERIM).to_numpy()
+        colors = [
+            pass_c if p is True else fail_c if p is False else cfg.theme.caption_color
+            for p in work["_pass"]
+        ]
+        size = 46 if mode == "site" else 30
+        ax.scatter(
+            work["_ratio"][~interim],
+            y[~interim],
+            c=[col for col, i in zip(colors, interim, strict=False) if not i],
+            s=size,
+            zorder=3,
+            edgecolors="white",
+            linewidths=0.6,
+        )
+        if interim.any():
+            ax.scatter(
+                work["_ratio"][interim],
+                y[interim],
+                facecolors="white",
+                edgecolors=[col for col, i in zip(colors, interim, strict=False) if i],
+                s=size,
+                linewidths=1.6,
+                zorder=3,
+            )
+        if mode == "site":
+            for yi, r in zip(y, work["_ratio"], strict=False):
+                ax.plot([1, r], [yi, yi], color=cfg.theme.grid_color, lw=1.2, zorder=1)
+        ax.axvline(1, color=cfg.theme.text_color, lw=1.2, ls="--", zorder=2)
+        ax.set_xscale("log")
+        lo, hi = float(work["_ratio"].min()), float(work["_ratio"].max())
+        ax.set_xlim(min(lo, 1) / 1.6, max(hi, 1) * 1.6)
+        ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{x:.10g}×"))
+        ax.set_yticks(tick_pos, rows)
+        ax.set_ylim(-0.7, len(rows) - 0.3)
+        ax.set_xlabel("Result relative to its One Plan limit (log scale; > 1× fails)")
+        ax.grid(axis="y", visible=False)
+        ax.text(
+            0.995,
+            1.01,
+            "◀ meets limit   |   fails ▶",
+            transform=ax.transAxes,
+            ha="right",
+            va="bottom",
+            fontsize=cfg.theme.caption_size,
+            color=cfg.theme.caption_color,
+        )
+        handles = [
+            Line2D([0], [0], marker="o", ls="", color=pass_c, label="Pass", markersize=7),
+            Line2D([0], [0], marker="o", ls="", color=fail_c, label="Fail", markersize=7),
+        ]
+        if interim.any():
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="o",
+                    ls="",
+                    markerfacecolor="white",
+                    markeredgecolor=cfg.theme.text_color,
+                    label="Interim (preliminary)",
+                    markersize=7,
+                )
+            )
+        ax.legend(
+            handles=handles,
+            loc="lower right",
+            frameon=False,
+            fontsize=cfg.theme.legend_size,
+        )
+        heading = title
+        if heading is None:
+            heading = (
+                f"{_attr_label(attrs[0])}: result vs limit"
+                if mode == "site"
+                else "Results relative to their limits"
+            )
+        ax.set_title(
+            heading,
+            fontsize=cfg.theme.title_size,
+            fontweight=cfg.theme.title_weight,
+            color=cfg.theme.text_color,
+            loc="left",
+            pad=18,
+        )
+        if note_bits:
+            ax.text(
+                0.0,
+                -0.14 if len(rows) < 8 else -0.08,
+                "; ".join(note_bits).capitalize() + ".",
+                transform=ax.transAxes,
+                va="top",
+                fontsize=cfg.theme.caption_size,
+                color=cfg.theme.caption_color,
+            )
+    return fig, ax
+
+
+def discharge_effect_chart(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    criteria_col: str | None = None,
+    stat_col: str | None = None,
+    limit_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    ncols: int = 2,
+    panel_size: tuple[float, float] = (5.6, 0.32),
+    title: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, np.ndarray]:
+    """Upstream → downstream effect of each discharge against its consent limit.
+
+    One panel per criterion (e.g. ``Percent.Red:CLAR`` clarity reduction, ``AbsDiff:pH``
+    pH change). Each discharge gets a bar for its reported statistic and a black tick at
+    its own limit; bars are coloured by the reported pass flag, hatched and paler for
+    Interim / Insufficient data. Discharges with a pass/fail but no statistic are listed
+    as "no statistic" rather than drawn as zero.
+
+    Required columns (config keys): ``site_col`` (``"discharge_site"``),
+    ``criteria_col`` (``"discharge_criteria"``), ``stat_col`` (``"discharge_stat"``),
+    ``limit_col`` (``"discharge_limit"``); ``result_col`` (``"state_band"``) and
+    ``filter_col`` (``"filter_ok"``) are used when present. Filter to one period first.
+
+    Returns:
+        Tuple of ``(fig, axes)``.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "discharge_site")
+    r_crit = resolve_column(criteria_col, cfg, "discharge_criteria")
+    r_stat = resolve_column(stat_col, cfg, "discharge_stat")
+    r_lim = resolve_column(limit_col, cfg, "discharge_limit")
+    validate_columns(df, [r_site, r_crit, r_stat, r_lim], context="discharge_effect_chart")
+    r_res = result_col or cfg.columns.get("state_band")
+    period_col = cfg.columns.get("period")
+    if period_col in df.columns and df[period_col].nunique() > 1:
+        raise ValueError(
+            "discharge_effect_chart: data has several periods "
+            f"({sorted(df[period_col].astype(str).unique())[:4]}); filter to one first."
+        )
+    work = df.copy()
+    work["_status"] = _status_series(work, filter_col, cfg).to_numpy()
+    work["_stat"] = pd.to_numeric(work[r_stat], errors="coerce")
+    work["_lim"] = pd.to_numeric(work[r_lim], errors="coerce")
+    work["_pass"] = (
+        work[r_res].map(_to_pass_bool)
+        if r_res and r_res in work.columns
+        else pd.Series(pd.NA, index=work.index)
+    )
+    crits = list(dict.fromkeys(work[r_crit].dropna().astype(str)))
+    if not crits:
+        raise ValueError("discharge_effect_chart: no criteria found to plot.")
+    pass_c, fail_c = _pass_fail_colors(cfg)
+    n = len(crits)
+    ncols = max(1, min(ncols, n))
+    nrows = math.ceil(n / ncols)
+    max_sites = max(work.groupby(r_crit)[r_site].nunique().max(), 1)
+    panel_h = 1.4 + panel_size[1] * max_sites
+
+    with mpl_theme(cfg):
+        fig, axes = plt.subplots(
+            nrows,
+            ncols,
+            figsize=(panel_size[0] * ncols, panel_h * nrows + (0.6 if title else 0.2)),
+            squeeze=False,
+        )
+        for k, crit in enumerate(crits):
+            ax = axes.ravel()[k]
+            sub = work[work[r_crit].astype(str) == crit].sort_values(
+                "_stat", ascending=True, na_position="first"
+            )
+            # Same bar thickness in every panel: pad short panels at the bottom.
+            ys = np.arange(len(sub)) + (max_sites - len(sub))
+            for yi, (_, row) in zip(ys, sub.iterrows(), strict=False):
+                color = (
+                    pass_c
+                    if row["_pass"] is True
+                    else fail_c
+                    if row["_pass"] is False
+                    else cfg.theme.caption_color
+                )
+                final = row["_status"] == STATUS_FINAL
+                if pd.notna(row["_stat"]):
+                    ax.barh(
+                        yi,
+                        row["_stat"],
+                        color=color,
+                        alpha=1.0 if final else 0.45,
+                        hatch=None if final else "///",
+                        edgecolor=color,
+                        height=0.66,
+                        zorder=2,
+                    )
+                else:
+                    ax.text(
+                        0,
+                        yi,
+                        "  no statistic",
+                        va="center",
+                        fontsize=cfg.theme.caption_size,
+                        color=cfg.theme.caption_color,
+                        style="italic",
+                    )
+                if pd.notna(row["_lim"]):
+                    ax.plot(
+                        [row["_lim"]] * 2,
+                        [yi - 0.42, yi + 0.42],
+                        color=cfg.theme.text_color,
+                        lw=2.0,
+                        zorder=3,
+                    )
+            ax.set_yticks(ys, [resolve_label(str(s), cfg) for s in sub[r_site]])
+            ax.set_ylim(-0.7, max_sites - 0.3)
+            ax.axvline(0, color=cfg.theme.spine_color, lw=0.8)
+            ax.grid(axis="y", visible=False)
+            kind, _, analyte = crit.partition(":")
+            nice = {"Percent.Red": "% reduction", "AbsDiff": "absolute change"}.get(kind, kind)
+            ax.set_title(
+                f"{resolve_label(analyte or crit, cfg)} — {nice}" if analyte else crit,
+                fontsize=cfg.theme.label_size,
+                fontweight="bold",
+                color=cfg.theme.text_color,
+                loc="left",
+            )
+        for ax in axes.ravel()[n:]:
+            ax.set_visible(False)
+        handles = [
+            Line2D([0], [0], color=pass_c, lw=6, label="Pass"),
+            Line2D([0], [0], color=fail_c, lw=6, label="Fail"),
+            Line2D([0], [0], color=cfg.theme.text_color, lw=2, label="Consent limit"),
+        ]
+        if (work["_status"] != STATUS_FINAL).any():
+            handles.append(
+                plt.Rectangle(
+                    (0, 0),
+                    1,
+                    1,
+                    facecolor="white",
+                    edgecolor=cfg.theme.caption_color,
+                    hatch="///",
+                    label="Interim / insufficient data",
+                )
+            )
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=len(handles),
+            frameon=False,
+            fontsize=cfg.theme.legend_size,
+            bbox_to_anchor=(0.5, -0.02),
+        )
+        if title:
+            fig.suptitle(
+                title,
+                fontsize=cfg.theme.title_size,
+                fontweight=cfg.theme.title_weight,
+                color=cfg.theme.text_color,
+                x=0.01,
+                ha="left",
+            )
+        fig.tight_layout(rect=(0, 0.04, 1, 1))
+    return fig, axes
+
+
+__all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart"]

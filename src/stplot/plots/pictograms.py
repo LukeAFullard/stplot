@@ -237,6 +237,8 @@ def grade_shift_strip(
     good_bands: list[str] | tuple[str, ...] = ("A", "B"),
     band_order: list[str] | None = None,
     palette: dict[str, str] | None = None,
+    consistent_sites: bool = False,
+    site_col: str | None = None,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
@@ -250,16 +252,35 @@ def grade_shift_strip(
 
     Required columns (config keys): ``group_col`` (``"zone"``), ``band_col``
     (``"state_band"``), ``period_col`` (``"period"``). Filter to one indicator first.
+    Boolean pass columns (One Plan ``SitePasses``) are shown as Pass / Fail; use
+    ``good_bands=["Pass"]`` for them.
+
+    Args:
+        consistent_sites: Only compare sites (``site_col``, key ``"site_id"``) present in
+            both periods, so network changes do not read as a change in state.
 
     Returns:
         Tuple of ``(fig, ax)``.
     """
+    from stplot.transform.checks import filter_consistent_sites
+    from stplot.transform.filters import is_pass_fail_like, pass_fail_labels
+
     cfg = ensure_config(config)
     r_grp = resolve_column(group_col, cfg, "zone")
     r_band = resolve_column(band_col, cfg, "state_band")
     r_per = resolve_column(period_col, cfg, "period")
     validate_columns(df, [r_grp, r_band, r_per], context="grade_shift_strip")
+    if consistent_sites:
+        df = filter_consistent_sites(
+            df.dropna(subset=[r_band]),
+            periods=[str(from_period), str(to_period)],
+            site_col=site_col,
+            period_col=r_per,
+            config=cfg,
+        )
     work = df.dropna(subset=[r_band]).copy()
+    if is_pass_fail_like(work[r_band]):
+        work[r_band] = pass_fail_labels(work[r_band])
     work["_p"] = work[r_per].astype(str)
     work["_b"] = work[r_band].astype(str)
     for p in (from_period, to_period):

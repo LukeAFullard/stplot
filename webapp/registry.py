@@ -894,6 +894,42 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("group_col", "zone", "FMU / zone column", optional=False),
             ColumnParam("band_col", "state_band", "State band column", optional=False),
         ),
+        extra_params={"consistent_sites": False},
+    ),
+    "criteria_ratio_plot": PlotSpec(
+        name="criteria_ratio_plot",
+        label="Result vs Own Limit (Ratio to Criterion)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "Each result as a multiple of its own site-specific limit (log scale, > 1× fails);"
+            " one attribute → one row per site, several → one row per criterion."
+        ),
+        col_params=(
+            ColumnParam("value_col", "state_value", "Statistic column", optional=False),
+            ColumnParam("criteria_col", "criteria_value", "Limit column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+        ),
+        extra_params={"max_rows": 40, "show_interim": True},
+    ),
+    "discharge_effect_chart": PlotSpec(
+        name="discharge_effect_chart",
+        label="Discharge Effect vs Consent Limit",
+        category="Discharges",
+        backend="matplotlib",
+        description=(
+            "One Plan discharge sheet: upstream → downstream change per discharge against its"
+            " own consent limit, one panel per criterion."
+        ),
+        data_kind="discharge",
+        col_params=(
+            ColumnParam("site_col", "discharge_site", "Discharge column", optional=False),
+            ColumnParam("criteria_col", "discharge_criteria", "Criterion column", optional=False),
+            ColumnParam("stat_col", "discharge_stat", "Statistic column", optional=False),
+            ColumnParam("limit_col", "discharge_limit", "Limit column", optional=False),
+        ),
+        extra_params={"ncols": 2},
     ),
 }
 
@@ -936,6 +972,20 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "build_grade_transition_matrix": "Step 4 & 5 — From→to band transition matrix",
     "normalize_trend_likelihood": "Step 4 — 9-level likelihood labels for trend plots",
     "summarise_pass_rate": "Step 4 — % meeting target per FMU (choropleth)",
+    "classify_data_status": "Step 3 — Final / Interim / Insufficient counts",
+    "add_data_status": "Step 3 — Add DataStatus column",
+    "split_by_data_status": "Step 3 — Final / Interim / Insufficient counts",
+    "mask_insufficient_results": "Step 3 — Blank results on Insufficient rows (One Plan demo)",
+    "audit_status_vocabulary": "Step 3 — Compare status labels across sheets",
+    "find_data_issues": "Step 3 — Row-level data checks",
+    "summarise_data_issues": "Step 3 — Data-issue counts",
+    "infer_indicator_directions": "Step 3 — Directions inferred from BelowPasses",
+    "disambiguate_labels": "Step 3 — Make shared criterion labels unique",
+    "build_site_period_presence": "Step 3 / Step 5 — Site × period presence table",
+    "filter_consistent_sites": "Step 3 — Consistent-site filter; grade_shift_strip option",
+    "discharge_lookup_template": "Step 2 — Blank discharge lookup download",
+    "link_discharges": "Step 2 — Attach FMU / coordinates to discharges",
+    "pivot_summary_stats": "Step 5 — Summary-statistics table",
     "build_monitoring_coverage": "Step 4 — Coverage grid behind the coverage heatmap",
 }
 
@@ -962,6 +1012,12 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
     "transform": {
         "AuditReport": "Return dataclass of audit_results_data (displayed in Step 3 QA panel).",
         "TREND_LIKELIHOOD_LEVELS": "Constant: canonical 9-level order used by the trend plots.",
+        "DATA_STATUS_LEVELS": "Constant: Final / Interim / Insufficient order.",
+        "DISCHARGE_LOOKUP_COLUMNS": "Constant: default columns of discharge_lookup_template.",
+        "period_span_years": "Helper used by find_data_issues (years in a period label).",
+        "as_band_labels": "Helper: band templates show boolean pass columns as Pass / Fail.",
+        "is_pass_fail_like": "Helper: plots detect boolean pass columns automatically.",
+        "pass_fail_labels": "Helper: plots map boolean pass columns to Pass / Fail.",
     },
     "plots": {
         "slugify": "Internal filename sanitization helper used automatically on downloads.",

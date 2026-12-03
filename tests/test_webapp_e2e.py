@@ -205,3 +205,33 @@ def test_excel_report_pack_and_new_tables() -> None:
     wb = load_workbook(io.BytesIO(at.session_state["excel_pack"]))
     assert wb.sheetnames[0] == "README"
     assert len(wb.sheetnames) == 3
+
+
+def test_one_plan_qa_tools_and_tables() -> None:
+    """One Plan demo: status split, data checks, sheet vocabularies, presence, new tables."""
+    at = _app("one_plan", "3. QA & Prep")
+    assert at.session_state["discharge_df"] is not None
+    for label in (
+        "Find Data Issues",
+        "Compare Status Labels Across Sheets",
+        "Infer Directions from Criteria (`infer_indicator_directions`)",
+        "Site × Period Presence (`build_site_period_presence`)",
+        "Make Labels Unique (`disambiguate_labels`)",
+        "Add DataStatus Column (`add_data_status`)",
+        "Blank Results on Insufficient Rows (`mask_insufficient_results`)",
+        "Apply Consistent-Site Filter",
+    ):
+        _button(at, label).click().run()
+        assert not _errors(at), (label, _errors(at))
+        if label == "Compare Status Labels Across Sheets":
+            # Demo discharge sheet uses OK / Insufficient data, main sheet Final / Interim.
+            assert any("different data-status vocabularies" in str(w.value) for w in at.warning)
+    issues = at.session_state["data_issues"]
+    assert {"sentinel_value", "out_of_range"} <= set(issues["Issue"])
+
+    at.sidebar.radio[0].set_value("5. Summary Tables").run()
+    for choice in ("build_site_period_presence", "find_data_issues", "pivot_summary_stats"):
+        [s for s in at.selectbox if s.label == "Table generator"][0].set_value(choice).run()
+        _button(at, "Build Table").click().run()
+        assert not _errors(at), (choice, _errors(at))
+        assert at.session_state["last_table"][0] == choice

@@ -18,6 +18,7 @@ from stplot.config import (
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import (
+    as_band_labels,
     resolve_trend_direction_column,
 )
 
@@ -75,6 +76,7 @@ def state_lollipop(
     resolved_order = resolve_category_order(band_order, cfg, "state_bands")
 
     work = df[[resolved_site, resolved_val, resolved_band]].dropna(subset=[resolved_val]).copy()
+    work = as_band_labels(work, resolved_band, missing_label="Not assessed")
     if log_scale:
         work = work[pd.to_numeric(work[resolved_val], errors="coerce") > 0].copy()
     # Sort so smallest/best values appear at top when y-axis is reversed (or vice versa)
@@ -117,7 +119,7 @@ def state_lollipop(
                 x=sub[resolved_val],
                 y=sub[resolved_site].astype(str),
                 mode="markers",
-                name=f"Grade {band}" if len(band) == 1 else band,
+                name=f"Grade {band}" if len(str(band)) == 1 else band,
                 marker={
                     "size": marker_size,
                     "color": resolved_palette.get(band, "#999999"),

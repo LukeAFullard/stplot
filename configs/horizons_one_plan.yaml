@@ -12,18 +12,48 @@ columns:
   attribute_label: "Nice_CriteriaName"
   state_band: "SitePasses"
   state_value: "TestStat"
+  value: "TestStat"
   criteria_value: "CriteriaValue"
   filter_ok: "nOK"
   season: "Season"
   site_type: "SiteType"
   site_status: "Status"
-  zone: "Water.management.subzone.One.Plan"
+  # Default grouping is the FMU (7 units); use zone_col="Water.management.subzone.One.Plan"
+  # (89 subzones) for WMS-level tables.
+  zone: "Freshwater.Management.Unit.FMU"
   fmu: "Freshwater.Management.Unit.FMU"
   subzone: "Water.management.subzone.One.Plan"
   catchment: "CatName"
   x: "NZTM.X"
   y: "NZTM.Y"
   crs: "EPSG:2193"
+  # One Plan criterion metadata (used by QA checks and criteria_ratio_plot)
+  flow_ok: "FlowOK"
+  below_passes: "BelowPasses"
+  inequality: "Inequality"
+  n_samples: "n_samples"
+  n_required: "nRequired"
+  n_years: "n_years"
+  # "One Plan - Discharge" sheet
+  discharge_site: "Site.Name"
+  discharge_analyte: "analyte"
+  discharge_criteria: "CriteriaName"
+  discharge_stat: "Stat"
+  discharge_limit: "Criteria"
+  # "Summary Stats - All Sites" sheet
+  stats_site: "sID"
+  stats_analyte: "analyte"
+  stats_type: "stat"
+  stats_value: "value"
+  stats_flag: "sample_flag"
+
+# Data-sufficiency vocabulary (nOK). Current outputs use Final / Interim / Insufficient;
+# older outputs and the discharge sheet use OK / Insufficient data. Results whose flow
+# record was insufficient (FlowOK = False) still count as Final when nOK = "Final".
+status_values:
+  final: ["Final", "OK"]
+  interim: ["Interim"]
+  insufficient: ["Insufficient", "Insufficient data", "Insufficient FLOW data"]
 
 category_orders:
   state_bands:
@@ -31,6 +61,21 @@ category_orders:
     - "Fail"
     - "Insufficient data"
     - "Insufficient FLOW data"
+  data_status:
+    - "Final"
+    - "Interim"
+    - "Insufficient"
+  site_status:
+    - "RepSite"
+    - "Impact"
+    - "Lake"
+    - "Estuary"
+    - "Beach"
+  site_type:
+    - "River"
+    - "Lake"
+    - "Estuary"
+    - "Beach"
 
 palettes:
   state_bands:
@@ -38,10 +83,68 @@ palettes:
     Fail: "#d95f59"
     Insufficient data: "#bdbdbd"
     Insufficient FLOW data: "#d9d9d9"
+  data_status:
+    Final: "#22303c"
+    Interim: "#8fa3b3"
+    Insufficient: "#e0e5e9"
   one_plan_report:
     Pass: "#009ec2"
     Fail: "#263742"
     Insufficient data: "#bdbdbd"
+
+labels:
+  # VarName codes without a default label
+  Chl_a: "Chlorophyll a (water column)"
+  Chla: "Periphyton chlorophyll a"
+  Entci: "Enterococci"
+  FC: "Faecal coliforms"
+  Fils: "Filamentous periphyton cover"
+  Mats: "Periphyton mat cover"
+  POM: "Particulate organic matter"
+  Temp: "Water temperature"
+  sCBOD5: "Soluble cBOD5"
+  QMCI: "QMCI"
+  pH: "pH"
+  # Spelling fixes for Nice_CriteriaName values in the source files
+  Chlorophyl a (algal biomass): "Chlorophyll a (algal biomass)"
+  Dissolved Reactive Phosphorous: "Dissolved Reactive Phosphorus"
+  Coastal Total Phosphorous: "Coastal Total Phosphorus"
+  Lake Total Phosphorous: "Lake Total Phosphorus"
+  Whangaehu/Turakina: "Whangaehu/Turakina"
+  Waiopehu: "Waiopehu"
+
+# Directions match the BelowPasses flag of each variable's One Plan criteria
+# (BelowPasses = False -> higher is better). Check with infer_indicator_directions().
+indicator_directions:
+  CLAR: "higher_is_better"
+  DO_Sat: "higher_is_better"
+  MCI: "higher_is_better"
+  QMCI: "higher_is_better"
+  Chl_a: "lower_is_better"
+  Chla: "lower_is_better"
+  Entci: "lower_is_better"
+  FC: "lower_is_better"
+  Fils: "lower_is_better"
+  Mats: "lower_is_better"
+  POM: "lower_is_better"
+  Temp: "lower_is_better"
+  sCBOD5: "lower_is_better"
+
+# QA plausibility checks (find_data_issues). allow_zero: false flags exact zeros.
+valid_ranges:
+  Fils: {min: 0, max: 100}
+  Mats: {min: 0, max: 100}
+  DO_Sat: {min: 0, allow_zero: false}
+  CLAR: {min: 0, allow_zero: false}
+  MCI: {min: 0, max: 200}
+  Ecoli: {min: 0}
+  DRP: {min: 0}
+  SIN: {min: 0}
+  NH4-N_raw: {min: 0}
+
+# Over-range / placeholder values to flag (E. coli MPN upper limits and a repeated cap).
+sentinel_values:
+  Ecoli: [241960, 24196, 2419.6, 9678]
 
 spatial_sources:
   horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"

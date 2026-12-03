@@ -42,7 +42,8 @@ def test_list_and_load_presets() -> None:
     assert hp.columns["site_id"] == "Site.Name"
     assert hp.columns["indicator"] == "VarName"
     assert hp.columns["state_band"] == "SitePasses"
-    assert hp.columns["zone"] == "Water.management.subzone.One.Plan"
+    assert hp.columns["zone"] == "Freshwater.Management.Unit.FMU"
+    assert hp.columns["subzone"] == "Water.management.subzone.One.Plan"
     assert hp.category_orders["state_bands"] == [
         "Pass",
         "Fail",

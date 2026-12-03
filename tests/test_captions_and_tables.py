@@ -81,9 +81,10 @@ def test_build_network_sufficiency_and_coverage_tables() -> None:
     assert whole["Total Samples"] == 273
 
     suff_tbl = build_data_sufficiency_table(df, config="horizons_one_plan")
-    assert "OK" in suff_tbl.columns
-    assert "Insufficient data" in suff_tbl.columns
-    assert "Insufficient FLOW data" in suff_tbl.columns
+    # Legacy OK / Insufficient data / Insufficient FLOW data map to canonical classes.
+    assert {"Final", "Interim", "Insufficient"} <= set(suff_tbl.columns)
+    whole_s = suff_tbl[suff_tbl["Group"] == "Whole Region"].iloc[0]
+    assert whole_s["Final"] == 4 and whole_s["Insufficient"] == 2
     assert suff_tbl[suff_tbl["Group"] == "Whole Region"]["Total"].iloc[0] == 6
 
     cov_tbl = build_indicator_coverage_table(df, full_only=True, config="horizons_one_plan")

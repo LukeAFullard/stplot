@@ -706,7 +706,7 @@ def state_trend_map(
         # Dual legend: State Band colors + Trend shapes
         order = resolve_category_order(None, cfg, state_palette_name)
         ordered_bands = [b for b in order if b in present_bands] + [
-            b for b in sorted(present_bands) if b not in order
+            b for b in sorted(present_bands, key=str) if b not in order
         ]
         state_handles = [
             plt.Line2D(
@@ -911,7 +911,7 @@ def state_trend_risk_matrix(
             ax.text(
                 -0.33,
                 y + 0.50,
-                f"Band {band}" if len(band) == 1 else band,
+                f"Band {band}" if len(str(band)) == 1 else band,
                 ha="center",
                 va="center",
                 fontsize=cfg.theme.caption_size,

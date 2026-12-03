@@ -185,52 +185,166 @@ def make_npsfm_example() -> dict[str, object]:
     }
 
 
-def make_one_plan_example() -> dict[str, object]:
-    """Return synthetic Horizons One Plan multi-period compliance dataset."""
-    rng = np.random.default_rng(101)
-    zones = [
-        ("Mana_10a", 1815000, 5525000),
-        ("Rang_3a", 1805000, 5565000),
-        ("Whan_5b", 1775000, 5580000),
-        ("Horo_1a", 1790000, 5495000),
-    ]
-    variables = ["DRP", "SIN", "E. coli", "Clarity", "MCI", "Periphyton"]
-    periods = ["2015-2020", "2020-2025"]
+# (VarName, CriteriaName, Nice_CriteriaName, BelowPasses, Inequality, Type, limit, typical)
+_ONE_PLAN_CRITERIA = [
+    ("DRP", "DRP", "Dissolved Reactive Phosphorous", True, "<", "mean", 0.010, 0.011),
+    ("SIN", "SIN", "Soluble Inorganic Nitrogen", True, "<", "mean", 0.444, 0.40),
+    ("NH4-N_raw", "NH4_Average", "Ammoniacal-N (Mean) ", True, "<", "mean", 0.400, 0.05),
+    ("Ecoli", "Ecoli.Bathing", "E. coli (Bathing)", True, "<", "max", 260.0, 300.0),
+    ("Ecoli", "Ecoli.Yr.Round", "E. coli (year round)", True, "<", "median", 550.0, 220.0),
+    ("CLAR", "Clarity.Min", "Clarity", False, ">=", "min", 1.6, 1.8),
+    ("MCI", "MCI.Mean", "Macroinvertebrate Community Index", False, ">=", "mean", 100.0, 102.0),
+    (
+        "Fils",
+        "Periphyton...Filamentous.Cover",
+        "Periphyton (filaments)",
+        True,
+        "<",
+        "max",
+        30.0,
+        22.0,
+    ),
+]
 
+
+def make_one_plan_example() -> dict[str, object]:
+    """Synthetic Horizons One Plan results in the layout of the real State workbooks.
+
+    Mirrors the "One Plan" sheet (boolean ``SitePasses``, ``nOK`` = Final / Interim /
+    Insufficient, ``FlowOK``, ``BelowPasses``, ``CriteriaValue`` / ``TestStat``, several
+    criteria per variable), plus the "One Plan - Discharge" and "Summary Stats" sheets. A
+    few deliberate QA problems are included (an over-range E. coli value, a filamentous
+    cover above 100 %, a site missing from the first period).
+    """
+    rng = np.random.default_rng(101)
+    fmus = [
+        ("Manawatu", "Upper Manawatu (Mana_1a)", 1840000, 5530000),
+        ("Rangitikei", "Coastal Rangitikei (Rang_4a)", 1800000, 5565000),
+        ("Whanganui", "Lower Whanganui (Whai_7b)", 1775000, 5580000),
+        ("Horowhenua", "Lake Horowhenua (Hoki_1a)", 1790000, 5495000),
+    ]
+    periods = ["2015-2020", "2020-2025"]
     rows = []
-    for zone, cx, cy in zones:
+    for f_idx, (fmu, subzone, cx, cy) in enumerate(fmus):
         for s_idx in range(4):
-            site_name = f"{zone} Site {s_idx + 1}"
-            x = cx + rng.uniform(-10000, 10000)
-            y = cy + rng.uniform(-10000, 10000)
-            for var in variables:
-                for p_idx, period in enumerate(periods):
-                    n_ok = "OK" if not (s_idx == 3 and var == "Periphyton") else "Insufficient"
-                    passes = bool(rng.random() > (0.38 - 0.08 * p_idx))
-                    val = float(rng.uniform(0.005, 0.05) if var == "DRP" else rng.uniform(10, 400))
+            site = f"{fmu} at Site {s_idx + 1}"
+            status = "Impact" if s_idx == 3 else "RepSite"
+            x = cx + rng.uniform(-9000, 9000)
+            y = cy + rng.uniform(-9000, 9000)
+            site_quality = rng.normal(0, 0.35) + 0.15 * f_idx
+            for p_idx, period in enumerate(periods):
+                if fmu == "Whanganui" and s_idx == 2 and p_idx == 0:
+                    continue  # new site: monitored in the latest period only
+                for var, crit, nice, below, ineq, typ, limit, typical in _ONE_PLAN_CRITERIA:
+                    n_req = 5 if var == "MCI" else 30
+                    n_years = 6 if rng.random() > 0.2 else int(rng.integers(1, 5))
+                    if n_years >= 5:
+                        n_ok = "Final"
+                        n_samples = int(rng.integers(55, 61)) if n_req == 30 else 6
+                    elif n_years >= 2:
+                        n_ok = "Interim"
+                        n_samples = int(rng.integers(12, 29)) if n_req == 30 else 3
+                    else:
+                        n_ok = "Insufficient"
+                        n_samples = int(rng.integers(1, 10)) if n_req == 30 else 1
+                    shift = site_quality - 0.12 * p_idx + rng.normal(0, 0.25)
+                    value = typical * float(np.exp(shift if below else -shift))
+                    value = round(value, 4 if typical < 1 else 1)
+                    if var == "Fils":
+                        value = min(value, 95.0)
+                    passes = value < limit if ineq == "<" else value >= limit
                     rows.append(
                         {
-                            "Site.Name": site_name,
-                            "Water.management.subzone.One.Plan": zone,
+                            "Site.Name": site,
                             "VarName": var,
-                            "CriteriaName": f"One Plan {var} Target",
-                            "Period": period,
-                            "SitePasses": passes if n_ok == "OK" else None,
-                            "nOK": n_ok,
-                            "Median": round(val, 4),
-                            "nObs": 60 if n_ok == "OK" else 18,
+                            "SiteType": "River",
+                            "CriteriaName": crit,
+                            "Nice_CriteriaName": nice,
+                            "Type": typ,
+                            "BelowPasses": below,
+                            "Inequality": ineq,
+                            "Season": "Summer" if crit == "Ecoli.Bathing" else "All",
+                            "nRequired": n_req,
                             "NZTM.X": round(x, 1),
                             "NZTM.Y": round(y, 1),
+                            "Status": status,
+                            "CatName": fmu,
+                            "Freshwater.Management.Unit.FMU": fmu,
+                            "Water.management.subzone.One.Plan": subzone,
+                            "CriteriaValue": limit,
+                            "nOK": n_ok,
+                            "n_samples": n_samples,
+                            "n_years": n_years,
+                            "SitePasses": bool(passes),
+                            "TestStat": value,
+                            "FlowOK": bool(rng.random() > 0.2),
+                            "Period": period,
                         }
                     )
-
     df = pd.DataFrame(rows)
+    # Deliberate QA problems found in real result files.
+    ecoli = df.index[(df["CriteriaName"] == "Ecoli.Bathing") & (df["nOK"] == "Final")][0]
+    df.loc[ecoli, ["TestStat", "SitePasses"]] = [241960.0, False]
+    fils = df.index[(df["VarName"] == "Fils") & (df["nOK"] != "Final")][0]
+    df.loc[fils, ["TestStat", "SitePasses"]] = [126.4, False]
+
+    dis_rows = []
+    discharges = [
+        "Feilding STP at Secondary oxpond waste",
+        "Bulls STP at oxpond waste",
+        "Taihape STP at oxpond waste",
+        "Raetihi STP at Secondary oxpond waste",
+        "Pahiatua STP at Tertiary oxpond waste",
+    ]
+    dis_criteria = [
+        ("CLAR", "Percent.Red:CLAR", 30.0, 25.0),
+        ("pH", "AbsDiff:pH", 0.5, 0.4),
+        ("Temp", "AbsDiff:Temp", 3.0, 2.0),
+    ]
+    for period in periods:
+        for d_idx, name in enumerate(discharges):
+            for analyte, crit, limit, typical in dis_criteria:
+                stat = round(typical * float(np.exp(rng.normal(0, 0.5))), 2)
+                n = int(rng.integers(14, 60))
+                dis_rows.append(
+                    {
+                        "analyte": analyte,
+                        "Site.Name": name,
+                        "CriteriaName": crit,
+                        "Stat": None if (d_idx == 4 and analyte == "pH") else stat,
+                        "Criteria": limit,
+                        "n_samples": n,
+                        "nreq": 30,
+                        "SitePasses": bool(stat < limit),
+                        "nOK": "OK" if n >= 30 else "Insufficient data",
+                        "Period": period,
+                    }
+                )
+    stats_rows = []
+    for (site, var, period), grp in df.groupby(["Site.Name", "VarName", "Period"]):
+        base = float(grp["TestStat"].iloc[0])
+        flag = "OK" if (grp["nOK"] == "Final").any() else "Insufficient Data"
+        for stat, mult in (("median", 1.0), ("mean", 1.1), ("p05", 0.4), ("p95", 2.2)):
+            stats_rows.append(
+                {
+                    "sID": site,
+                    "analyte": var,
+                    "n_samples": int(grp["n_samples"].max()),
+                    "value": round(base * mult, 4),
+                    "stat": stat,
+                    "min_samples": 30,
+                    "sample_flag": flag,
+                    "Period": period,
+                }
+            )
     return {
         "preset": "horizons_one_plan",
         "state_df": df,
         "paired_df": None,
         "timeseries_df": None,
         "boundary_geojson": None,
+        "discharge_df": pd.DataFrame(dis_rows),
+        "stats_df": pd.DataFrame(stats_rows),
         "config_yaml": ONE_PLAN_EXAMPLE_YAML,
     }
 
@@ -265,14 +379,8 @@ bottom_lines:
 """
 
 ONE_PLAN_EXAMPLE_YAML = """name: "horizons_one_plan"
+# Everything else (SitePasses, nOK = Final / Interim / Insufficient, FMU grouping, labels,
+# directions and QA ranges) comes from the built-in horizons_one_plan preset.
 columns:
-  site_id: "Site.Name"
-  indicator: "VarName"
-  state_band: "PassFail"
-  value: "Median"
-  state_value: "Median"
-  zone: "Water.management.subzone.One.Plan"
   period: "Period"
-  x: "NZTM.X"
-  y: "NZTM.Y"
 """

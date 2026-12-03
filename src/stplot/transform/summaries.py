@@ -312,23 +312,47 @@ def summarise_pass_rate(
     group_col: str | None = None,
     band_col: str | None = None,
     pass_values: list[str] | tuple[str, ...] = ("A", "B"),
+    filter_col: str | None = None,
+    count_statuses: list[str] | tuple[str, ...] = ("Final",),
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Per group: number of graded sites, number in ``pass_values`` and the % achieving.
 
     Required columns: ``group_col`` (key ``"zone"``) and ``band_col`` (key
-    ``"state_band"``). ``pass_values`` are compared case-insensitively as text, so
-    booleans (``True``) and ``"Pass"`` work for One Plan data.
+    ``"state_band"``). ``pass_values`` are compared case-insensitively as text. Boolean
+    pass columns (One Plan ``SitePasses`` True/False) are read as ``"Pass"`` / ``"Fail"``,
+    so ``pass_values=["Pass"]`` works for them.
+
+    When the data-sufficiency column (``filter_col``, key ``"filter_ok"``) is present,
+    only rows whose status is in ``count_statuses`` (default Final only) are counted;
+    Insufficient rows are never counted. Interim rows are reported in ``n_interim``.
 
     Returns:
-        DataFrame with ``group_col``, ``n``, ``n_pass`` and ``pct_pass`` (0–100).
+        DataFrame with ``group_col``, ``n``, ``n_pass``, ``pct_pass`` (0–100) and, when
+        statuses are known, ``n_interim``.
     """
+    from stplot.transform.filters import is_pass_fail_like, pass_fail_labels
+    from stplot.transform.status import STATUS_INTERIM, classify_data_status
+
     cfg = ensure_config(config)
     r_grp = resolve_column(group_col, cfg, "zone")
     r_band = resolve_column(band_col, cfg, "state_band")
     validate_columns(df, [r_grp, r_band], context="summarise_pass_rate")
+    r_filter = filter_col or cfg.columns.get("filter_ok")
+    work = df.copy()
+    if is_pass_fail_like(work[r_band]):
+        work[r_band] = pass_fail_labels(work[r_band])
+    status = None
+    if r_filter and r_filter in work.columns:
+        status = classify_data_status(work[r_filter], config=cfg)
+        interim_n = (
+            work.assign(_interim=(status == STATUS_INTERIM) & work[r_band].notna())
+            .groupby(r_grp, sort=True)["_interim"]
+            .sum()
+        )
+        work = work[status.isin(list(count_statuses))]
     good = {str(v).strip().lower() for v in pass_values}
-    work = df.dropna(subset=[r_band]).copy()
+    work = work.dropna(subset=[r_band])
     work["_pass"] = work[r_band].astype(str).str.strip().str.lower().isin(good)
     out = (
         work.groupby(r_grp, sort=True)["_pass"]
@@ -337,6 +361,8 @@ def summarise_pass_rate(
         .astype({"n_pass": int})
     )
     out["pct_pass"] = (100.0 * out["n_pass"] / out["n"]).round(1)
+    if status is not None:
+        out["n_interim"] = out[r_grp].map(interim_n).fillna(0).astype(int)
     return out
 
 
