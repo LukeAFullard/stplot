@@ -50,7 +50,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("group_col", "zone", "Group / FMU column", optional=False),
             ColumnParam("band_col", "state_band", "State band column", optional=False),
         ),
-        extra_params={"normalize": True, "horizontal": False},
+        extra_params={"normalize": True, "horizontal": False, "hatch": False},
     ),
     "pass_fail_bar": PlotSpec(
         name="pass_fail_bar",

@@ -36,12 +36,10 @@ def _import_docxtpl() -> tuple[Any, Any]:
 
 
 def _contrast_rgb(hex_color: str) -> tuple[int, int, int]:
-    cleaned = hex_color.lstrip("#")
-    if len(cleaned) != 6:
-        return (34, 34, 34)
-    r, g, b = int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16)
-    luminance = 0.299 * r + 0.587 * g + 0.114 * b
-    return (17, 17, 17) if luminance > 140 else (255, 255, 255)
+    from stplot.theme.colors import contrast_text_color
+
+    text = contrast_text_color(hex_color, fallback="#222222")
+    return tuple(int(text[i : i + 2], 16) for i in (1, 3, 5))  # type: ignore[return-value]
 
 
 def _set_cell_shading(cell: Any, hex_color: str, xml_helpers: tuple[Any, Any]) -> None:

@@ -16,6 +16,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_palette
+from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import derive_pass_fail
@@ -176,7 +177,7 @@ def pass_fail_bar(
                     f"{p_val:.0f}%",
                     ha="center",
                     va="center",
-                    color="#ffffff",
+                    color=contrast_text_color(colors[0]),
                     fontsize=max(cfg.theme.tick_size - 1, 8),
                     fontweight="bold",
                 )
@@ -187,7 +188,7 @@ def pass_fail_bar(
                     f"{f_val:.0f}%",
                     ha="center",
                     va="center",
-                    color="#ffffff",
+                    color=contrast_text_color(colors[1]),
                     fontsize=max(cfg.theme.tick_size - 1, 8),
                     fontweight="bold",
                 )
@@ -369,7 +370,7 @@ def pass_fail_donuts(
                 wedgeprops={"width": 0.36, "edgecolor": "none"},
             )
 
-            for wedge, pct in zip(wedges, vals, strict=True):
+            for wedge, pct, w_col in zip(wedges, vals, cols, strict=True):
                 angle = math.radians((wedge.theta1 + wedge.theta2) / 2.0)
                 label_txt = (
                     f"{pct:.0f}%" if pct >= 99.95 or abs(pct - round(pct)) < 0.05 else f"{pct:.1f}%"
@@ -396,7 +397,7 @@ def pass_fail_donuts(
                         va="center",
                         fontsize=cfg.theme.tick_size - 1,
                         fontweight="bold",
-                        color="#ffffff",
+                        color=contrast_text_color(w_col),
                     )
 
             wrapped = "\n".join(textwrap.wrap(str(grp), width=16))

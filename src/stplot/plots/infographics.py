@@ -24,20 +24,13 @@ from stplot.config import (
     resolve_palette,
 )
 from stplot.plots.maps import publication_map
+from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.filters import (
     derive_trend_direction_3level,
     resolve_trend_direction_column,
 )
-
-
-def _contrast_text(hex_color: str) -> str:
-    cleaned = hex_color.lstrip("#")
-    if len(cleaned) != 6:
-        return "#1e2a38"
-    r, g, b = int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16)
-    return "#111111" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
 
 
 def catchment_profile_infographic(

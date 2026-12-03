@@ -13,6 +13,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from stplot.config import Config, ensure_config, resolve_palette
+from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
 
@@ -148,7 +149,7 @@ def upstream_downstream_comparison(
                             str(grade),
                             ha="center",
                             va="center",
-                            color="#ffffff",
+                            color=contrast_text_color(upstream_color),
                             fontsize=7.5,
                             fontweight="bold",
                             zorder=5,
@@ -173,7 +174,7 @@ def upstream_downstream_comparison(
                             str(grade),
                             ha="center",
                             va="center",
-                            color="#ffffff",
+                            color=contrast_text_color(downstream_color),
                             fontsize=7.5,
                             fontweight="bold",
                             zorder=5,
@@ -366,7 +367,7 @@ def upstream_downstream_timeseries(
                             str(grade),
                             ha="center",
                             va="center",
-                            color="#111111",
+                            color=contrast_text_color(upstream_color),
                             fontsize=7.5,
                             fontweight="bold",
                             zorder=5,
@@ -391,7 +392,7 @@ def upstream_downstream_timeseries(
                             str(grade),
                             ha="center",
                             va="center",
-                            color="#ffffff",
+                            color=contrast_text_color(downstream_color),
                             fontsize=7.5,
                             fontweight="bold",
                             zorder=5,

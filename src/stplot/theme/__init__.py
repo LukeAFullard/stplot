@@ -1,5 +1,11 @@
 """Shared visual theme adapters for Matplotlib, Seaborn, Plotly, and Folium."""
 
+from stplot.theme.colors import (
+    category_hatches,
+    contrast_ratio,
+    contrast_text_color,
+    relative_luminance,
+)
 from stplot.theme.folium import build_legend_html, get_folium_color_map
 from stplot.theme.mpl import (
     apply_mpl_theme,
@@ -17,9 +23,13 @@ __all__ = [
     "build_mpl_rcparams",
     "build_plotly_log_axis",
     "build_plotly_template",
+    "category_hatches",
+    "contrast_ratio",
+    "contrast_text_color",
     "format_log_axis",
     "format_log_value",
     "get_folium_color_map",
     "mpl_theme",
+    "relative_luminance",
     "style_axes",
 ]

@@ -21,6 +21,7 @@ from stplot.config import (
     resolve_column,
     resolve_palette,
 )
+from stplot.theme.colors import category_hatches
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.categories import order_categories
 from stplot.transform.columns import validate_columns
@@ -40,6 +41,7 @@ def state_band_bar(
     xlabel: str | None = None,
     ylabel: str | None = None,
     legend_title: str | None = None,
+    hatch: bool = False,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
     config: str | Path | Config | None = None,
@@ -61,7 +63,9 @@ def state_band_bar(
         title: Optional chart title.
         xlabel: Optional x-axis label override.
         ylabel: Optional y-axis label override.
-        legend_title: Optional legend heading. Defaults to resolved ``band_col``.
+        legend_title: Optional legend heading. Defaults to a readable label for ``band_col``.
+        hatch: If True, add a distinct hatch pattern per band as a redundant, non-colour
+            encoding (colour-blind and greyscale-print friendly).
         figsize: Optional ``(width, height)`` override when ``ax`` is None.
         ax: Optional existing Matplotlib ``Axes`` to draw onto.
         config: Optional Config object, preset name, or path to YAML/TOML config.
@@ -112,7 +116,15 @@ def state_band_bar(
             linewidth=0.5,
         )
 
+        if hatch:
+            for container, pattern in zip(
+                ax.containers, category_hatches(len(ax.containers)), strict=False
+            ):
+                for patch in container.patches:
+                    patch.set_hatch(pattern)
+
         metric_label = "Percentage of sites (%)" if normalize else "Number of sites"
+
         default_x = metric_label if horizontal else resolved_group
         default_y = resolved_group if horizontal else metric_label
 

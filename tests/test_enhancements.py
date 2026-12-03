@@ -280,3 +280,32 @@ def test_waffle_layouts_keep_annotations_inside_axes(layout: str) -> None:
 def test_waffle_rejects_unknown_layout() -> None:
     with pytest.raises(ValueError, match="layout"):
         stp.plots.waffle_infographic({"A": 1}, layout="diagonal")
+
+
+# --- 11. Accessibility: WCAG text contrast and redundant encodings --------------------------
+
+
+def test_contrast_text_color_meets_wcag_on_every_band() -> None:
+    from stplot.theme import contrast_ratio, contrast_text_color
+
+    for preset in ("npsfm_lawa", "horizons_one_plan"):
+        cfg = stp.load_config(preset)
+        for pal in cfg.palettes.values():
+            for color in pal.values():
+                text = contrast_text_color(color)
+                # The best of black/white always reaches at least WCAG large-text AA.
+                assert contrast_ratio(text, color) >= 3.0, (preset, color, text)
+    # Mid-tone fills where a crude brightness cut-off picked white text.
+    assert contrast_text_color("#29b6f6") == "#111111"
+    assert contrast_text_color("#e6e600") == "#111111"
+    assert contrast_text_color("#263742") == "#ffffff"
+    assert contrast_text_color("not-a-colour", fallback="#222222") == "#222222"
+
+
+def test_state_band_bar_hatch_encoding(tmp_path: Path) -> None:
+    fig, ax = stp.plots.state_band_bar(_demo(), config="npsfm_lawa", hatch=True)
+    hatches = {p.get_hatch() for c in ax.containers for p in c.patches}
+    legend_hatches = {h.get_hatch() for h in ax.get_legend().legend_handles}
+    stp.plots.save_figure(fig, tmp_path / "h.png")
+    plt.close(fig)
+    assert len(hatches) == 4 and len(legend_hatches) == 4

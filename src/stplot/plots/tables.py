@@ -8,16 +8,12 @@ from typing import Any
 import pandas as pd
 
 from stplot.config import Config, ensure_config, resolve_palette
+from stplot.theme.colors import contrast_text_color
 
 
 def _contrast_text_color(hex_color: str) -> str:
     """Return dark or white text color for legible contrast against ``hex_color``."""
-    cleaned = hex_color.lstrip("#")
-    if len(cleaned) != 6:
-        return "#222222"
-    r, g, b = int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16)
-    luminance = 0.299 * r + 0.587 * g + 0.114 * b
-    return "#111111" if luminance > 140 else "#ffffff"
+    return contrast_text_color(hex_color, fallback="#222222")
 
 
 def style_summary_table(
