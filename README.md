@@ -134,7 +134,14 @@ indicator_directions:
   MCI: "higher_is_better"
   DRP: "lower_is_better"
   ECOLI: "lower_is_better"
+# Optional: band edges and National Bottom Lines for distance_to_threshold_plot
+band_thresholds:
+  NO3: {A: [null, 1.0], B: [1.0, 2.4], C: [2.4, 6.9], D: [6.9, null]}
+bottom_lines:
+  NO3: 6.9
 ```
+
+Trend slope confidence limits (for `trend_forest_plot`) are mapped with the `trend_lci` / `trend_uci` column keys (default `Sen_Lci` / `Sen_Uci`).
 
 Every processing and plotting function accepts an optional `config` (a preset name, YAML/TOML path, or `Config` object) plus explicit keyword overrides (e.g., `group_col="CatName"`, `band_col="NOF_Grade"`, `log_scale=True`), resolving values in the order:
 
@@ -157,15 +164,15 @@ Every processing and plotting function accepts an optional `config` (a preset na
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
 - `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).
 - `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
-- **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`.
+- **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`, `build_attribute_band_table(...)` (FMU × attribute A–E counts and % A/B), `build_trend_likelihood_table(...)` (indicator × IPCC likelihood counts, % improving / degrading), `build_grade_transition_matrix(...)`, `build_monitoring_coverage(...)`, `summarise_pass_rate(...)`, `normalize_trend_likelihood(...)`.
 
 ### Plot, Map & Infographic Templates (`stplot.plots` & `stplot.theme`)
-- **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`.
-- **Trends & Time Series**: `trend_diverging_bar`, `trend_lollipop`, `trend_timeseries`, `barbell_plot`, `multi_node_barbell`, `slopegraph`, `grade_matrix`, `grade_summary_over_time`, `state_over_time`, `state_over_time_comparison`.
+- **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`, `distance_to_threshold_plot` (values against band edges and the bottom line), `monitoring_coverage_heatmap` (site × indicator Full / Preliminary / Missing).
+- **Trends & Time Series**: `trend_diverging_bar`, `trend_lollipop`, `trend_timeseries`, `barbell_plot`, `multi_node_barbell`, `slopegraph`, `grade_matrix`, `grade_summary_over_time`, `state_over_time`, `state_over_time_comparison`, `trend_forest_plot` (Sen slope with confidence interval per site), `trend_likelihood_bar` (full 9-level IPCC diverging bar), `grade_transition_heatmap` (static from→to matrix).
 - **Combined State + Trend**: `state_trend_quadrant`, `state_trend_butterfly`, `state_trend_lollipop`, `state_trend_map`, `state_trend_risk_matrix`, `state_trend_heatmap`, `state_trend_sparktable`.
 - **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`.
-- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`.
-- **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`.
+- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`, `fmu_choropleth_map` (FMU polygons filled by % of sites in A/B or passing), `small_multiple_maps` (one mini map per indicator, shared legend and extent).
+- **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`, `fmu_icon_array_card` ("12 of 16 sites" pictogram), `grade_shift_strip` (then-vs-now band bars per FMU with net-change arrows).
 - **Small Multiples**: `small_multiples(df, "state_band_bar", facet_col="npID", ncols=3)` repeats any `ax=`-aware template once per indicator / FMU, with one shared legend.
 - **Readable Labels & Accessibility**: axis and legend titles go through `stplot.config.column_display_label` (config `labels` → role label such as "FMU" / "State Band" → cleaned column name). `stplot.theme.contrast_text_color` / `contrast_ratio` pick WCAG-compliant text on coloured fills, and `state_band_bar(hatch=True)` adds a redundant hatch encoding per band.
 - **Clean Log Axes & Export**: `log_scale=True` support with human-readable tick formatting (`format_log_axis`, `build_plotly_log_axis`), plus `save_figure(...)` and `batch_export_by_group(...)`.
@@ -174,6 +181,7 @@ Every processing and plotting function accepts an optional `config` (a preset na
 - `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates split by environmental domain at both Regional and FMU/WMS levels (`Rivers SoE/Impact`, `Lakes`, `Estuaries`, `Coastal`, `Discharges`), with dynamic `{%p for fmu in fmus %}` loops and Appendices.
 - `render_docx_report(...)` & `add_styled_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, and color-coded tables.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
+- `export_excel_report_pack(...)` — Multi-sheet Excel workbook: a README sheet (title, notes, config summary) then one formatted sheet per table (requires `stplot[excel]`).
 - `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
 
 ---

@@ -262,7 +262,12 @@ def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: s
     components.html(html, height=580, scrolling=False)
 
 
-_BOUNDARY_REQUIRED = {"publication_map", "fmu_factsheet_panel", "regional_infographic_poster"}
+_BOUNDARY_REQUIRED = {
+    "publication_map",
+    "fmu_factsheet_panel",
+    "regional_infographic_poster",
+    "fmu_choropleth_map",
+}
 
 
 def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> str | None:
@@ -283,6 +288,27 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             f"`{spec.name}` needs paired upstream/downstream (or baseline/current) data. "
             "Upload a paired file in Step 2, run Step 3 → Auto-Pair, or load the NPS-FM Demo."
         )
+    if spec.name == "trend_forest_plot":
+        ci = [cfg.columns.get(k) for k in ("trend_lci", "trend_uci")]
+        if not all(c in cols for c in ci):
+            return (
+                "`trend_forest_plot` needs pre-computed slope confidence limits "
+                f"(columns {ci[0]!r} / {ci[1]!r}, config keys `trend_lci` / `trend_uci`)."
+            )
+    if spec.name == "distance_to_threshold_plot":
+        ind_c = cfg.columns.get("indicator")
+        inds = plot_df[ind_c].dropna().astype(str).unique() if ind_c in cols else []
+        if len(inds) != 1:
+            return "`distance_to_threshold_plot` needs a single indicator: pick one above."
+        if str(inds[0]) not in cfg.band_thresholds:
+            return (
+                f"No band thresholds configured for `{inds[0]}`. Add `band_thresholds` "
+                "(and optionally `bottom_lines`) for it to the config in Step 1."
+            )
+    if spec.name in ("grade_transition_heatmap", "grade_shift_strip"):
+        per_c = cfg.columns.get("period")
+        if per_c not in cols or plot_df[per_c].nunique() < 2:
+            return f"`{spec.name}` needs at least two periods in the active data."
     if spec.data_kind == "trend" or spec.name in ("state_trend_sparktable", "state_trend_map"):
         trend_cols = {
             cfg.columns.get(k) for k in ("trend_confidence", "trend_slope", "trend_direction")
@@ -1059,6 +1085,8 @@ elif step == "4. Plots & Maps":
         "rank_bump_chart",
         "upstream_downstream_timeseries",
         "state_trend_sparktable",
+        "grade_transition_heatmap",
+        "grade_shift_strip",
     ):
         per_opts = ["(All)"] + sorted(plot_df[per_col].dropna().astype(str).unique().tolist())
         default_per_idx = len(per_opts) - 1 if len(per_opts) > 1 else 0
@@ -1267,9 +1295,17 @@ elif step == "4. Plots & Maps":
         )
 
     heatmap_pass_values: list[str] | None = None
-    if spec.name in ("fmu_indicator_heatmap", "compliance_dot_matrix"):
+    if spec.name in (
+        "fmu_indicator_heatmap",
+        "compliance_dot_matrix",
+        "fmu_choropleth_map",
+        "fmu_icon_array_card",
+    ):
         band_c = (
-            kwargs.get("value_col") or kwargs.get("result_col") or cfg.columns.get("state_band")
+            kwargs.get("value_col")
+            or kwargs.get("result_col")
+            or kwargs.get("band_col")
+            or cfg.columns.get("state_band")
         )
         observed = (
             sorted(plot_df[band_c].dropna().astype(str).unique().tolist())
@@ -1290,6 +1326,22 @@ elif step == "4. Plots & Maps":
                 observed,
                 default=default_pass,
                 key=f"pass_values_{spec.name}",
+            )
+
+    if spec.name in ("grade_transition_heatmap", "grade_shift_strip"):
+        per_c4 = cfg.columns.get("period")
+        per_opts4 = (
+            sorted(plot_df[per_c4].dropna().astype(str).unique().tolist())
+            if per_c4 in plot_df.columns
+            else []
+        )
+        if len(per_opts4) >= 2:
+            pp1, pp2 = st.columns(2)
+            kwargs["from_period"] = pp1.selectbox(
+                "From period", per_opts4, index=0, key=f"from_{spec.name}"
+            )
+            kwargs["to_period"] = pp2.selectbox(
+                "To period", per_opts4, index=len(per_opts4) - 1, key=f"to_{spec.name}"
             )
 
     summary_fmu = None
@@ -1701,6 +1753,9 @@ elif step == "5. Summary Tables":
             "build_grade_change_table",
             "build_top_movers_table",
             "select_top_bottom_sites",
+            "build_attribute_band_table",
+            "build_trend_likelihood_table",
+            "build_grade_transition_matrix",
         ],
     )
     top_n = st.number_input(
@@ -1719,7 +1774,7 @@ elif step == "5. Summary Tables":
         if fmu_opts_t:
             table_kwargs["fmu"] = st.selectbox("FMU to compare against Whole Region", fmu_opts_t)
             table_kwargs["fmu_col"] = z_col_t
-    elif table_choice == "build_grade_change_table":
+    elif table_choice in ("build_grade_change_table", "build_grade_transition_matrix"):
         per_opts_t = (
             sorted(df[p_col_t].dropna().astype(str).unique().tolist())
             if p_col_t in df.columns
@@ -1733,6 +1788,12 @@ elif step == "5. Summary Tables":
             )
         else:
             st.warning("Grade change tables need at least two periods in the active data.")
+    table_df = df
+    if table_choice == "build_attribute_band_table" and p_col_t in df.columns:
+        per_opts_ab = sorted(df[p_col_t].dropna().astype(str).unique().tolist())
+        if per_opts_ab:
+            ab_per = st.selectbox("Period", per_opts_ab, index=len(per_opts_ab) - 1)
+            table_df = df[df[p_col_t].astype(str) == ab_per]
 
     table_missing = None
     if table_choice == "build_top_movers_table":
@@ -1744,8 +1805,19 @@ elif step == "5. Summary Tables":
                 "`build_top_movers_table` ranks sites by pre-computed trend slope / confidence, "
                 "which the active dataset does not contain."
             )
-    elif table_choice == "build_grade_change_table" and "from_period" not in table_kwargs:
-        table_missing = "`build_grade_change_table` needs at least two periods."
+    elif (
+        table_choice in ("build_grade_change_table", "build_grade_transition_matrix")
+        and "from_period" not in table_kwargs
+    ):
+        table_missing = f"`{table_choice}` needs at least two periods."
+    elif (
+        table_choice == "build_trend_likelihood_table"
+        and cfg.columns.get("trend_confidence") not in df.columns
+    ):
+        table_missing = (
+            "`build_trend_likelihood_table` needs a trend likelihood column "
+            f"(`{cfg.columns.get('trend_confidence')}`, config key `trend_confidence`)."
+        )
     elif table_choice == "build_fmu_vs_region_table" and "fmu" not in table_kwargs:
         table_missing = f"Zone/FMU column `{z_col_t}` not found in the active data."
     if table_missing:
@@ -1760,7 +1832,12 @@ elif step == "5. Summary Tables":
                     pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res
                 )
             else:
-                tbl_df = fn(df, **table_kwargs, config=cfg)
+                tbl_df = fn(table_df, **table_kwargs, config=cfg)
+            if table_choice == "build_grade_transition_matrix":
+                tbl_df = tbl_df.reset_index().rename(
+                    columns={tbl_df.index.name: f"{tbl_df.index.name} ↓ / {tbl_df.columns.name} →"}
+                )
+                tbl_df.columns.name = None
             st.session_state["last_table"] = (table_choice, tbl_df)
         except Exception as exc:
             st.error(f"Could not build `{table_choice}`: {exc}")
@@ -1801,6 +1878,36 @@ elif step == "5. Summary Tables":
                 }
             )
             st.success("Added table to Word Report Basket!")
+
+    st.markdown("---")
+    st.markdown("**📦 Excel Report Pack (`export_excel_report_pack`)**")
+    pack_tables = {t["title"]: t["df"] for t in st.session_state["report_tables"]}
+    if not pack_tables and "last_table" in st.session_state:
+        lt_name, lt_df = st.session_state["last_table"]
+        pack_tables = {lt_name.replace("build_", "").replace("_", " ").title(): lt_df}
+    st.caption(
+        f"{len(pack_tables)} table(s): every table in the Word basket (or the current table "
+        "if the basket is empty), one per sheet, plus a README sheet with the config."
+    )
+    if st.button("Build Excel Report Pack", disabled=not pack_tables):
+        try:
+            pack_buf = io.BytesIO()
+            stp.reporting.export_excel_report_pack(
+                pack_tables,
+                pack_buf,
+                readme={"Rows in active dataset": len(df)},
+                config=cfg,
+            )
+            st.session_state["excel_pack"] = pack_buf.getvalue()
+        except Exception as exc:
+            st.error(f"Could not build the Excel pack: {exc}")
+    if st.session_state.get("excel_pack"):
+        _download_button(
+            "Download Excel Report Pack (.xlsx)",
+            data=st.session_state["excel_pack"],
+            file_name="stplot_report_pack.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
 
 # ---------------------------------------------------------------------------

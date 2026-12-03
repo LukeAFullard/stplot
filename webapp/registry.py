@@ -777,6 +777,124 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             "overall_grade": "C",
         },
     ),
+    # ------------------------------------------------------------------
+    # Audit §4 additions
+    # ------------------------------------------------------------------
+    "trend_forest_plot": PlotSpec(
+        name="trend_forest_plot",
+        label="Trend Forest Plot (Sen Slope ± CI)",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Per-site Sen slope with its pre-computed confidence interval, coloured by likelihood.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "sen_slope", "Slope column", optional=False),
+            ColumnParam("lci_col", "trend_lci", "Lower CI column", optional=False),
+            ColumnParam("uci_col", "trend_uci", "Upper CI column", optional=False),
+            ColumnParam("likelihood_col", "trend_confidence", "Likelihood column", optional=True),
+        ),
+        extra_params={"max_rows": 40},
+    ),
+    "trend_likelihood_bar": PlotSpec(
+        name="trend_likelihood_bar",
+        label="Full-Likelihood Diverging Bar (9 Levels)",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="LAWA-style diverging bar of all nine IPCC likelihood categories per indicator.",
+        data_kind="trend",
+        col_params=(
+            ColumnParam("group_col", "indicator", "Group column", optional=False),
+            ColumnParam("likelihood_col", "trend_confidence", "Likelihood column", optional=False),
+        ),
+        extra_params={"show_not_analysed": False},
+    ),
+    "grade_transition_heatmap": PlotSpec(
+        name="grade_transition_heatmap",
+        label="Grade Transition Matrix (From → To)",
+        category="Trends & Time Series",
+        backend="matplotlib",
+        description="Static from→to band heatmap of site counts between two periods.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+    ),
+    "distance_to_threshold_plot": PlotSpec(
+        name="distance_to_threshold_plot",
+        label="Distance-to-Threshold Dot Plot",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Site values against band edges and the bottom line, flagging sites near a worse band.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "state_value", "Value column", optional=False),
+        ),
+        extra_params={"margin_pct": 10.0},
+    ),
+    "monitoring_coverage_heatmap": PlotSpec(
+        name="monitoring_coverage_heatmap",
+        label="Monitoring Coverage Heatmap",
+        category="State & Compliance",
+        backend="matplotlib",
+        description="Site x indicator grid of Full / Preliminary / Missing results.",
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("indicator_col", "indicator", "Indicator column", optional=False),
+            ColumnParam("filter_col", "filter_ok", "Data sufficiency column", optional=True),
+        ),
+        extra_params={"max_sites": 60},
+    ),
+    "fmu_choropleth_map": PlotSpec(
+        name="fmu_choropleth_map",
+        label="FMU Choropleth (% of Sites Meeting Target)",
+        category="Maps",
+        backend="matplotlib",
+        description="FMU polygons filled by the % of sites in the target bands, with n per FMU.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("group_col", "zone", "FMU / zone column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"min_sites": 1},
+    ),
+    "small_multiple_maps": PlotSpec(
+        name="small_multiple_maps",
+        label="Small-Multiple Map Grid (One Map per Indicator)",
+        category="Maps",
+        backend="matplotlib",
+        description="One mini static map per indicator with a shared legend and extent.",
+        data_kind="spatial",
+        col_params=(
+            ColumnParam("facet_col", "indicator", "Panel (facet) column", optional=False),
+            ColumnParam("x_col", "x", "X / Easting column", optional=False),
+            ColumnParam("y_col", "y", "Y / Northing column", optional=False),
+        ),
+        extra_params={"mode": "state", "ncols": 3},
+    ),
+    "fmu_icon_array_card": PlotSpec(
+        name="fmu_icon_array_card",
+        label="FMU Icon-Array Cards (N of M Sites)",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Pictogram card per FMU: one icon per site, hollow when below target.",
+        col_params=(
+            ColumnParam("group_col", "zone", "FMU / zone column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+        extra_params={"icon": "drop", "ncols": 2},
+    ),
+    "grade_shift_strip": PlotSpec(
+        name="grade_shift_strip",
+        label="Then vs Now Grade-Shift Strip",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description="Per FMU, the band mix in the first period above the latest, with net change.",
+        col_params=(
+            ColumnParam("group_col", "zone", "FMU / zone column", optional=False),
+            ColumnParam("band_col", "state_band", "State band column", optional=False),
+        ),
+    ),
 }
 
 # Public API registries for non-plot subpackages (used by coverage test & app steps)
@@ -813,6 +931,12 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "build_grade_change_table": "Step 5 — Period-to-period grade shift table",
     "build_top_movers_table": "Step 5 — Top improving & degrading sites table",
     "select_top_bottom_sites": "Step 5 — Best N & Worst N sites selector",
+    "build_attribute_band_table": "Step 5 — NPS-FM attribute band table (FMU x attribute)",
+    "build_trend_likelihood_table": "Step 5 — Trend likelihood summary table",
+    "build_grade_transition_matrix": "Step 4 & 5 — From→to band transition matrix",
+    "normalize_trend_likelihood": "Step 4 — 9-level likelihood labels for trend plots",
+    "summarise_pass_rate": "Step 4 — % meeting target per FMU (choropleth)",
+    "build_monitoring_coverage": "Step 4 — Coverage grid behind the coverage heatmap",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
@@ -824,6 +948,7 @@ REPORTING_REGISTRY: dict[str, str] = {
     "build_html_companion": "Step 6 — Build & download interactive HTML Companion Pack",
     "CaptionTracker": "Step 6 — Sequential Figure/Table caption numbering",
     "generate_figure_caption": "Step 4 & 6 — Auto-generate data-driven figure captions",
+    "export_excel_report_pack": "Step 5 — Download every basket table as a multi-sheet Excel pack",
 }
 
 PLOT_HELPERS_REGISTRY: dict[str, str] = {
@@ -836,6 +961,7 @@ PLOT_HELPERS_REGISTRY: dict[str, str] = {
 NOT_APPLICABLE: dict[str, dict[str, str]] = {
     "transform": {
         "AuditReport": "Return dataclass of audit_results_data (displayed in Step 3 QA panel).",
+        "TREND_LIKELIHOOD_LEVELS": "Constant: canonical 9-level order used by the trend plots.",
     },
     "plots": {
         "slugify": "Internal filename sanitization helper used automatically on downloads.",

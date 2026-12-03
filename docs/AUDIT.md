@@ -97,25 +97,22 @@ All twelve were implemented after the audit. Tests are in `tests/test_enhancemen
 
 ## 4. Suggested new plots, infographics and tables
 
-All of these stay within the "post-processing of pre-computed results" scope.
+All twelve were implemented after the audit and stay within the "post-processing of pre-computed results" scope. Tests are in `tests/test_new_templates.py`; every item is also wired into the web app.
 
-**Plots**
-1. **Trend forest plot**: per-site Sen slope (% per year) with its pre-computed confidence interval, coloured by likelihood and sorted. This is the standard way to show trend magnitude together with uncertainty.
-2. **Full-likelihood diverging bar**: the 9 (or 5) IPCC categories in graded blues and reds, as LAWA publishes, instead of collapsing to 3 levels.
-3. **Distance-to-threshold dot plot**: each site's value against the NOF band edges and the National Bottom Line, emphasising sites within X% of dropping a band. This fits the existing `state_distribution_plot` band thresholds.
-4. **FMU choropleth of aggregated state**: polygons filled by % of sites in A/B, or % passing, per FMU. Current maps show points only.
-5. **Grade transition matrix**: a from→to heatmap with counts. It is the static, Word-friendly counterpart of the Sankey.
-6. **Small-multiple map grid**: one mini map per attribute with a shared legend.
-7. **Monitoring coverage heatmap**: site × indicator (× period), showing full / preliminary / missing. It visualises `build_data_sufficiency_table`.
-
-**Infographics**
-8. **FMU icon-array (pictogram) card**: "12 of 16 sites meet the target", with one icon per site.
-9. **"Then vs now" grade-shift strip**: per FMU, the stacked-band bar for the first period above the latest one, with arrows for the net change.
-
-**Tables**
-10. **NPS-FM attribute band table**: FMU × attribute, with A–E counts, n and % A/B. This is the standard appendix table.
-11. **Trend likelihood summary table**: indicator × likelihood category counts, with % improving.
-12. **Multi-sheet Excel "report pack" export**: every Step 5 table on its own sheet, with a README sheet listing filters and config.
+| # | Suggestion | Implemented as |
+|---|---|---|
+| 1 | Trend forest plot | `plots.trend_forest_plot`: Sen slope with pre-computed CI (`trend_lci` / `trend_uci` column keys), coloured by likelihood, sorted, capped at `max_rows`. |
+| 2 | Full-likelihood diverging bar | `plots.trend_likelihood_bar`: 9 IPCC levels in graded blues/reds (new `trend_likelihood` palette and order), via `transform.normalize_trend_likelihood`. |
+| 3 | Distance-to-threshold dot plot | `plots.distance_to_threshold_plot`: values against band edges from the new `band_thresholds` config, the `bottom_lines` dashed line, and "N% from next band" flags within `margin_pct`. |
+| 4 | FMU choropleth | `plots.fmu_choropleth_map`: % of sites in `pass_values` per polygon via `transform.summarise_pass_rate`; hatched "no data" polygons and a colourbar. |
+| 5 | Grade transition matrix | `plots.grade_transition_heatmap` and `transform.build_grade_transition_matrix`: improvements below the diagonal (blue), declines above it (red). |
+| 6 | Small-multiple map grid | `plots.small_multiple_maps`: one `static_fmu_map` per indicator with a shared legend and extent; north arrow and scale bar on the first panel only. |
+| 7 | Monitoring coverage heatmap | `plots.monitoring_coverage_heatmap` and `transform.build_monitoring_coverage` (Full / Preliminary / Missing). |
+| 8 | FMU icon-array card | `plots.fmu_icon_array_card`: one drop or circle per site, hollow when below target. |
+| 9 | Then-vs-now grade-shift strip | `plots.grade_shift_strip`: paired stacked-band bars per FMU with "▲ +N pts" net-change arrows. |
+| 10 | NPS-FM attribute band table | `transform.build_attribute_band_table`: FMU × attribute A–E counts, n, % A/B, plus a "Whole Region" total. |
+| 11 | Trend likelihood summary table | `transform.build_trend_likelihood_table`: indicator × likelihood counts with % improving / degrading. |
+| 12 | Multi-sheet Excel report pack | `reporting.export_excel_report_pack`: README sheet, then one formatted sheet per table. The app's Step 5 bundles every basket table. |
 
 ## 5. Web app end-to-end status
 

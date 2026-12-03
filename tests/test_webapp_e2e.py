@@ -185,3 +185,23 @@ def test_small_multiples_builds_and_can_be_added(demo: str) -> None:
     assert not _errors(at), _errors(at)
     _button(at, "➕ Add Multi-Panel to Report Basket").click().run()
     assert len(at.session_state["report_figures"]) == 1
+
+
+def test_excel_report_pack_and_new_tables() -> None:
+    """The §4 tables build, and the Excel pack bundles the basket into one workbook."""
+    import io
+
+    from openpyxl import load_workbook
+
+    at = _app("npsfm", "5. Summary Tables")
+    for choice in ("build_attribute_band_table", "build_trend_likelihood_table"):
+        [s for s in at.selectbox if s.label == "Table generator"][0].set_value(choice).run()
+        _button(at, "Build Table").click().run()
+        assert not _errors(at), (choice, _errors(at))
+        _button(at, "➕ Add Table to Word Report Basket").click().run()
+    assert len(at.session_state["report_tables"]) == 2
+    _button(at, "Build Excel Report Pack").click().run()
+    assert not _errors(at), _errors(at)
+    wb = load_workbook(io.BytesIO(at.session_state["excel_pack"]))
+    assert wb.sheetnames[0] == "README"
+    assert len(wb.sheetnames) == 3
