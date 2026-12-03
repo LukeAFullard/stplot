@@ -649,6 +649,135 @@ def catchment_report_card(
     return fig, card_axes
 
 
+def _waffle_annotations_right(
+    ax: Axes,
+    floored: dict[str, int],
+    counts: dict[str, float],
+    total_val: float,
+    rows: int,
+    cols: int,
+    resolved_pal: dict[str, str],
+    headline_value: str | None,
+    headline_label: str | None,
+    cfg: Config,
+) -> None:
+    """Headline + legend beside the waffle grid (wide panels)."""
+    x_right = cols + (5.2 if headline_value else 3.2)
+    ax.set_xlim(-0.2, x_right)
+    ax.set_ylim(-0.4, rows + 0.4)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    if headline_value:
+        ax.text(
+            cols + 0.8,
+            rows * 0.78,
+            headline_value,
+            ha="left",
+            va="center",
+            fontsize=34,
+            fontweight="bold",
+            color=cfg.theme.text_color,
+        )
+        if headline_label:
+            ax.text(
+                cols + 0.8,
+                rows * 0.60,
+                "\n".join(textwrap.wrap(headline_label, width=22)),
+                ha="left",
+                va="top",
+                fontsize=cfg.theme.label_size,
+                color=cfg.theme.caption_color,
+            )
+
+    leg_y = rows * (0.38 if headline_value else 0.85)
+    for idx, cat in enumerate(floored):
+        y_pos = leg_y - idx * 0.85
+        _waffle_legend_entry(
+            ax, cols + 0.8, y_pos, cat, 100.0 * counts[cat] / total_val, resolved_pal, cfg
+        )
+
+
+def _waffle_annotations_below(
+    ax: Axes,
+    floored: dict[str, int],
+    counts: dict[str, float],
+    total_val: float,
+    rows: int,
+    cols: int,
+    resolved_pal: dict[str, str],
+    headline_value: str | None,
+    headline_label: str | None,
+    cfg: Config,
+) -> None:
+    """Headline + multi-column legend stacked under the waffle grid (narrow panels)."""
+    y = -0.5
+    if headline_value:
+        ax.text(
+            0.1,
+            y,
+            headline_value,
+            ha="left",
+            va="top",
+            fontsize=30,
+            fontweight="bold",
+            color=cfg.theme.text_color,
+        )
+        if headline_label:
+            ax.text(
+                cols * 0.45,
+                y - 0.35,
+                "\n".join(textwrap.wrap(headline_label, width=20)),
+                ha="left",
+                va="top",
+                fontsize=cfg.theme.label_size,
+                color=cfg.theme.caption_color,
+            )
+        y -= 2.9
+    n_leg_cols = 3 if len(floored) > 4 else 2
+    col_w = cols / n_leg_cols
+    for idx, cat in enumerate(floored):
+        r, c = divmod(idx, n_leg_cols)
+        _waffle_legend_entry(
+            ax,
+            0.1 + c * col_w,
+            y - r * 0.85,
+            cat,
+            100.0 * counts[cat] / total_val,
+            resolved_pal,
+            cfg,
+        )
+    n_leg_rows = -(-len(floored) // n_leg_cols)
+    ax.set_xlim(-0.2, cols + 0.2)
+    ax.set_ylim(y - n_leg_rows * 0.85 - 0.1, rows + 0.4)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+
+def _waffle_legend_entry(
+    ax: Axes, x: float, y: float, cat: str, pct: float, resolved_pal: dict[str, str], cfg: Config
+) -> None:
+    ax.add_patch(
+        FancyBboxPatch(
+            (x, y - 0.22),
+            0.45,
+            0.45,
+            boxstyle="round,pad=0.01,rounding_size=0.1",
+            facecolor=resolved_pal.get(cat, "#bdbdbd"),
+            edgecolor="none",
+        )
+    )
+    ax.text(
+        x + 0.65,
+        y,
+        f"{cat} ({pct:.0f}%)",
+        ha="left",
+        va="center",
+        fontsize=cfg.theme.legend_size,
+        color=cfg.theme.text_color,
+    )
+
+
 def waffle_infographic(
     counts: dict[str, int | float],
     *,
@@ -658,6 +787,7 @@ def waffle_infographic(
     palette: dict[str, str] | None = None,
     headline_value: str | None = None,
     headline_label: str | None = None,
+    layout: str = "right",
     title: str | None = None,
     subtitle: str | None = None,
     figsize: tuple[float, float] | None = None,
@@ -674,6 +804,8 @@ def waffle_infographic(
         palette: Optional explicit category-to-hex color mapping override.
         headline_value: Optional large callout stat displayed to the right (e.g., ``"73%"``).
         headline_label: Optional caption below ``headline_value``.
+        layout: ``"right"`` (default) puts the headline and legend beside the grid;
+            ``"below"`` stacks them under it, for narrow / tall panels such as posters.
         title: Optional infographic title.
         subtitle: Optional subtitle.
         figsize: Optional ``(width, height)`` override when ``ax`` is None.
@@ -729,56 +861,35 @@ def waffle_infographic(
             )
             ax.add_patch(tile)
 
-        x_right = cols + (5.2 if headline_value else 3.2)
-        ax.set_xlim(-0.2, x_right)
-        ax.set_ylim(-0.4, rows + 0.4)
-        ax.set_aspect("equal")
-        ax.axis("off")
-
-        if headline_value:
-            ax.text(
-                cols + 0.8,
-                rows * 0.78,
+        if layout not in ("right", "below"):
+            raise ValueError(
+                f"waffle_infographic: layout must be 'right' or 'below', got {layout!r}."
+            )
+        if layout == "below":
+            _waffle_annotations_below(
+                ax,
+                floored,
+                counts,
+                total_val,
+                rows,
+                cols,
+                resolved_pal,
                 headline_value,
-                ha="left",
-                va="center",
-                fontsize=34,
-                fontweight="bold",
-                color=cfg.theme.text_color,
+                headline_label,
+                cfg,
             )
-            if headline_label:
-                ax.text(
-                    cols + 0.8,
-                    rows * 0.60,
-                    "\n".join(textwrap.wrap(headline_label, width=22)),
-                    ha="left",
-                    va="top",
-                    fontsize=cfg.theme.label_size,
-                    color=cfg.theme.caption_color,
-                )
-
-        # Clean vertical legend on right
-        leg_y = rows * (0.38 if headline_value else 0.85)
-        for idx, (cat, _n_tiles) in enumerate(floored.items()):
-            y_pos = leg_y - idx * 0.85
-            swatch = FancyBboxPatch(
-                (cols + 0.8, y_pos - 0.22),
-                0.45,
-                0.45,
-                boxstyle="round,pad=0.01,rounding_size=0.1",
-                facecolor=resolved_pal.get(cat, "#bdbdbd"),
-                edgecolor="none",
-            )
-            ax.add_patch(swatch)
-            pct = 100.0 * counts[cat] / total_val
-            ax.text(
-                cols + 1.45,
-                y_pos,
-                f"{cat} ({pct:.0f}%)",
-                ha="left",
-                va="center",
-                fontsize=cfg.theme.legend_size,
-                color=cfg.theme.text_color,
+        else:
+            _waffle_annotations_right(
+                ax,
+                floored,
+                counts,
+                total_val,
+                rows,
+                cols,
+                resolved_pal,
+                headline_value,
+                headline_label,
+                cfg,
             )
 
         if title:
@@ -928,6 +1039,17 @@ def target_gauge_strip(
     return fig, axes_list
 
 
+def _map_aspect(*layers: Any) -> float:
+    """Height / width of the combined bounds of the given GeoDataFrames (1.0 if unknown)."""
+    bounds = [lyr.total_bounds for lyr in layers if lyr is not None and len(lyr)]
+    if not bounds:
+        return 1.0
+    arr = np.array(bounds, dtype=float)
+    w = arr[:, 2].max() - arr[:, 0].min()
+    h = arr[:, 3].max() - arr[:, 1].min()
+    return float(h / w) if w > 0 and h > 0 else 1.0
+
+
 def regional_infographic_poster(
     *,
     title: str,
@@ -963,14 +1085,30 @@ def regional_infographic_poster(
         fig = plt.figure(figsize=(a4_size[0] * 1.15, a4_size[1] * 1.15))
         fig.patch.set_facecolor(cfg.theme.background_color)
 
+        # Responsive layout: the map column is sized to the region's aspect ratio and the
+        # takeaways row to its wrapped text, instead of fixed ratios that left empty bands.
+        fig_w_in, fig_h_in = fig.get_size_inches()
+        wrap_chars = 105
+        wrapped_takeaways = [textwrap.wrap(t, width=wrap_chars) or [""] for t in takeaways]
+        n_note_lines = sum(len(w) for w in wrapped_takeaways)
+        notes_ratio = 0.32 + 0.12 * n_note_lines + 0.04 * len(takeaways)
+        height_ratios = [0.55, 0.65, 2.35, notes_ratio]
+        map_h_in = fig_h_in * 0.9 * 2.35 / sum(height_ratios)
+        map_w_frac = float(
+            np.clip(
+                map_h_in / _map_aspect(fmu_polygons, context_polygons) / (fig_w_in * 0.92),
+                0.40,
+                0.62,
+            )
+        )
         gs = GridSpec(
             4,
             2,
             figure=fig,
-            height_ratios=[0.55, 0.65, 2.35, 0.85],
-            width_ratios=[1.15, 1.0],
+            height_ratios=height_ratios,
+            width_ratios=[map_w_frac, 1.0 - map_w_frac],
             hspace=0.22,
-            wspace=0.14,
+            wspace=0.08,
         )
 
         # Row 0: Branded Title Banner
@@ -1068,6 +1206,7 @@ def regional_infographic_poster(
             ax=ax_map,
             config=cfg,
         )
+        ax_map.set_anchor("N")
 
         # Row 2 Right: Waffle Infographic
         ax_waffle = fig.add_subplot(gs[2, 1])
@@ -1076,9 +1215,11 @@ def regional_infographic_poster(
             headline_value=waffle_headline,
             headline_label=waffle_label,
             title=waffle_title,
+            layout="below",
             ax=ax_waffle,
             config=cfg,
         )
+        ax_waffle.set_anchor("N")
 
         # Row 3: Key Takeaways Box
         ax_notes = fig.add_subplot(gs[3, :])
@@ -1105,17 +1246,22 @@ def regional_infographic_poster(
             fontweight="bold",
             color="#263742",
         )
-        y_step = 0.62 / max(len(takeaways), 1)
-        for idx, bullet in enumerate(takeaways):
+        notes_h_in = fig_h_in * 0.9 * notes_ratio / sum(height_ratios)
+        line_frac = (10 * 1.45 / 72.0) / notes_h_in
+        # Bullets start a fixed 0.32" below the "Key Takeaways" heading.
+        y_cursor = 0.82 - 0.32 / notes_h_in
+        for lines in wrapped_takeaways:
             ax_notes.text(
                 0.035,
-                0.62 - idx * y_step,
-                f"•  {bullet}",
+                y_cursor,
+                "•  " + "\n    ".join(lines),
                 ha="left",
-                va="center",
+                va="top",
                 fontsize=10,
+                linespacing=1.3,
                 color=cfg.theme.text_color,
             )
+            y_cursor -= line_frac * len(lines) + line_frac * 0.4
 
         fig.text(
             0.5,

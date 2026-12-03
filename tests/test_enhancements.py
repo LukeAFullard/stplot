@@ -255,3 +255,28 @@ def test_stripes_fonts_scale_with_height_and_fit_rows(tmp_path: Path) -> None:
 def test_stripes_without_entity_rejects_multiple_sites() -> None:
     with pytest.raises(ValueError, match="entity_col"):
         stp.plots.water_quality_stripes(_stripes_df(3), band_col="Band", period_col="Period")
+
+
+# --- 10. Responsive poster / waffle layout -------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", ["right", "below"])
+def test_waffle_layouts_keep_annotations_inside_axes(layout: str) -> None:
+    fig, ax = stp.plots.waffle_infographic(
+        {"A": 14, "B": 8, "C": 3, "D": 2, "E": 73},
+        headline_value="73%",
+        headline_label="of sites in Band E",
+        layout=layout,
+    )
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    fig_box = fig.bbox
+    for t in ax.texts:
+        bb = t.get_window_extent(renderer)
+        assert bb.x1 <= fig_box.x1 + 1 and bb.y0 >= fig_box.y0 - 1, t.get_text()
+    plt.close(fig)
+
+
+def test_waffle_rejects_unknown_layout() -> None:
+    with pytest.raises(ValueError, match="layout"):
+        stp.plots.waffle_infographic({"A": 1}, layout="diagonal")
