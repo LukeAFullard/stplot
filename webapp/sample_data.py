@@ -69,6 +69,10 @@ def make_npsfm_example() -> dict[str, object]:
                             abs(pct_change) if direction == "lower_is_better" else -abs(pct_change)
                         )
                     sen_slope = pct_change / 100.0 * val
+                    # Stronger likelihood -> narrower interval that excludes zero.
+                    strength = {"virtually certain": 0.95, "very likely": 0.75, "likely": 0.6}
+                    term = conf.lower().rsplit(" ", 1)[0]
+                    ci_half = abs(sen_slope) * (1.6 - 1.4 * strength.get(term, 0.0)) + 1e-4 * val
                     filter_ok = not (fmu == "Whanganui" and s_idx == 3 and ind == "MCI")
                     rows.append(
                         {
@@ -86,6 +90,9 @@ def make_npsfm_example() -> dict[str, object]:
                             "FilterOK": filter_ok,
                             "DirectionConf": conf,
                             "AnnualSenSlope": round(sen_slope, 5),
+                            # 90% CI of the slope; wider when the trend is less certain.
+                            "Sen_Lci": round(sen_slope - ci_half, 5),
+                            "Sen_Uci": round(sen_slope + ci_half, 5),
                             "Percent.annual.change": round(pct_change, 2),
                             "NZTM.X": round(x, 1),
                             "NZTM.Y": round(y, 1),
@@ -247,6 +254,14 @@ indicator_directions:
   DRP: "lower_is_better"
   ECOLI: "lower_is_better"
   NO3: "lower_is_better"
+# Band edges [lower, upper) for distance-to-threshold plots. Illustrative values matched to
+# the synthetic demo data (nitrate follows the NOF toxicity median bands).
+band_thresholds:
+  DRP: {A: [null, 0.008], B: [0.008, 0.018], C: [0.018, 0.035], D: [0.035, null]}
+  NO3: {A: [null, 1.0], B: [1.0, 2.4], C: [2.4, 6.9], D: [6.9, null]}
+  CLAR: {A: [3.0, null], B: [1.5, 3.0], C: [0.9, 1.5], D: [null, 0.9]}
+bottom_lines:
+  NO3: 6.9
 """
 
 ONE_PLAN_EXAMPLE_YAML = """name: "horizons_one_plan"

@@ -1,6 +1,7 @@
-"""Templated Word (.docx) report generation helpers."""
+"""Templated Word (.docx), HTML companion and Excel report-pack generation helpers."""
 
 from stplot.reporting.captions import CaptionTracker, generate_figure_caption
+from stplot.reporting.excel import export_excel_report_pack
 from stplot.reporting.html_companion import build_html_companion
 from stplot.reporting.templates import (
     create_npsfm_report_template,
@@ -19,6 +20,7 @@ __all__ = [
     "create_npsfm_report_template",
     "create_one_plan_report_template",
     "create_starter_docx_template",
+    "export_excel_report_pack",
     "generate_figure_caption",
     "render_docx_report",
 ]

@@ -12,6 +12,15 @@ from stplot.transform.filters import (
 from stplot.transform.merge import combine_period_dataframes, merge_state_and_trends
 from stplot.transform.pairing import pair_upstream_downstream
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
+from stplot.transform.summaries import (
+    TREND_LIKELIHOOD_LEVELS,
+    build_attribute_band_table,
+    build_grade_transition_matrix,
+    build_monitoring_coverage,
+    build_trend_likelihood_table,
+    normalize_trend_likelihood,
+    summarise_pass_rate,
+)
 from stplot.transform.tables import (
     build_data_sufficiency_table,
     build_exceedance_watchlist_table,
@@ -30,6 +39,13 @@ from stplot.transform.zones import (
 )
 
 __all__ = [
+    "summarise_pass_rate",
+    "normalize_trend_likelihood",
+    "build_trend_likelihood_table",
+    "build_monitoring_coverage",
+    "build_grade_transition_matrix",
+    "build_attribute_band_table",
+    "TREND_LIKELIHOOD_LEVELS",
     "AuditReport",
     "apply_display_labels",
     "assign_zones",

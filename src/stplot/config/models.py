@@ -68,6 +68,11 @@ class Config:
     labels: dict[str, str] = field(default_factory=dict)
     indicator_directions: dict[str, str] = field(default_factory=dict)
     figure_sizes: dict[str, tuple[float, float]] = field(default_factory=dict)
+    # Optional per-indicator band edges [lower, upper) (NaN = open end), e.g.
+    # {"DRP": {"A": [nan, 0.006], "B": [0.006, 0.010]}},
+    # and National Bottom Lines, e.g. {"NO3N": 6.9}. Used by threshold-aware templates.
+    band_thresholds: dict[str, dict[str, list[float]]] = field(default_factory=dict)
+    bottom_lines: dict[str, float] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
@@ -86,6 +91,14 @@ class Config:
             labels=dict(data.get("labels", {})),
             indicator_directions=dict(data.get("indicator_directions", {})),
             figure_sizes=parsed_sizes,
+            band_thresholds={
+                str(ind): {
+                    str(b): [float("nan") if x is None else float(x) for x in edges]
+                    for b, edges in bands.items()
+                }
+                for ind, bands in data.get("band_thresholds", {}).items()
+            },
+            bottom_lines={str(k): float(v) for k, v in data.get("bottom_lines", {}).items()},
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
@@ -122,6 +135,11 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **override.get("indicator_directions", {}),
         },
         "figure_sizes": {**base.get("figure_sizes", {}), **override.get("figure_sizes", {})},
+        "band_thresholds": {
+            **base.get("band_thresholds", {}),
+            **override.get("band_thresholds", {}),
+        },
+        "bottom_lines": {**base.get("bottom_lines", {}), **override.get("bottom_lines", {})},
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }

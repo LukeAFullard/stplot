@@ -157,9 +157,22 @@ def small_multiples(
 
 
 def _canonical_order(labels: list[str], cfg: Config) -> list[str]:
-    """Order legend labels by the first configured category order that covers them."""
+    """Order legend labels by the first configured category order that covers them.
+
+    Labels may carry a prefix such as ``"Grade A"``; the last word is matched then.
+    """
+
+    def _key(label: str, known: set[str]) -> str | None:
+        if label in known:
+            return label
+        tail = label.split()[-1] if label.split() else label
+        return tail if tail in known else None
+
     for order in cfg.category_orders.values():
-        known = [str(c) for c in order]
-        if set(labels) <= set(known):
-            return [c for c in known if c in labels]
+        known_list = [str(c) for c in order]
+        known = set(known_list)
+        keys = {lbl: _key(lbl, known) for lbl in labels}
+        if all(k is not None for k in keys.values()):
+            rank = {c: i for i, c in enumerate(known_list)}
+            return sorted(labels, key=lambda lbl: rank[keys[lbl]])
     return labels
