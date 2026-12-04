@@ -285,6 +285,34 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             f"`{spec.name}` needs the One Plan discharge sheet. Load it in Step 2 → One Plan "
             "workbook, or load the One Plan Demo."
         )
+    if spec.data_kind == "stats" and st.session_state.get("stats_df") is None:
+        return (
+            f"`{spec.name}` needs the One Plan Summary Stats sheet. Load it in Step 2 → One "
+            "Plan workbook, or load the One Plan Demo."
+        )
+    if spec.name in (
+        "criteria_failure_ranking",
+        "longitudinal_profile_plot",
+        "site_compliance_map",
+        "one_plan_fmu_card",
+    ):
+        res_c = cfg.columns.get("state_band")
+        if res_c not in cols or not stp.transform.is_pass_fail_like(plot_df[res_c]):
+            return (
+                f"`{spec.name}` needs a pass/fail result column (config key `state_band`, "
+                "e.g. One Plan SitePasses True/False). Load the One Plan Demo or data."
+            )
+        if (
+            spec.name == "site_compliance_map"
+            and not {
+                cfg.columns.get("x"),
+                cfg.columns.get("y"),
+            }
+            <= cols
+        ):
+            return "`site_compliance_map` needs site coordinates (config keys `x` / `y`)."
+        if spec.name == "one_plan_fmu_card" and cfg.columns.get("zone") not in cols:
+            return "`one_plan_fmu_card` needs an FMU column (config key `zone`)."
     if spec.name == "criteria_ratio_plot":
         need = [cfg.columns.get(k) for k in ("state_value", "criteria_value", "attribute")]
         if not all(c in cols for c in need):
@@ -934,41 +962,66 @@ elif step == "2. Data & Merging":
                 except Exception as exc:
                     st.error(f"Period merge failed: {exc}")
 
-    with st.expander("One Plan workbook: discharge and summary-statistics sheets"):
+    with st.expander("One Plan workbook: all sheets (`read_one_plan_workbook`)"):
         st.caption(
-            "Horizons State workbooks also hold a **One Plan - Discharge** sheet "
-            "(`discharge_effect_chart`) and a **Summary Stats - All Sites** sheet "
-            "(`pivot_summary_stats`). Load them from the same workbook (several period files "
-            "are stacked with `merge_period_files`)."
+            "Horizons State workbooks hold four sheets: **One Plan** (results), **One Plan - "
+            "Discharge** (`discharge_effect_chart`), **NOF** and **Summary Stats - All Sites** "
+            "(`summary_stats_range_plot`, `pivot_summary_stats`). Each file's period is read "
+            "from its name (e.g. `..._2020_2025.xlsx`); several files are stacked."
         )
         up_wb = st.file_uploader(
             "One Plan workbook(s)", type=["xlsx", "xls"], accept_multiple_files=True
         )
-        wb1, wb2 = st.columns(2)
+        wb0, wb1, wb2 = st.columns(3)
+        state_sheet = wb0.text_input("Results sheet", value="One Plan")
         dis_sheet = wb1.text_input("Discharge sheet", value="One Plan - Discharge")
         stats_sheet = wb2.text_input("Summary stats sheet", value="Summary Stats - All Sites")
-        if up_wb and st.button("Load Discharge & Summary Sheets"):
+        use_state = st.checkbox(
+            "Use the results sheet as the active dataset", value=True, key="wb_use_state"
+        )
+        if up_wb and st.button("Load Workbook Sheets"):
             import tempfile
+            import warnings as _warnings
 
-            loaded = []
             with tempfile.TemporaryDirectory() as tmp_dir:
                 paths = []
                 for item in up_wb:
                     p = Path(tmp_dir) / item.name
                     p.write_bytes(item.getvalue())
                     paths.append(p)
-                for key, sheet_name in (("discharge_df", dis_sheet), ("stats_df", stats_sheet)):
-                    try:
-                        st.session_state[key] = (
-                            stp.io.merge_period_files(paths, sheet_name=sheet_name, config=cfg)
-                            if len(paths) > 1
-                            else stp.io.read_results(paths[0], sheet_name=sheet_name)
-                        )
-                        loaded.append(f"{sheet_name}: {len(st.session_state[key]):,} rows")
-                    except Exception as exc:
-                        st.warning(f"Could not read sheet {sheet_name!r}: {exc}")
-            if loaded:
-                st.success("Loaded " + "; ".join(loaded))
+                sheets = {
+                    "state": state_sheet,
+                    "discharge": dis_sheet,
+                    "summary_stats": stats_sheet,
+                }
+                try:
+                    with _warnings.catch_warnings(record=True) as caught:
+                        _warnings.simplefilter("always")
+                        try:
+                            wb = stp.io.read_one_plan_workbook(paths, sheets=sheets, config=cfg)
+                        except ValueError:
+                            # No period in the file name(s): label each by its file name.
+                            wb = stp.io.read_one_plan_workbook(
+                                {p.stem: p for p in paths}, sheets=sheets, config=cfg
+                            )
+                    for w in caught:
+                        st.warning(str(w.message))
+                    loaded = []
+                    for key, state_key in (
+                        ("discharge", "discharge_df"),
+                        ("summary_stats", "stats_df"),
+                    ):
+                        if key in wb:
+                            st.session_state[state_key] = wb[key]
+                            loaded.append(f"{sheets[key]}: {len(wb[key]):,} rows")
+                    if use_state and "state" in wb:
+                        st.session_state["raw_df"] = wb["state"].copy()
+                        st.session_state["work_df"] = wb["state"].copy()
+                        loaded.append(f"{state_sheet}: {len(wb['state']):,} rows (active)")
+                    if loaded:
+                        st.success("Loaded " + "; ".join(loaded))
+                except Exception as exc:
+                    st.error(f"Could not read the workbook(s): {exc}")
         dis_df_cur = st.session_state.get("discharge_df")
         if dis_df_cur is not None:
             st.markdown(
@@ -1485,6 +1538,8 @@ elif step == "4. Plots & Maps":
     plot_df = df
     if spec.data_kind == "discharge" and st.session_state.get("discharge_df") is not None:
         plot_df = st.session_state["discharge_df"]
+    if spec.data_kind == "stats" and st.session_state.get("stats_df") is not None:
+        plot_df = st.session_state["stats_df"]
     if spec.data_kind == "paired" and st.session_state["paired_df"] is not None:
         use_paired = st.checkbox("Use uploaded/demo Paired u/s–d/s dataset", value=True)
         if use_paired:
@@ -1640,6 +1695,13 @@ elif step == "4. Plots & Maps":
                 kwargs[ek] = float(box.number_input(ek, value=ev, key=f"ex_{spec.name}_{ek}"))
             else:
                 default_ev = str(ev)
+                fill_key = {"analyte": "stats_analyte", "catchment": "catchment", "fmu": "zone"}
+                if ek in fill_key and not default_ev:
+                    f_col = cfg.columns.get(fill_key[ek])
+                    if f_col in plot_df.columns and plot_df[f_col].notna().any():
+                        default_ev = str(
+                            plot_df[f_col].dropna().astype(str).value_counts().index[0]
+                        )
                 if picked_site is not None and ek == "site_name":
                     default_ev = picked_site
                 elif picked_site is not None and ek == "fmu_name":
@@ -2256,6 +2318,8 @@ elif step == "5. Summary Tables":
             "build_site_period_presence",
             "find_data_issues",
             "pivot_summary_stats",
+            "summarise_criteria_failures",
+            "summarise_site_compliance",
         ],
     )
     top_n = st.number_input(

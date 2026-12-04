@@ -152,3 +152,90 @@ def merge_period_files(
         sort_periods=sort_periods,
         config=config,
     )
+
+
+ONE_PLAN_SHEETS: dict[str, str] = {
+    "state": "One Plan",
+    "discharge": "One Plan - Discharge",
+    "nof": "NOF",
+    "summary_stats": "Summary Stats - All Sites",
+}
+
+
+def read_one_plan_workbook(
+    paths: str | Path | list[str | Path] | tuple[str | Path, ...] | dict[str, str | Path],
+    *,
+    sheets: dict[str, str] | None = None,
+    period_col: str | None = None,
+    period_pattern: str = r"(\d{4})\s*[-–_]\s*(\d{4})",
+    config: str | Path | Any | None = None,
+) -> dict[str, pd.DataFrame]:
+    """Read every sheet of one or more Horizons State workbooks, tagged by period.
+
+    Reads the ``"One Plan"``, ``"One Plan - Discharge"``, ``"NOF"`` and
+    ``"Summary Stats - All Sites"`` sheets. The period comes from each file name (e.g.
+    ``HorizonsState_Full_Nov26_audit2020_2025.xlsx`` -> ``"2020–2025"``); several workbooks
+    are stacked per sheet with :func:`merge_period_files`.
+
+    Args:
+        paths: One workbook, a list of workbooks, or ``{period_label: path}``.
+        sheets: Override sheet names, keyed ``state`` / ``discharge`` / ``nof`` /
+            ``summary_stats`` (see ``ONE_PLAN_SHEETS``).
+        period_col: Name of the period column added to every sheet (default
+            ``config.columns["period"]``; ``"Period"`` in the One Plan preset).
+        period_pattern: Regex that finds the period in file names.
+        config: Config object, preset name or YAML/TOML path.
+
+    Returns:
+        Dict with keys ``state``, ``discharge``, ``nof`` and ``summary_stats``. A sheet that
+        is missing from every workbook is left out (with a warning); an empty sheet (e.g.
+        ``NOF`` when not filled in) is returned as an empty DataFrame.
+    """
+    import warnings
+
+    from stplot.config import ensure_config
+
+    cfg = ensure_config(config)
+    names = {**ONE_PLAN_SHEETS, **(sheets or {})}
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    if isinstance(paths, dict):
+        mapping = {str(k): Path(v) for k, v in paths.items()}
+    else:
+        mapping = {}
+        for p in map(Path, paths):
+            label = _extract_period_from_filename(p, period_pattern)
+            if label in mapping:
+                raise ValueError(
+                    f"read_one_plan_workbook: two workbooks have period {label!r} "
+                    f"({mapping[label].name}, {p.name}); pass {{period: path}} instead."
+                )
+            mapping[label] = p
+    for p in mapping.values():
+        if not p.exists():
+            raise FileNotFoundError(f"Workbook not found: {p}")
+    try:
+        import openpyxl  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            'Reading Excel files requires openpyxl. Install with: pip install "stplot[excel]"'
+        ) from exc
+
+    available = {label: set(pd.ExcelFile(p).sheet_names) for label, p in mapping.items()}
+    out: dict[str, pd.DataFrame] = {}
+    for key, sheet in names.items():
+        have = {label: p for label, p in mapping.items() if sheet in available[label]}
+        missing = sorted(set(mapping) - set(have))
+        if not have:
+            warnings.warn(
+                f"read_one_plan_workbook: no workbook has a {sheet!r} sheet; skipped.",
+                stacklevel=2,
+            )
+            continue
+        if missing:
+            warnings.warn(
+                f"read_one_plan_workbook: sheet {sheet!r} missing for periods {missing}.",
+                stacklevel=2,
+            )
+        out[key] = merge_period_files(have, period_col=period_col, sheet_name=sheet, config=cfg)
+    return out

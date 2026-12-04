@@ -11,6 +11,7 @@ from stplot.transform.checks import (
     summarise_data_issues,
 )
 from stplot.transform.columns import apply_display_labels, standardize_columns, validate_columns
+from stplot.transform.compliance import summarise_criteria_failures, summarise_site_compliance
 from stplot.transform.discharges import (
     DISCHARGE_LOOKUP_COLUMNS,
     discharge_lookup_template,
@@ -71,6 +72,8 @@ from stplot.transform.zones import (
 )
 
 __all__ = [
+    "summarise_criteria_failures",
+    "summarise_site_compliance",
     "ORDER_KINDS",
     "apply_category_orders",
     "infer_order_kind",

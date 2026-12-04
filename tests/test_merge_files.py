@@ -78,7 +78,7 @@ def test_merge_period_files_dict_excel_and_auto_filename(tmp_path: Path) -> None
         config="horizons_one_plan",
     )
     assert len(combined_xlsx) == 4
-    assert list(combined_xlsx["yearz"].cat.categories) == ["2015–2020", "2020–2025"]
+    assert list(combined_xlsx["Period"].cat.categories) == ["2015–2020", "2020–2025"]
     assert set(combined_xlsx["SourceFile"]) == {"OnePlan_2015_2020.xlsx", "OnePlan_2020_2025.xlsx"}
 
     # 2. CSV files with automatic period extraction from filenames
@@ -88,7 +88,7 @@ def test_merge_period_files_dict_excel_and_auto_filename(tmp_path: Path) -> None
     df_15.to_csv(c2, index=False)
 
     combined_auto = merge_period_files([c1, c2], config="horizons_one_plan")
-    assert list(combined_auto["yearz"].cat.categories) == ["2015–2020", "2020–2025"]
+    assert list(combined_auto["Period"].cat.categories) == ["2015–2020", "2020–2025"]
     assert len(combined_auto) == 4
 
     # 3. Unparseable filename raises clear ValueError

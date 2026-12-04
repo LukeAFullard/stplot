@@ -931,6 +931,90 @@ PLOT_SPECS: dict[str, PlotSpec] = {
         ),
         extra_params={"ncols": 2},
     ),
+    "criteria_failure_ranking": PlotSpec(
+        name="criteria_failure_ranking",
+        label="Criteria Most Often Not Met",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "One Plan criteria ranked by the number of sites not meeting them (Final results);"
+            " Interim failures shown as a separate lighter bar."
+        ),
+        col_params=(
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"top_n": 15, "measure": "count"},
+    ),
+    "longitudinal_profile_plot": PlotSpec(
+        name="longitudinal_profile_plot",
+        label="Longitudinal Profile (Upstream → Downstream)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "Sites along one river in upstream-to-downstream order (Step 3 → Display Order or"
+            " the site_order column), each result ÷ its limit; sites below discharges marked."
+        ),
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+            ColumnParam("value_col", "state_value", "Statistic column", optional=False),
+            ColumnParam("criteria_col", "criteria_value", "Limit column", optional=False),
+        ),
+        extra_params={"catchment": "", "max_attributes": 4},
+    ),
+    "site_compliance_map": PlotSpec(
+        name="site_compliance_map",
+        label="Site Compliance Map (Rings)",
+        category="Maps",
+        backend="matplotlib",
+        description=(
+            "Each site as a ring split into One Plan criteria met / not met (Final results),"
+            " placed on NZTM coordinates; optional FMU boundary."
+        ),
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("x_col", "x", "X (easting) column", optional=False),
+            ColumnParam("y_col", "y", "Y (northing) column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"label_sites": False},
+    ),
+    "one_plan_fmu_card": PlotSpec(
+        name="one_plan_fmu_card",
+        label="One Plan FMU Summary Card",
+        category="Scorecards & Infographics",
+        backend="matplotlib",
+        description=(
+            "One page per FMU: % of criteria met (Final), Interim / Insufficient counts,"
+            " change since the previous period, top failing criteria and a locator map."
+        ),
+        col_params=(
+            ColumnParam("fmu_col", "zone", "FMU column", optional=False),
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"fmu": "", "top_n": 3},
+    ),
+    "summary_stats_range_plot": PlotSpec(
+        name="summary_stats_range_plot",
+        label="Summary Statistics Range by Site",
+        category="Discharges",
+        backend="matplotlib",
+        description=(
+            "Summary Stats sheet: p05 – p95 bar and median dot per site for one analyte;"
+            " hollow where samples are insufficient."
+        ),
+        data_kind="stats",
+        col_params=(
+            ColumnParam("site_col", "stats_site", "Site column", optional=False),
+            ColumnParam("analyte_col", "stats_analyte", "Analyte column", optional=False),
+            ColumnParam("stat_col", "stats_type", "Statistic-name column", optional=False),
+            ColumnParam("value_col", "stats_value", "Value column", optional=False),
+        ),
+        extra_params={"analyte": "", "max_sites": 40, "sort": "median"},
+    ),
 }
 
 # Public API registries for non-plot subpackages (used by coverage test & app steps)
@@ -938,6 +1022,7 @@ IO_REGISTRY: dict[str, str] = {
     "read_results": "Step 2 — Upload CSV / Excel / Parquet results",
     "merge_period_files": "Step 2 — Multi-period file uploader & merger",
     "read_spatial": "Step 2 — Upload GeoJSON / GeoPackage / Shapefile boundary",
+    "read_one_plan_workbook": "Step 2 — One Plan workbook: read all four sheets",
 }
 
 TRANSFORM_REGISTRY: dict[str, str] = {
@@ -987,6 +1072,8 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "link_discharges": "Step 2 — Attach FMU / coordinates to discharges",
     "pivot_summary_stats": "Step 5 — Summary-statistics table",
     "build_monitoring_coverage": "Step 4 — Coverage grid behind the coverage heatmap",
+    "summarise_criteria_failures": "Step 5 — Criteria most often not met table",
+    "summarise_site_compliance": "Step 5 — Criteria met per site table",
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
 }
 
@@ -1015,6 +1102,9 @@ PLOT_HELPERS_REGISTRY: dict[str, str] = {
 
 # Explicit, justified exclusions from interactive UI controls
 NOT_APPLICABLE: dict[str, dict[str, str]] = {
+    "io": {
+        "ONE_PLAN_SHEETS": "Constant: default sheet names read by read_one_plan_workbook.",
+    },
     "transform": {
         "AuditReport": "Return dataclass of audit_results_data (displayed in Step 3 QA panel).",
         "TREND_LIKELIHOOD_LEVELS": "Constant: canonical 9-level order used by the trend plots.",

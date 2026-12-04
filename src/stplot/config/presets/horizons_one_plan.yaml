@@ -16,6 +16,8 @@ columns:
   criteria_value: "CriteriaValue"
   filter_ok: "nOK"
   season: "Season"
+  # Added from the file name by merge_period_files / read_one_plan_workbook
+  period: "Period"
   site_type: "SiteType"
   site_status: "Status"
   # Default grouping is the FMU (7 units); use zone_col="Water.management.subzone.One.Plan"

@@ -1,0 +1,198 @@
+"""Tests for One Plan compliance views, compliance summaries, count checks and the
+whole-workbook reader."""
+
+from __future__ import annotations
+
+import sys
+import warnings
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import pandas as pd  # noqa: E402
+import pytest  # noqa: E402
+
+import stplot as stp  # noqa: E402
+from stplot.transform import (  # noqa: E402
+    find_data_issues,
+    summarise_criteria_failures,
+    summarise_site_compliance,
+)
+
+WEBAPP = Path(__file__).resolve().parents[1] / "webapp"
+if str(WEBAPP) not in sys.path:
+    sys.path.insert(0, str(WEBAPP))
+import sample_data  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def cfg() -> stp.Config:
+    return stp.load_config("horizons_one_plan")
+
+
+@pytest.fixture(scope="module")
+def bundle() -> dict:
+    return sample_data.make_one_plan_example()
+
+
+@pytest.fixture()
+def op(bundle) -> pd.DataFrame:
+    return bundle["state_df"].copy()
+
+
+def _tiny() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "Site.Name": ["S1", "S1", "S2", "S2", "S3"],
+            "CriteriaName": ["DRP", "SIN", "DRP", "SIN", "DRP"],
+            "Nice_CriteriaName": ["DRP", "SIN", "DRP", "SIN", "DRP"],
+            "SitePasses": [True, False, False, False, True],
+            "nOK": ["Final", "Final", "Final", "Interim", "Insufficient"],
+        }
+    )
+
+
+def test_summaries_count_final_only(cfg) -> None:
+    t = summarise_criteria_failures(_tiny(), config=cfg)
+    drp = t.set_index("CriteriaName").loc["DRP"]
+    assert (drp["n_final"], drp["n_met"], drp["n_failed"], drp["n_insufficient"]) == (2, 1, 1, 1)
+    sin = t.set_index("CriteriaName").loc["SIN"]
+    assert (sin["n_final"], sin["n_interim_failed"], sin["pct_failed"]) == (1, 1, 100.0)
+    s = summarise_site_compliance(_tiny(), config=cfg).set_index("Site.Name")
+    assert s.loc["S3", "n_final"] == 0 and pd.isna(s.loc["S3", "pct_met"])
+    assert s.loc["S1", "pct_met"] == 50.0
+    # explicit column overrides
+    renamed = _tiny().rename(columns={"SitePasses": "Res", "Site.Name": "Where"})
+    s2 = summarise_site_compliance(renamed, site_col="Where", result_col="Res", config=cfg)
+    assert set(s2["Where"]) == {"S1", "S2", "S3"}
+    with pytest.raises(KeyError, match="Nope"):
+        summarise_criteria_failures(_tiny(), result_col="Nope", config=cfg)
+
+
+def test_criteria_failure_ranking(op, cfg, tmp_path) -> None:
+    fig, ax = stp.plots.criteria_failure_ranking(op, config=cfg)
+    assert ax.get_yticklabels()
+    stp.save_figure(fig, tmp_path / "rank.png", config=cfg)
+    plt.close(fig)
+    fig, _ = stp.plots.criteria_failure_ranking(op, measure="percent", top_n=5, config=cfg)
+    plt.close(fig)
+    with pytest.raises(ValueError, match="measure"):
+        stp.plots.criteria_failure_ranking(op, measure="x", config=cfg)
+
+
+def test_site_compliance_map(op, cfg, tmp_path) -> None:
+    bad = op.copy()
+    bad.loc[bad["Site.Name"] == bad["Site.Name"].iloc[0], "NZTM.X"] = None
+    fig, ax = stp.plots.site_compliance_map(bad, label_sites=True, config=cfg)
+    assert any("without coordinates" in t.get_text() for t in ax.texts)
+    stp.save_figure(fig, tmp_path / "map.png", config=cfg)
+    plt.close(fig)
+
+
+def test_longitudinal_profile(op, cfg, tmp_path) -> None:
+    cat = op["CatName"].value_counts().index[0]
+    sub = op[op["CatName"] == cat]
+    order = sorted(sub["Site.Name"].unique(), reverse=True)
+    fig, ax = stp.plots.longitudinal_profile_plot(sub, catchment=cat, site_order=order, config=cfg)
+    assert [t.get_text() for t in ax.get_xticklabels()] == order
+    stp.save_figure(fig, tmp_path / "long.png", config=cfg)
+    plt.close(fig)
+    unranked = sub.drop(columns="Site.Order.in.catchment..Report.", errors="ignore")
+    with pytest.warns(UserWarning, match="upstream-to-downstream"):
+        fig, _ = stp.plots.longitudinal_profile_plot(unranked, config=cfg)
+    plt.close(fig)
+    # site_order column in the data drives the order without a warning
+    ranked = sub.assign(
+        **{
+            "Site.Order.in.catchment..Report.": sub["Site.Name"].rank(
+                method="dense", ascending=False
+            )
+        }
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        fig, ax = stp.plots.longitudinal_profile_plot(ranked, config=cfg)
+    assert [t.get_text() for t in ax.get_xticklabels()] == order
+    plt.close(fig)
+    with pytest.raises(ValueError, match="catchment"):
+        stp.plots.longitudinal_profile_plot(op, catchment="Nowhere", config=cfg)
+
+
+def test_summary_stats_range(bundle, cfg, tmp_path) -> None:
+    stats = bundle["stats_df"]
+    analyte = stats["analyte"].dropna().iloc[0]
+    sub = stats[stats["Period"] == stats["Period"].iloc[0]]
+    fig, ax = stp.plots.summary_stats_range_plot(sub, analyte=analyte, limit=1.0, config=cfg)
+    assert ax.get_yticklabels()
+    stp.save_figure(fig, tmp_path / "range.png", config=cfg)
+    plt.close(fig)
+    sites = sub["sID"].unique()[:2]
+    fig, _ = stp.plots.summary_stats_range_plot(
+        sub, analyte=analyte, limit={s: 1.0 for s in sites}, sort="order", config=cfg
+    )
+    plt.close(fig)
+    with pytest.raises(ValueError, match="analyte"):
+        stp.plots.summary_stats_range_plot(sub, config=cfg)
+    with pytest.raises(ValueError, match="statistics"):
+        stp.plots.summary_stats_range_plot(sub, analyte=analyte, lower="p01", config=cfg)
+
+
+def test_fmu_card(op, cfg, tmp_path) -> None:
+    fmu = op["Freshwater.Management.Unit.FMU"].dropna().iloc[0]
+    fig, ax = stp.plots.one_plan_fmu_card(op, fmu, config=cfg)
+    texts = " ".join(t.get_text() for t in ax.texts)
+    assert "Final results" in texts and "Interim" in texts
+    if op["Period"].nunique() > 1:
+        assert "since" in texts
+    stp.save_figure(fig, tmp_path / "card.png", config=cfg)
+    plt.close(fig)
+    with pytest.raises(ValueError, match="not found"):
+        stp.plots.one_plan_fmu_card(op, "Atlantis", config=cfg)
+
+
+def test_count_consistency_checks(cfg) -> None:
+    df = pd.DataFrame(
+        {
+            "Site.Name": ["A", "B", "C"],
+            "n_samples": [10, 6, 12],
+            "n_months": [12, 6, 4],
+            "n_years": [3, 7, 2],
+        }
+    )
+    issues = find_data_issues(df, config=cfg)
+    kinds = issues.groupby("Issue")["Site"].apply(list).to_dict()
+    assert kinds["months_exceed_samples"] == ["A"]
+    assert kinds["years_exceed_months"] == ["B"]
+    renamed = df.rename(columns={"n_months": "Months"})
+    assert "months_exceed_samples" in set(
+        find_data_issues(renamed, n_months_col="Months", config=cfg)["Issue"]
+    )
+
+
+def test_read_one_plan_workbook(bundle, cfg, tmp_path) -> None:
+    pytest.importorskip("openpyxl")
+    paths = []
+    for period in ("2015-2020", "2020-2025"):
+        p = tmp_path / f"HorizonsState_Full_audit{period.replace('-', '_')}.xlsx"
+        with pd.ExcelWriter(p) as xw:
+            bundle["state_df"].drop(columns="Period").head(20).to_excel(
+                xw, sheet_name="One Plan", index=False
+            )
+            bundle["discharge_df"].drop(columns="Period").head(5).to_excel(
+                xw, sheet_name="One Plan - Discharge", index=False
+            )
+            pd.DataFrame(columns=["Site.Name"]).to_excel(xw, sheet_name="NOF", index=False)
+        paths.append(p)
+    with pytest.warns(UserWarning, match="Summary Stats"):
+        wb = stp.io.read_one_plan_workbook(paths, config=cfg)
+    assert set(wb) == {"state", "discharge", "nof"}
+    assert sorted(wb["state"]["Period"].astype(str).unique()) == ["2015–2020", "2020–2025"]
+    assert len(wb["state"]) == 40 and wb["nof"].empty
+    one = stp.io.read_one_plan_workbook(
+        {"P1": paths[0]}, sheets={"summary_stats": "One Plan"}, period_col="Per", config=cfg
+    )
+    assert set(one["summary_stats"]["Per"].astype(str)) == {"P1"}
+    with pytest.raises(FileNotFoundError):
+        stp.io.read_one_plan_workbook(tmp_path / "missing_2001_2002.xlsx", config=cfg)

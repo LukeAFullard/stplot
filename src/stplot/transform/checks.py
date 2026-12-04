@@ -219,6 +219,8 @@ def find_data_issues(
     inequality: str | None = None,
     filter_col: str | None = None,
     n_years_col: str | None = None,
+    n_months_col: str | None = None,
+    n_samples_col: str | None = None,
     label_col: str | None = None,
     repeated_extreme_min_sites: int = 5,
     config: str | Path | Config | None = None,
@@ -237,13 +239,17 @@ def find_data_issues(
     - ``repeated_extreme``: an indicator's maximum repeated exactly at
       ``repeated_extreme_min_sites`` or more sites (suggests a cap or placeholder).
     - ``years_exceed_window``: ``n_years`` larger than the calendar years in the period.
+    - ``months_exceed_samples``: ``n_months`` larger than ``n_samples`` (each sampled
+      month needs at least one sample).
+    - ``years_exceed_months``: ``n_years`` larger than ``n_months``.
     - ``missing_indicator``: blank indicator code.
     - ``untrimmed_text``: leading/trailing spaces in a site, indicator or label value.
     - ``shared_label``: one display label used for several attribute codes.
 
     Columns resolve from config keys ``site_id``, ``indicator``, ``attribute``,
     ``period``, ``state_band``, ``state_value``, ``criteria_value``, ``inequality``,
-    ``below_passes``, ``filter_ok``, ``n_years`` and ``attribute_label``.
+    ``below_passes``, ``filter_ok``, ``n_years``, ``n_months``, ``n_samples`` and
+    ``attribute_label``.
 
     Returns:
         DataFrame with columns ``Issue``, ``Severity`` (``error`` / ``warning`` /
@@ -262,6 +268,8 @@ def find_data_issues(
     c_below = _opt(df, below_passes_col, cfg, "below_passes")
     c_filter = _opt(df, filter_col, cfg, "filter_ok")
     c_years = _opt(df, n_years_col, cfg, "n_years")
+    c_months = _opt(df, n_months_col, cfg, "n_months")
+    c_samples = _opt(df, n_samples_col, cfg, "n_samples")
     c_label = _opt(df, label_col, cfg, "attribute_label")
 
     issues: list[dict[str, Any]] = []
@@ -386,6 +394,27 @@ def find_data_issues(
                 f"n_years = {int(yrs[idx])} but period {df.at[idx, c_per]} spans "
                 f"{int(span[idx])} calendar years",
                 int(yrs[idx]),
+            )
+
+    # Count columns that contradict each other
+    def _counts(col: str | None) -> pd.Series | None:
+        return pd.to_numeric(df[col], errors="coerce") if col else None
+
+    n_yrs, n_mon, n_smp = _counts(c_years), _counts(c_months), _counts(c_samples)
+    for bigger, smaller, issue, what in (
+        (n_mon, n_smp, "months_exceed_samples", ("n_months", "n_samples")),
+        (n_yrs, n_mon, "years_exceed_months", ("n_years", "n_months")),
+    ):
+        if bigger is None or smaller is None:
+            continue
+        for idx in df.index[bigger.notna() & smaller.notna() & (bigger > smaller)]:
+            add(
+                idx,
+                issue,
+                "error",
+                f"{what[0]} = {bigger[idx]:g} but {what[1]} = {smaller[idx]:g}; the counts "
+                "may include rows with no value",
+                bigger[idx],
             )
 
     # Blank indicator codes

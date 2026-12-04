@@ -247,6 +247,8 @@ def make_one_plan_example() -> dict[str, object]:
                     else:
                         n_ok = "Insufficient"
                         n_samples = int(rng.integers(1, 10)) if n_req == 30 else 1
+                    n_months = min(n_samples, n_years * 10)
+                    n_years = min(n_years, n_months)
                     shift = site_quality - 0.12 * p_idx + rng.normal(0, 0.25)
                     value = typical * float(np.exp(shift if below else -shift))
                     value = round(value, 4 if typical < 1 else 1)
@@ -268,12 +270,14 @@ def make_one_plan_example() -> dict[str, object]:
                             "NZTM.X": round(x, 1),
                             "NZTM.Y": round(y, 1),
                             "Status": status,
+                            "Site.Order.in.catchment..Report.": s_idx + 1,
                             "CatName": fmu,
                             "Freshwater.Management.Unit.FMU": fmu,
                             "Water.management.subzone.One.Plan": subzone,
                             "CriteriaValue": limit,
                             "nOK": n_ok,
                             "n_samples": n_samples,
+                            "n_months": n_months,
                             "n_years": n_years,
                             "SitePasses": bool(passes),
                             "TestStat": value,

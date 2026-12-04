@@ -1,0 +1,1066 @@
+"""One Plan compliance views: longitudinal profile, summary-statistics ranges, most-failed
+criteria, site compliance map and the FMU summary card.
+
+All of them count Final results only towards "met" / "failed", show Interim results
+separately (hollow markers or a lighter bar) and leave Insufficient results out.
+"""
+
+from __future__ import annotations
+
+import math
+import warnings
+from pathlib import Path
+from typing import Any
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch, Wedge
+
+from stplot.config import Config, ensure_config, resolve_column, resolve_label
+from stplot.theme.mpl import mpl_theme, style_axes
+from stplot.transform.columns import validate_columns
+from stplot.transform.compliance import (
+    _with_status,
+    summarise_criteria_failures,
+    summarise_site_compliance,
+)
+from stplot.transform.filters import _to_pass_bool
+from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import STATUS_FINAL, STATUS_INSUFFICIENT, STATUS_INTERIM
+
+
+def _colors(cfg: Config) -> dict[str, str]:
+    bands = cfg.palettes.get("state_bands", {})
+    status = cfg.palettes.get("data_status", {})
+    t = cfg.theme
+    return {
+        "pass": bands.get("Pass", t.accent_color),
+        "fail": bands.get("Fail", t.text_color),
+        "none": bands.get("Insufficient data", t.spine_color),
+        "interim": status.get("Interim", t.caption_color),
+        "text": t.text_color,
+        "muted": t.caption_color,
+        "line": t.spine_color,
+    }
+
+
+def _figsize(cfg: Config, key: str, fallback: tuple[float, float]) -> tuple[float, float]:
+    return tuple(cfg.figure_sizes.get(key, fallback))  # type: ignore[return-value]
+
+
+def _ratio(work: pd.DataFrame, r_val: str, r_crit: str, r_below: str | None) -> pd.Series:
+    """Result as a multiple of its limit; >1 fails whichever direction the limit runs."""
+    v = pd.to_numeric(work[r_val], errors="coerce")
+    c = pd.to_numeric(work[r_crit], errors="coerce")
+    lower_better = (
+        work[r_below].map(_to_pass_bool).fillna(True).astype(bool)
+        if r_below and r_below in work.columns
+        else pd.Series(True, index=work.index)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = pd.Series(np.where(lower_better, v / c, c / v), index=work.index)
+    return r.where(np.isfinite(r) & (r > 0))
+
+
+# ---------------------------------------------------------------------------
+# Longitudinal profile
+# ---------------------------------------------------------------------------
+def longitudinal_profile_plot(
+    df: pd.DataFrame,
+    *,
+    catchment: str | None = None,
+    attributes: list[str] | None = None,
+    site_col: str | None = None,
+    attribute_col: str | None = None,
+    catchment_col: str | None = None,
+    value_col: str | None = None,
+    criteria_col: str | None = None,
+    below_passes_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    status_col: str | None = None,
+    impact_values: list[str] | tuple[str, ...] = ("Impact",),
+    site_order: list[str] | None = None,
+    max_attributes: int = 6,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Sites along a river, upstream to downstream, with each result as a multiple of its
+    limit (log scale; above 1 fails). One line per criterion.
+
+    Sites below a point-source discharge (``status_col`` value in ``impact_values``, One
+    Plan ``Status == "Impact"``) get a marker on the x-axis. Dots are coloured by the
+    reported pass flag; Interim results are hollow; Insufficient results are left out.
+
+    Site order: ``site_order``, then ``config.category_orders`` (``"sites"`` or the site
+    column), then the numeric ``config.columns["site_order"]`` column. If none of these
+    is set, sites keep their order in the data and a warning says so.
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``attribute_col``
+    (``"attribute"``), ``value_col`` (``"state_value"``), ``criteria_col``
+    (``"criteria_value"``). Used when present: ``catchment_col`` (``"catchment"``),
+    ``below_passes_col`` (``"below_passes"``), ``result_col`` (``"state_band"``),
+    ``filter_col`` (``"filter_ok"``), ``status_col`` (``"site_status"``).
+
+    Args:
+        df: One Plan results.
+        catchment: Keep only this catchment (recommended: one river system).
+        attributes: Criteria to draw (default: the ``max_attributes`` with most sites).
+        impact_values: ``status_col`` values marking sites below a discharge.
+        site_order: Explicit upstream-to-downstream site list.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_attr = resolve_column(attribute_col, cfg, "attribute")
+    r_val = resolve_column(value_col, cfg, "state_value")
+    r_crit = resolve_column(criteria_col, cfg, "criteria_value")
+    validate_columns(df, [r_site, r_attr, r_val, r_crit], context="longitudinal_profile_plot")
+    r_cat = catchment_col or cfg.columns.get("catchment")
+    r_below = below_passes_col or cfg.columns.get("below_passes")
+    r_res = result_col or cfg.columns.get("state_band")
+    r_status = status_col or cfg.columns.get("site_status")
+    colors = _colors(cfg)
+
+    work = df
+    catchment = catchment or None
+    if catchment is not None:
+        if not r_cat or r_cat not in df.columns:
+            raise ValueError(
+                f"longitudinal_profile_plot: catchment column {r_cat!r} not in the data."
+            )
+        work = df[df[r_cat].astype(str).str.strip() == str(catchment).strip()]
+        if work.empty:
+            raise ValueError(f"longitudinal_profile_plot: no rows for catchment {catchment!r}.")
+    res_col = r_res if r_res and r_res in work.columns else r_val
+    work = _with_status(work, res_col, filter_col, cfg)
+    if not (r_res and r_res in work.columns):
+        work["_pass"] = pd.NA
+    work = work[work["_status"] != STATUS_INSUFFICIENT].copy()
+    work["_ratio"] = _ratio(work, r_val, r_crit, r_below)
+    work = work.dropna(subset=["_ratio"])
+    if work.empty:
+        raise ValueError("longitudinal_profile_plot: no results with a value and a limit.")
+
+    if attributes is None:
+        counts = work.groupby(r_attr)[r_site].nunique().sort_values(ascending=False)
+        attributes = counts.index[:max_attributes].tolist()
+    work = work[work[r_attr].isin(attributes)]
+    if work.empty:
+        raise ValueError(f"longitudinal_profile_plot: none of {attributes} found.")
+
+    rank_col = cfg.columns.get("site_order")
+    has_rank = bool(
+        rank_col
+        and rank_col in work.columns
+        and pd.to_numeric(work[rank_col], errors="coerce").notna().any()
+    )
+    has_cfg = "sites" in cfg.category_orders or r_site in cfg.category_orders
+    if site_order is None and not has_rank and not has_cfg:
+        warnings.warn(
+            "longitudinal_profile_plot: no upstream-to-downstream order found (site_order, "
+            f"category_orders['sites'] or a filled {rank_col!r} column); sites are shown "
+            "in data order.",
+            stacklevel=2,
+        )
+    sites = ordered_levels(
+        work[r_site].astype(str), col=r_site, kind="sites", order=site_order, data=work, config=cfg
+    )
+    if site_order is not None:
+        sites = [s for s in sites if s in {str(v) for v in site_order}]
+    x_of = {s: i for i, s in enumerate(sites)}
+    work["_x"] = work[r_site].astype(str).map(x_of)
+    work = work.dropna(subset=["_x"])
+
+    label_col = cfg.columns.get("attribute_label")
+    n = len(sites)
+    size = figsize or _figsize(cfg, "longitudinal_profile", (max(7.0, 0.65 * n + 3), 5.2))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        cmap = plt.get_cmap("tab10")
+        for k, attr in enumerate(attributes):
+            sub = work[work[r_attr] == attr].sort_values("_x")
+            if sub.empty:
+                continue
+            line_c = cmap(k % 10)
+            name = attr
+            if label_col and label_col in sub.columns and sub[label_col].notna().any():
+                name = " ".join(str(sub[label_col].dropna().iloc[0]).split())
+            name = resolve_label(name, cfg)
+            ax.plot(sub["_x"], sub["_ratio"], "-", color=line_c, lw=1.4, alpha=0.8, label=name)
+            for _, row in sub.iterrows():
+                p = row["_pass"]
+                face = colors["pass"] if p is True else colors["fail"] if p is False else line_c
+                interim = row["_status"] == STATUS_INTERIM
+                ax.scatter(
+                    row["_x"],
+                    row["_ratio"],
+                    s=46,
+                    facecolor="white" if interim else face,
+                    edgecolor=face,
+                    linewidth=1.6,
+                    zorder=4,
+                )
+        ax.set_yscale("log")
+        ax.axhline(1.0, color=colors["text"], ls="--", lw=1.1, zorder=3)
+        ax.text(
+            1.0,
+            1.0,
+            " limit ",
+            transform=ax.get_yaxis_transform(),
+            ha="right",
+            va="bottom",
+            fontsize=cfg.theme.caption_size,
+            color=colors["text"],
+        )
+        ax.set_xticks(range(n))
+        ax.set_xticklabels(sites, rotation=40, ha="right")
+        ax.set_xlim(-0.5, n - 0.5)
+
+        impact_sites: set[str] = set()
+        if r_status and r_status in work.columns:
+            vals = {str(v).strip().lower() for v in impact_values}
+            imp = work[work[r_status].astype(str).str.strip().str.lower().isin(vals)]
+            impact_sites = set(imp[r_site].astype(str))
+        for s in impact_sites:
+            ax.axvline(x_of[s], color=colors["muted"], ls=":", lw=1, zorder=1)
+            ax.plot(
+                x_of[s],
+                0,
+                marker="v",
+                ms=9,
+                color=colors["muted"],
+                transform=ax.get_xaxis_transform(),
+                clip_on=False,
+                zorder=5,
+            )
+
+        handles, _ = ax.get_legend_handles_labels()
+        extra = [
+            Line2D([], [], marker="o", ls="", color=colors["pass"], label="Met"),
+            Line2D([], [], marker="o", ls="", color=colors["fail"], label="Not met"),
+            Line2D([], [], marker="o", ls="", mfc="white", mec=colors["muted"], label="Interim"),
+        ]
+        if impact_sites:
+            extra.append(
+                Line2D([], [], marker="v", ls="", color=colors["muted"], label="Below discharge")
+            )
+        ax.legend(
+            handles=handles + extra,
+            loc="upper left",
+            bbox_to_anchor=(1.01, 1.0),
+            frameon=False,
+        )
+        style_axes(
+            ax,
+            title=title
+            or (f"Longitudinal profile: {catchment}" if catchment else "Longitudinal profile"),
+            xlabel="Upstream → downstream",
+            ylabel="Result ÷ limit (above 1 = not met)",
+            config=cfg,
+        )
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# Summary statistics range plot
+# ---------------------------------------------------------------------------
+def summary_stats_range_plot(
+    stats_df: pd.DataFrame,
+    *,
+    analyte: str | None = None,
+    site_col: str | None = None,
+    analyte_col: str | None = None,
+    stat_col: str | None = None,
+    value_col: str | None = None,
+    flag_col: str | None = None,
+    lower: str = "p05",
+    middle: str = "median",
+    upper: str = "p95",
+    limit: float | dict[str, float] | None = None,
+    sort: str = "median",
+    max_sites: int = 40,
+    log_scale: bool | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """One row per site: a bar from the lower to the upper percentile with the median.
+
+    Reads the long "Summary Stats - All Sites" sheet (one row per site, analyte and
+    statistic). Sites whose ``flag_col`` mentions "insufficient" are drawn hollow.
+
+    Required columns (config keys): ``site_col`` (``"stats_site"``), ``analyte_col``
+    (``"stats_analyte"``), ``stat_col`` (``"stats_type"``), ``value_col``
+    (``"stats_value"``); ``flag_col`` (``"stats_flag"``) is used when present.
+
+    Args:
+        stats_df: Summary statistics in long form.
+        analyte: Analyte to plot (required when the sheet holds several).
+        lower, middle, upper: Names of the statistics in ``stat_col``.
+        limit: A single limit (vertical line) or ``{site: limit}`` (tick per site).
+        sort: ``"median"`` (highest first), ``"upper"`` or ``"order"`` (configured
+            site order, see :func:`stplot.transform.ordered_levels`).
+        max_sites: Keep the first N sites after sorting.
+        log_scale: Log x-axis; default when the values span more than 50×.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "stats_site")
+    r_an = resolve_column(analyte_col, cfg, "stats_analyte")
+    r_stat = resolve_column(stat_col, cfg, "stats_type")
+    r_val = resolve_column(value_col, cfg, "stats_value")
+    validate_columns(stats_df, [r_site, r_an, r_stat, r_val], context="summary_stats_range_plot")
+    r_flag = flag_col or cfg.columns.get("stats_flag")
+    if sort not in ("median", "upper", "order"):
+        raise ValueError("summary_stats_range_plot: sort must be 'median', 'upper' or 'order'.")
+    analytes = stats_df[r_an].dropna().astype(str).unique().tolist()
+    if not analyte:
+        if len(analytes) != 1:
+            raise ValueError(
+                f"summary_stats_range_plot: pass analyte=...; found {sorted(analytes)[:15]}."
+            )
+        analyte = analytes[0]
+    work = stats_df[stats_df[r_an].astype(str) == str(analyte)].copy()
+    if work.empty:
+        raise ValueError(f"summary_stats_range_plot: no rows for analyte {analyte!r}.")
+    work["_v"] = pd.to_numeric(work[r_val], errors="coerce")
+    wide = work.pivot_table(index=r_site, columns=r_stat, values="_v", aggfunc="first")
+    missing = [s for s in (lower, middle, upper) if s not in wide.columns]
+    if missing:
+        raise ValueError(
+            f"summary_stats_range_plot: statistics {missing} not in {r_stat!r} "
+            f"(found {list(wide.columns)})."
+        )
+    wide = wide.dropna(subset=[middle])
+    if r_flag and r_flag in work.columns:
+        flags = work.groupby(r_site)[r_flag].first().astype(str).str.lower()
+        wide["_insufficient"] = flags.reindex(wide.index).str.contains("insufficient")
+    else:
+        wide["_insufficient"] = False
+    if sort == "order":
+        order = ordered_levels(
+            list(wide.index), col=r_site, kind="sites", default="sorted", config=cfg
+        )
+        wide = wide.reindex(order)
+    else:
+        wide = wide.sort_values(middle if sort == "median" else upper, ascending=False)
+    wide = wide.iloc[:max_sites].iloc[::-1]  # first row at the top
+    if wide.empty:
+        raise ValueError("summary_stats_range_plot: no sites with a median value.")
+
+    colors = _colors(cfg)
+    vals = wide[[lower, middle, upper]].to_numpy(dtype=float)
+    pos = vals[np.isfinite(vals) & (vals > 0)]
+    if log_scale is None:
+        log_scale = bool(pos.size and pos.max() / pos.min() > 50)
+    n = len(wide)
+    size = figsize or _figsize(cfg, "summary_stats_range", (8.0, max(3.0, 0.28 * n + 1.4)))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        y = np.arange(n)
+        for i, (site, row) in enumerate(wide.iterrows()):
+            hollow = bool(row["_insufficient"])
+            c = colors["muted"] if hollow else colors["text"]
+            ax.plot(
+                [row[lower], row[upper]],
+                [i, i],
+                color=colors["line"],
+                lw=5,
+                zorder=2,
+                solid_capstyle="round",
+            )
+            ax.scatter(
+                row[middle],
+                i,
+                s=44,
+                facecolor="white" if hollow else c,
+                edgecolor=c,
+                linewidth=1.5,
+                zorder=4,
+            )
+            if isinstance(limit, dict) and site in limit:
+                ax.plot(limit[site], i, marker="|", ms=14, mew=2.2, color=colors["fail"], zorder=5)
+        if isinstance(limit, (int, float)):
+            ax.axvline(float(limit), color=colors["fail"], ls="--", lw=1.3, zorder=3)
+            ax.text(
+                float(limit),
+                1.0,
+                " limit",
+                transform=ax.get_xaxis_transform(),
+                ha="left",
+                va="bottom",
+                fontsize=cfg.theme.caption_size,
+                color=colors["fail"],
+            )
+        ax.set_yticks(y)
+        ax.set_yticklabels([str(s) for s in wide.index])
+        ax.set_ylim(-0.7, n - 0.3)
+        if log_scale:
+            ax.set_xscale("log")
+        handles = [
+            Line2D([], [], color=colors["line"], lw=5, label=f"{lower} – {upper}"),
+            Line2D([], [], marker="o", ls="", color=colors["text"], label=middle),
+        ]
+        if wide["_insufficient"].any():
+            handles.append(
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    ls="",
+                    mfc="white",
+                    mec=colors["muted"],
+                    label=f"{middle} (insufficient samples)",
+                )
+            )
+        if limit is not None:
+            handles.append(Line2D([], [], color=colors["fail"], ls="--", label="Limit"))
+        ax.legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)
+        style_axes(
+            ax,
+            title=title or f"{resolve_label(str(analyte), cfg)}: range by site",
+            xlabel=resolve_label(str(analyte), cfg),
+            config=cfg,
+        )
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# Most-failed criteria
+# ---------------------------------------------------------------------------
+def criteria_failure_ranking(
+    df: pd.DataFrame,
+    *,
+    attribute_col: str | None = None,
+    label_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    top_n: int = 15,
+    measure: str = "count",
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Criteria ranked by how many sites fail them (Final results), with Interim
+    failures shown as a separate lighter bar.
+
+    Data come from :func:`stplot.transform.summarise_criteria_failures`.
+
+    Required columns (config keys): ``attribute_col`` (``"attribute"``), ``result_col``
+    (``"state_band"``); ``label_col`` (``"attribute_label"``) and ``filter_col``
+    (``"filter_ok"``) are used when present.
+
+    Args:
+        top_n: Number of criteria to show.
+        measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of Final results).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    if measure not in ("count", "percent"):
+        raise ValueError("criteria_failure_ranking: measure must be 'count' or 'percent'.")
+    cfg = ensure_config(config)
+    table = summarise_criteria_failures(
+        df,
+        attribute_col=attribute_col,
+        label_col=label_col,
+        result_col=result_col,
+        filter_col=filter_col,
+        config=cfg,
+    )
+    if measure == "percent":
+        table = table[table["n_final"] > 0].sort_values(
+            ["pct_failed", "n_failed"], ascending=False, kind="stable"
+        )
+    table = table[(table["n_failed"] > 0) | (table["n_interim_failed"] > 0)].head(top_n)
+    if table.empty:
+        raise ValueError("criteria_failure_ranking: no failed criteria to show.")
+    table = table.iloc[::-1].reset_index(drop=True)
+    colors = _colors(cfg)
+    n = len(table)
+    size = figsize or _figsize(cfg, "criteria_failure_ranking", (8.5, max(3.0, 0.42 * n + 1.3)))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        y = np.arange(n)
+        if measure == "count":
+            final_v = table["n_failed"].to_numpy(float)
+            interim_v = table["n_interim_failed"].to_numpy(float)
+            h = 0.38
+            ax.barh(y + h / 2, final_v, height=h, color=colors["fail"], label="Final: not met")
+            ax.barh(
+                y - h / 2,
+                interim_v,
+                height=h,
+                color=colors["interim"],
+                label="Interim: not met",
+            )
+            for i, row in table.iterrows():
+                ax.text(
+                    row["n_failed"],
+                    i + h / 2,
+                    f" {int(row['n_failed'])} of {int(row['n_final'])}",
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    color=colors["text"],
+                )
+            xlabel = "Sites not meeting the criterion"
+        else:
+            final_v = table["pct_failed"].fillna(0).to_numpy(float)
+            ax.barh(y, final_v, height=0.6, color=colors["fail"], label="Final: % not met")
+            for i, row in table.iterrows():
+                extra = (
+                    f" (+{int(row['n_interim_failed'])} interim)" if row["n_interim_failed"] else ""
+                )
+                ax.text(
+                    final_v[i],
+                    i,
+                    f" {final_v[i]:.0f}% of {int(row['n_final'])}{extra}",
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    color=colors["text"],
+                )
+            ax.set_xlim(0, 115)
+            xlabel = "% of Final results not meeting the criterion"
+        ax.set_yticks(y)
+        ax.set_yticklabels(table["Label"].map(lambda v: resolve_label(str(v), cfg)))
+        ax.margins(x=0.15)
+        ax.legend(loc="lower right", frameon=False)
+        style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# Site compliance map
+# ---------------------------------------------------------------------------
+def _load_boundary(boundary: Any, cfg: Config) -> Any:
+    if boundary is None:
+        return None
+    try:
+        import geopandas  # noqa: F401
+    except ImportError as exc:
+        raise ImportError(
+            'Drawing a boundary requires geopandas. Install with: pip install "stplot[geo]"'
+        ) from exc
+    from stplot.io.spatial import read_spatial
+
+    crs = cfg.columns.get("crs", "EPSG:2193")
+    gdf = boundary if hasattr(boundary, "geometry") else read_spatial(boundary, config=cfg)
+    if gdf.crs is not None and str(gdf.crs) != str(crs):
+        gdf = gdf.to_crs(crs)
+    return gdf
+
+
+def _ring(
+    ax: Axes,
+    x: float,
+    y: float,
+    r: float,
+    parts: list[tuple[float, str]],
+    *,
+    width: float,
+    edge: str,
+    z: int = 4,
+) -> None:
+    total = sum(v for v, _ in parts)
+    start = 90.0
+    for v, c in parts:
+        if v <= 0:
+            continue
+        sweep = 360.0 * v / total
+        ax.add_patch(
+            Wedge(
+                (x, y),
+                r,
+                start - sweep,
+                start,
+                width=width,
+                facecolor=c,
+                edgecolor=edge,
+                linewidth=0.5,
+                zorder=z,
+            )
+        )
+        start -= sweep
+
+
+def site_compliance_map(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    boundary: Any = None,
+    highlight_sites: list[str] | None = None,
+    ring_size: float = 0.018,
+    label_sites: bool = False,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Map of sites drawn as rings split into criteria met / not met (Final results).
+
+    Sites with Interim results only get a grey dashed ring; sites with no Final or Interim
+    result a small grey dot. Coordinates are NZTM (``config.columns["x"]`` / ``["y"]``).
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``x_col`` (``"x"``),
+    ``y_col`` (``"y"``), ``result_col`` (``"state_band"``); ``filter_col``
+    (``"filter_ok"``) is used when present.
+
+    Args:
+        boundary: Optional GeoDataFrame or file of FMU / region outlines (needs
+            ``stplot[geo]``); reprojected to ``config.columns["crs"]``.
+        highlight_sites: Draw only these sites in colour; others become grey dots
+            (used by the FMU card's locator map).
+        ring_size: Ring radius as a fraction of the larger map extent.
+        label_sites: Write each site name next to its ring.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_x = resolve_column(x_col, cfg, "x")
+    r_y = resolve_column(y_col, cfg, "y")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_site, r_x, r_y, r_res], context="site_compliance_map")
+    sites = summarise_site_compliance(
+        df,
+        site_col=r_site,
+        result_col=r_res,
+        filter_col=filter_col,
+        extra_cols=[r_x, r_y],
+        config=cfg,
+    )
+    sites["_x"] = pd.to_numeric(sites[r_x], errors="coerce")
+    sites["_y"] = pd.to_numeric(sites[r_y], errors="coerce")
+    n_no_xy = int(sites[["_x", "_y"]].isna().any(axis=1).sum())
+    sites = sites.dropna(subset=["_x", "_y"])
+    if sites.empty:
+        raise ValueError("site_compliance_map: no sites with coordinates.")
+    gdf = _load_boundary(boundary, cfg)
+    colors = _colors(cfg)
+    t = cfg.theme
+    size = figsize or _figsize(cfg, "site_compliance_map", (7.5, 8.5))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        if gdf is not None:
+            gdf.plot(ax=ax, facecolor="none", edgecolor=colors["muted"], linewidth=0.8, zorder=1)
+        xs, ys = sites["_x"], sites["_y"]
+        if gdf is not None:
+            minx, miny, maxx, maxy = gdf.total_bounds
+            minx, maxx = min(minx, xs.min()), max(maxx, xs.max())
+            miny, maxy = min(miny, ys.min()), max(maxy, ys.max())
+        else:
+            minx, maxx, miny, maxy = xs.min(), xs.max(), ys.min(), ys.max()
+        span = max(maxx - minx, maxy - miny, 1.0)
+        r = ring_size * span
+        pad = 3 * r
+        hl = {str(s) for s in highlight_sites} if highlight_sites is not None else None
+        for _, row in sites.iterrows():
+            x, y = row["_x"], row["_y"]
+            if hl is not None and str(row[r_site]) not in hl:
+                ax.plot(x, y, "o", ms=3, color=colors["none"], zorder=2)
+                continue
+            if row["n_final"] > 0:
+                _ring(
+                    ax,
+                    x,
+                    y,
+                    r,
+                    [(row["n_met"], colors["pass"]), (row["n_failed"], colors["fail"])],
+                    width=0.45 * r,
+                    edge=t.background_color,
+                )
+            elif row["n_interim"] > 0:
+                ax.add_patch(
+                    Wedge(
+                        (x, y),
+                        r,
+                        0,
+                        360,
+                        width=0.3 * r,
+                        facecolor="none",
+                        edgecolor=colors["interim"],
+                        linestyle="--",
+                        linewidth=1,
+                        zorder=3,
+                    )
+                )
+            else:
+                ax.plot(x, y, "o", ms=3, color=colors["none"], zorder=2)
+            if label_sites:
+                ax.text(
+                    x + 1.2 * r,
+                    y,
+                    str(row[r_site]),
+                    fontsize=t.caption_size * 0.85,
+                    color=colors["text"],
+                    va="center",
+                    zorder=5,
+                )
+        ax.set_xlim(minx - pad, maxx + pad)
+        ax.set_ylim(miny - pad, maxy + pad)
+        ax.set_aspect("equal")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        handles = [
+            Patch(color=colors["pass"], label="Criteria met (Final)"),
+            Patch(color=colors["fail"], label="Criteria not met (Final)"),
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ls="",
+                mfc="none",
+                mec=colors["interim"],
+                ms=9,
+                label="Interim results only",
+            ),
+            Line2D([], [], marker="o", ls="", color=colors["none"], ms=4, label="No result"),
+        ]
+        ax.legend(
+            handles=handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.0),
+            ncol=2,
+            frameon=False,
+            fontsize=t.legend_size,
+        )
+        style_axes(
+            ax,
+            title="Criteria met at each site" if title is None else title,
+            config=cfg,
+        )
+        ax.grid(False)
+        if n_no_xy:
+            ax.text(
+                0.99,
+                0.01,
+                f"{n_no_xy} site(s) without coordinates not shown",
+                transform=ax.transAxes,
+                ha="right",
+                va="bottom",
+                fontsize=t.caption_size,
+                color=colors["muted"],
+            )
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# FMU summary card
+# ---------------------------------------------------------------------------
+def _period_sort_key(p: Any) -> tuple[int, str]:
+    import re
+
+    m = re.search(r"(\d{4})", str(p))
+    return (int(m.group(1)) if m else 0, str(p))
+
+
+def one_plan_fmu_card(
+    df: pd.DataFrame,
+    fmu: str,
+    *,
+    fmu_col: str | None = None,
+    period_col: str | None = None,
+    period: str | None = None,
+    previous_period: str | None = None,
+    site_col: str | None = None,
+    attribute_col: str | None = None,
+    label_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    boundary: Any = None,
+    top_n: int = 3,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """One-page summary for one FMU: headline % of criteria met (Final results), Interim
+    and Insufficient counts, change since the previous period, the criteria most often
+    not met and a locator map of the FMU's sites.
+
+    Required columns (config keys): ``fmu_col`` (``"zone"``), ``site_col``
+    (``"site_id"``), ``attribute_col`` (``"attribute"``), ``result_col``
+    (``"state_band"``). Used when present: ``period_col`` (``"period"``),
+    ``filter_col`` (``"filter_ok"``), ``label_col`` (``"attribute_label"``), ``x_col`` /
+    ``y_col`` (``"x"`` / ``"y"``) for the map.
+
+    Args:
+        df: One Plan results for all FMUs (other FMUs are drawn grey on the map).
+        fmu: The FMU to summarise.
+        period: Period to report (default: the latest in ``period_col``).
+        previous_period: Period to compare with (default: the one before ``period``).
+        boundary: Optional FMU / region outlines for the map (needs ``stplot[geo]``).
+        top_n: Number of criteria listed as most often not met.
+
+    Returns:
+        Tuple of ``(fig, ax)`` where ``ax`` is the headline panel.
+    """
+    cfg = ensure_config(config)
+    r_fmu = resolve_column(fmu_col, cfg, "zone")
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_attr = resolve_column(attribute_col, cfg, "attribute")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_fmu, r_site, r_attr, r_res], context="one_plan_fmu_card")
+    r_per = period_col or cfg.columns.get("period")
+    r_x = x_col or cfg.columns.get("x")
+    r_y = y_col or cfg.columns.get("y")
+    t = cfg.theme
+    colors = _colors(cfg)
+
+    fmu_mask = df[r_fmu].astype(str).str.strip() == str(fmu).strip()
+    if not fmu_mask.any():
+        raise ValueError(
+            f"one_plan_fmu_card: FMU {fmu!r} not found in {r_fmu!r} "
+            f"(have {sorted(df[r_fmu].dropna().astype(str).unique())[:10]})."
+        )
+    cur_all, prev_all = df, None
+    if r_per and r_per in df.columns:
+        periods = sorted(df[r_per].dropna().astype(str).unique(), key=_period_sort_key)
+        if period is None:
+            period = periods[-1] if periods else None
+        if period is not None:
+            cur_all = df[df[r_per].astype(str) == str(period)]
+            if previous_period is None and str(period) in periods:
+                i = periods.index(str(period))
+                previous_period = periods[i - 1] if i > 0 else None
+            if previous_period is not None:
+                prev_all = df[df[r_per].astype(str) == str(previous_period)]
+    cur = cur_all[cur_all[r_fmu].astype(str).str.strip() == str(fmu).strip()]
+    if cur.empty:
+        raise ValueError(f"one_plan_fmu_card: no rows for FMU {fmu!r} in period {period!r}.")
+
+    def _headline(frame: pd.DataFrame) -> dict[str, float]:
+        w = _with_status(frame, r_res, filter_col, cfg)
+        has = w["_pass"].notna()
+        final = (w["_status"] == STATUS_FINAL) & has
+        met = int((final & w["_pass"].map(lambda v: v is True)).sum())
+        return {
+            "n_final": int(final.sum()),
+            "n_met": met,
+            "n_interim": int(((w["_status"] == STATUS_INTERIM) & has).sum()),
+            "n_insufficient": int((w["_status"] == STATUS_INSUFFICIENT).sum()),
+            "n_sites": int(frame[r_site].nunique()),
+            "pct": 100.0 * met / final.sum() if final.sum() else float("nan"),
+        }
+
+    h = _headline(cur)
+    prev_h = None
+    if prev_all is not None:
+        prev = prev_all[prev_all[r_fmu].astype(str).str.strip() == str(fmu).strip()]
+        if not prev.empty:
+            prev_h = _headline(prev)
+    fails = summarise_criteria_failures(
+        cur,
+        attribute_col=r_attr,
+        label_col=label_col,
+        result_col=r_res,
+        filter_col=filter_col,
+        config=cfg,
+    )
+    fails = fails[fails["n_failed"] > 0].head(top_n)
+    has_map = bool(r_x and r_y and r_x in df.columns and r_y in df.columns)
+
+    size = figsize or _figsize(cfg, "fmu_card", (11.0, 6.2))
+    with mpl_theme(cfg):
+        fig = plt.figure(figsize=size)
+        gs = fig.add_gridspec(
+            2,
+            2,
+            width_ratios=[1.25, 1] if has_map else [1, 0.001],
+            height_ratios=[1, 1.1],
+            wspace=0.08,
+            hspace=0.25,
+        )
+        ax_head = fig.add_subplot(gs[0, 0])
+        ax_top = fig.add_subplot(gs[1, 0])
+        for a in (ax_head, ax_top):
+            a.set_axis_off()
+
+        fig.suptitle(
+            title or f"{fmu} FMU" + (f" · {period}" if period else ""),
+            x=0.02,
+            ha="left",
+            fontsize=t.title_size * 1.15,
+            fontweight=t.title_weight,
+            color=colors["text"],
+        )
+        pct = h["pct"]
+        ax_head.text(
+            0.0,
+            0.95,
+            "One Plan criteria met",
+            fontsize=t.label_size,
+            color=colors["muted"],
+            va="top",
+            transform=ax_head.transAxes,
+        )
+        big = "–" if math.isnan(pct) else f"{pct:.0f}%"
+        ax_head.text(
+            0.0,
+            0.78,
+            big,
+            fontsize=t.title_size * 3.2,
+            fontweight="bold",
+            color=colors["pass"] if not math.isnan(pct) and pct >= 50 else colors["fail"],
+            va="top",
+            transform=ax_head.transAxes,
+        )
+        ax_head.text(
+            0.0,
+            0.22,
+            f"{h['n_met']} of {h['n_final']} Final results at {h['n_sites']} sites",
+            fontsize=t.label_size,
+            color=colors["text"],
+            transform=ax_head.transAxes,
+        )
+        ax_head.text(
+            0.0,
+            0.06,
+            f"Not counted: {h['n_interim']} Interim · {h['n_insufficient']} Insufficient",
+            fontsize=t.caption_size,
+            color=colors["muted"],
+            transform=ax_head.transAxes,
+        )
+        if prev_h is not None and not math.isnan(prev_h["pct"]) and not math.isnan(pct):
+            d = pct - prev_h["pct"]
+            arrow = "▲" if d > 0.5 else "▼" if d < -0.5 else "■"
+            c = colors["pass"] if d > 0.5 else colors["fail"] if d < -0.5 else colors["muted"]
+            ax_head.text(
+                0.62,
+                0.62,
+                f"{arrow} {d:+.0f} pts",
+                fontsize=t.title_size * 1.3,
+                fontweight="bold",
+                color=c,
+                transform=ax_head.transAxes,
+                va="center",
+            )
+            ax_head.text(
+                0.62,
+                0.45,
+                f"since {previous_period} ({prev_h['pct']:.0f}%)",
+                fontsize=t.caption_size,
+                color=colors["muted"],
+                transform=ax_head.transAxes,
+                va="center",
+            )
+
+        ax_top.text(
+            0.0,
+            1.0,
+            f"Criteria most often not met (top {top_n})",
+            fontsize=t.label_size,
+            fontweight="bold",
+            color=colors["text"],
+            va="top",
+            transform=ax_top.transAxes,
+        )
+        if fails.empty:
+            ax_top.text(
+                0.0,
+                0.75,
+                "All Final results met their criteria.",
+                fontsize=t.label_size,
+                color=colors["pass"],
+                transform=ax_top.transAxes,
+            )
+        max_n = max(int(fails["n_final"].max()) if not fails.empty else 1, 1)
+        for i, (_, row) in enumerate(fails.iterrows()):
+            yy = 0.78 - i * 0.26
+            label = resolve_label(str(row["Label"]), cfg)
+            ax_top.text(
+                0.0,
+                yy,
+                label,
+                fontsize=t.label_size,
+                color=colors["text"],
+                transform=ax_top.transAxes,
+                va="bottom",
+            )
+            frac_total = row["n_final"] / max_n
+            frac_fail = row["n_failed"] / max_n
+            ax_top.add_patch(
+                plt.Rectangle(
+                    (0.0, yy - 0.09),
+                    0.75 * frac_total,
+                    0.07,
+                    transform=ax_top.transAxes,
+                    color=colors["line"],
+                )
+            )
+            ax_top.add_patch(
+                plt.Rectangle(
+                    (0.0, yy - 0.09),
+                    0.75 * frac_fail,
+                    0.07,
+                    transform=ax_top.transAxes,
+                    color=colors["fail"],
+                )
+            )
+            ax_top.text(
+                0.77,
+                yy - 0.055,
+                f"{int(row['n_failed'])} of {int(row['n_final'])} sites",
+                fontsize=t.caption_size,
+                color=colors["text"],
+                va="center",
+                transform=ax_top.transAxes,
+            )
+
+        if has_map:
+            ax_map = fig.add_subplot(gs[:, 1])
+            fmu_sites = cur[r_site].dropna().astype(str).unique().tolist()
+            site_compliance_map(
+                cur_all,
+                site_col=r_site,
+                x_col=r_x,
+                y_col=r_y,
+                result_col=r_res,
+                filter_col=filter_col,
+                boundary=boundary,
+                highlight_sites=fmu_sites,
+                ring_size=0.022,
+                title="",
+                ax=ax_map,
+                config=cfg,
+            )
+            leg = ax_map.get_legend()
+            if leg is not None:
+                leg.remove()
+            ax_map.set_title(
+                "Sites in this FMU", fontsize=t.label_size, color=colors["muted"], loc="left"
+            )
+    return fig, ax_head
