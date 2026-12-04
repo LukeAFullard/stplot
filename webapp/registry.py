@@ -1006,6 +1006,11 @@ PLOT_HELPERS_REGISTRY: dict[str, str] = {
     "save_figure": "Step 4 & 7 — Export Matplotlib/Plotly/Folium figures",
     "batch_export_by_group": "Step 7 — Batch-generate figures per FMU/group into ZIP",
     "small_multiples": "Step 4 — Multi-Panel expander: one panel per indicator / FMU",
+    "add_source_note": "Step 4 — Text & annotations: source / footnote line",
+    "add_callout": "Step 4 — Text & annotations: callout with arrow",
+    "add_reference_line": "Step 4 — Text & annotations: labelled reference line",
+    "add_reference_band": "Step 4 — Text & annotations: shaded band",
+    "relabel": "Step 4 — Text & annotations: axis and legend labels",
 }
 
 # Explicit, justified exclusions from interactive UI controls

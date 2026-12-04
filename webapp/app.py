@@ -441,6 +441,137 @@ def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
         st.success(f"Removed category_orders['{key}'].")
 
 
+def _as_number(text: str) -> Any:
+    """Parse a numeric text input; non-numbers stay as text (category axis labels)."""
+    text = text.strip()
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def _annotation_controls(key: str, cfg: stp.Config) -> dict[str, Any]:
+    """Step 4 "Text & annotations" panel; returns the settings for _apply_annotations."""
+    a: dict[str, Any] = {}
+    with st.expander("✏️ Text & annotations", expanded=False):
+        st.caption(
+            "Applied after the template draws: blank fields leave the figure unchanged. "
+            "Uses `stplot.plots.add_source_note`, `relabel`, `add_reference_line`, "
+            "`add_reference_band` and `add_callout`."
+        )
+        a["source_note"] = st.text_input(
+            "Source / footnote line",
+            value=cfg.theme.source_note,
+            key=f"an_src_{key}",
+        )
+        r1, r2, r3 = st.columns(3)
+        a["xlabel"] = r1.text_input("X-axis label", key=f"an_x_{key}")
+        a["ylabel"] = r2.text_input("Y-axis label", key=f"an_y_{key}")
+        a["legend_title"] = r3.text_input("Legend title", key=f"an_lt_{key}")
+        ren = st.text_area(
+            "Rename legend entries (one per line: old = new)",
+            key=f"an_ren_{key}",
+            height=70,
+        )
+        a["legend_labels"] = {
+            k.strip(): v.strip()
+            for k, _, v in (ln.partition("=") for ln in ren.splitlines() if "=" in ln)
+            if k.strip()
+        }
+        st.markdown("**Reference line**")
+        l1, l2, l3 = st.columns(3)
+        a["line_value"] = l1.text_input("Value (blank = none)", key=f"an_lv_{key}")
+        a["line_label"] = l2.text_input("Label", key=f"an_ll_{key}")
+        a["line_axis"] = l3.selectbox(
+            "Direction",
+            ["y", "x"],
+            format_func=lambda v: "Horizontal (y)" if v == "y" else "Vertical (x)",
+            key=f"an_la_{key}",
+        )
+        st.markdown("**Shaded band**")
+        b1, b2, b3, b4 = st.columns(4)
+        a["band_lower"] = b1.text_input("From (blank = none)", key=f"an_bl_{key}")
+        a["band_upper"] = b2.text_input("To", key=f"an_bu_{key}")
+        a["band_label"] = b3.text_input("Label", key=f"an_bt_{key}")
+        a["band_axis"] = b4.selectbox("Direction", ["y", "x"], key=f"an_ba_{key}")
+        st.markdown("**Callout with arrow**")
+        c1, c2, c3 = st.columns(3)
+        a["callout_text"] = c1.text_input("Text (blank = none)", key=f"an_ct_{key}")
+        a["callout_x"] = c2.text_input("Point x (number or category)", key=f"an_cx_{key}")
+        a["callout_y"] = c3.text_input("Point y (number or category)", key=f"an_cy_{key}")
+    return a
+
+
+def _apply_annotations(fig: Any, a: dict[str, Any], cfg: stp.Config) -> Any:
+    """Apply the Step 4 text & annotation settings to a Matplotlib or Plotly figure."""
+    if not a:
+        return fig
+    P = stp.plots
+    target = fig if not isinstance(fig, plt.Figure) else (fig.axes[0] if fig.axes else None)
+    if target is not None:
+        P.relabel(
+            target,
+            xlabel=a.get("xlabel") or None,
+            ylabel=a.get("ylabel") or None,
+            legend_title=a.get("legend_title") or None,
+            legend_labels=a.get("legend_labels") or None,
+        )
+        if (a.get("line_value") or "").strip():
+            P.add_reference_line(
+                target,
+                float(a["line_value"]),
+                axis=a.get("line_axis", "y"),
+                label=a.get("line_label") or None,
+                config=cfg,
+            )
+        if (a.get("band_lower") or "").strip() and (a.get("band_upper") or "").strip():
+            P.add_reference_band(
+                target,
+                float(a["band_lower"]),
+                float(a["band_upper"]),
+                axis=a.get("band_axis", "y"),
+                label=a.get("band_label") or None,
+                config=cfg,
+            )
+        if (a.get("callout_text") or "").strip() and a.get("callout_x") and a.get("callout_y"):
+            P.add_callout(
+                target,
+                a["callout_text"],
+                xy=(_as_number(a["callout_x"]), _as_number(a["callout_y"])),
+                config=cfg,
+            )
+    P.add_source_note(fig, a.get("source_note") or "", config=cfg)
+    return fig
+
+
+def _annotation_snippet(a: dict[str, Any]) -> str:
+    """Python lines reproducing the Step 4 annotations (target named ``fig`` / ``ax``)."""
+    lines = []
+    rel = {k: a[k] for k in ("xlabel", "ylabel", "legend_title", "legend_labels") if a.get(k)}
+    if rel:
+        lines.append(f"stp.plots.relabel(ax, {', '.join(f'{k}={v!r}' for k, v in rel.items())})")
+    if (a.get("line_value") or "").strip():
+        lines.append(
+            f"stp.plots.add_reference_line(ax, {float(a['line_value'])!r}, "
+            f"axis={a.get('line_axis', 'y')!r}, label={a.get('line_label') or None!r}, "
+            "config=cfg)"
+        )
+    if (a.get("band_lower") or "").strip() and (a.get("band_upper") or "").strip():
+        lines.append(
+            f"stp.plots.add_reference_band(ax, {float(a['band_lower'])!r}, "
+            f"{float(a['band_upper'])!r}, axis={a.get('band_axis', 'y')!r}, "
+            f"label={a.get('band_label') or None!r}, config=cfg)"
+        )
+    if (a.get("callout_text") or "").strip() and a.get("callout_x") and a.get("callout_y"):
+        xy = (_as_number(a["callout_x"]), _as_number(a["callout_y"]))
+        lines.append(f"stp.plots.add_callout(ax, {a['callout_text']!r}, xy={xy!r}, config=cfg)")
+    if a.get("source_note"):
+        lines.append(f"stp.plots.add_source_note(fig, {a['source_note']!r}, config=cfg)")
+    if not lines:
+        return ""
+    return "fig, ax = out  # Plotly: use the figure for both\n" + "\n".join(lines) + "\n"
+
+
 def _next_id(prefix: str) -> str:
     """Return a session-unique id (never reused, unlike ``len(list) + 1`` after removals)."""
     st.session_state["id_seq"] = st.session_state.get("id_seq", 0) + 1
@@ -1521,6 +1652,10 @@ elif step == "4. Plots & Maps":
                     key=f"ex_{spec.name}_{ek}_{picked_site or ''}",
                 )
 
+    annot: dict[str, Any] = {}
+    if spec.backend in ("matplotlib", "plotly"):
+        annot = _annotation_controls(spec.name, cfg)
+
     # Dedicated interactive editors for custom-dict executive cards
     custom_kpis_df = None
     custom_gauges_df = None
@@ -1856,13 +1991,16 @@ elif step == "4. Plots & Maps":
                     f"out = stp.plots.{spec.name}(df{kw_str}, config=cfg)\n"
                 ),
             }
+            if annot:
+                out["snippet"] += _annotation_snippet(annot)
             if spec.backend == "matplotlib":
                 fig = result[0] if isinstance(result, tuple) else result
+                _apply_annotations(fig, annot, cfg)
                 out["png_bytes"] = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
                 out["svg_bytes"] = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))
                 plt.close(fig)
             elif spec.backend == "plotly":
-                out["fig"] = result
+                out["fig"] = _apply_annotations(result, annot, cfg)
             elif spec.backend == "folium":
                 out["map"] = result
                 out["html"] = result._repr_html_()

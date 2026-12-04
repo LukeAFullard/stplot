@@ -1,5 +1,12 @@
 """Templated visualization, map, infographic, summary table, and export helpers."""
 
+from stplot.plots.annotations import (
+    add_callout,
+    add_reference_band,
+    add_reference_line,
+    add_source_note,
+    relabel,
+)
 from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.batch import batch_export_by_group, slugify
 from stplot.plots.choropleth import fmu_choropleth_map, small_multiple_maps
@@ -77,6 +84,11 @@ from stplot.plots.trend_detail import trend_forest_plot, trend_likelihood_bar
 from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 
 __all__ = [
+    "add_callout",
+    "add_reference_band",
+    "add_reference_line",
+    "add_source_note",
+    "relabel",
     "criteria_ratio_plot",
     "discharge_effect_chart",
     "fmu_choropleth_map",

@@ -30,6 +30,7 @@ class ThemeConfig:
     title_weight: str = "bold"
     show_grid: bool = True
     despine: bool = True
+    source_note: str = ""
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ThemeConfig:

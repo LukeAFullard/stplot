@@ -164,3 +164,5 @@ theme:
   spine_color: "#c5cfd6"
   accent_color: "#009ec2"
   title_weight: "bold"
+  # Footnote added by stplot.plots.add_source_note (and the web app)
+  source_note: "Source: Horizons Regional Council One Plan state assessment."

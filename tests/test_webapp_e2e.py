@@ -235,3 +235,38 @@ def test_one_plan_qa_tools_and_tables() -> None:
         _button(at, "Build Table").click().run()
         assert not _errors(at), (choice, _errors(at))
         assert at.session_state["last_table"][0] == choice
+
+
+def test_display_order_editor_saves_to_config() -> None:
+    """Step 3 Display Order: move an FMU to the top and save it as category_orders."""
+    at = _app("one_plan", "3. QA & Prep")
+    [r for r in at.radio if r.label == "What to order"][0].set_value("groups").run()
+    items = [s for s in at.selectbox if s.label == "Item to move"][0]
+    last = items.options[-1]
+    items.set_value(last).run()
+    _button(at, "⤒ Top").click().run()
+    _button(at, "Save Order to Config").click().run()
+    assert not _errors(at), _errors(at)
+    saved = at.session_state["config_dict"]["category_orders"]["groups"]
+    assert saved[0] == last
+
+
+def test_text_and_annotations_panel() -> None:
+    """Step 4 Text & annotations: labels, line, band, callout and source note render."""
+    at = _app("npsfm", "4. Plots & Maps")
+    for label, value in (
+        ("Source / footnote line", "Source: test data"),
+        ("Y-axis label", "Sites (%)"),
+        ("Value (blank = none)", "50"),
+        ("Label", "Target"),
+        ("From (blank = none)", "10"),
+        ("To", "20"),
+        ("Text (blank = none)", "Look here"),
+        ("Point x (number or category)", "0"),
+        ("Point y (number or category)", "50"),
+    ):
+        [t for t in at.text_input if t.label == label][0].set_value(value).run()
+    _button(at, "Generate Plot").click().run()
+    assert not _errors(at), _errors(at)
+    snippet = at.session_state["last_output"]["snippet"]
+    assert "add_reference_line" in snippet and "add_source_note" in snippet

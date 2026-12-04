@@ -161,6 +161,8 @@ theme:
   title_weight: "bold"
   show_grid: true
   despine: true
+  # Footnote drawn under figures by stplot.plots.add_source_note (empty = none)
+  source_note: ""
 
 labels:
   DRP: "Dissolved Reactive Phosphorus"
