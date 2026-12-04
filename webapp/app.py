@@ -2387,6 +2387,18 @@ elif step == "5. Summary Tables":
             "`pivot_summary_stats` needs the One Plan summary-statistics sheet: load it in "
             "Step 2 → One Plan workbook, or load the One Plan Demo."
         )
+    elif table_choice in ("summarise_criteria_failures", "summarise_site_compliance") and (
+        cfg.columns.get("state_band") not in df.columns
+        or not stp.transform.is_pass_fail_like(df[cfg.columns.get("state_band")])
+        or (
+            table_choice == "summarise_criteria_failures"
+            and cfg.columns.get("attribute") not in df.columns
+        )
+    ):
+        table_missing = (
+            f"`{table_choice}` needs One Plan style pass/fail results (config key "
+            "`state_band`, e.g. SitePasses) and a criterion column (`attribute`)."
+        )
     elif table_choice == "build_site_period_presence" and p_col_t not in df.columns:
         table_missing = f"Period column `{p_col_t}` not found in the active data."
     elif table_choice == "build_fmu_vs_region_table" and "fmu" not in table_kwargs:
