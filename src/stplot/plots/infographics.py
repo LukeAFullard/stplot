@@ -31,6 +31,7 @@ from stplot.transform.filters import (
     derive_trend_direction_3level,
     resolve_trend_direction_column,
 )
+from stplot.transform.ordering import ordered_levels
 
 
 def catchment_profile_infographic(
@@ -440,7 +441,12 @@ def catchment_report_card(
         if b in {"A", "B", "C", "D", "E"}
     ]
 
-    indicators = list(dict.fromkeys(state_df[resolved_ind].dropna().astype(str).tolist()))
+    indicators = ordered_levels(
+        state_df[resolved_ind].dropna().astype(str),
+        col=resolved_ind,
+        kind="indicators",
+        config=cfg,
+    )
     n_ind = len(indicators)
     if n_ind == 0:
         raise ValueError("catchment_report_card: No indicators found in state_df.")

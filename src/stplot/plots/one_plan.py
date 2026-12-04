@@ -20,6 +20,7 @@ from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool, derive_pass_fail
+from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import STATUS_INSUFFICIENT, STATUS_INTERIM, classify_data_status
 
 
@@ -539,12 +540,21 @@ def compliance_dot_matrix(
     sites = (
         list(site_order)
         if site_order is not None
-        else sorted(work[resolved_site].dropna().astype(str).unique().tolist())
+        else ordered_levels(
+            work[resolved_site].dropna().astype(str),
+            col=resolved_site,
+            kind="sites",
+            default="sorted",
+            data=work,
+            config=cfg,
+        )
     )
     indicators = (
         list(indicator_order)
         if indicator_order is not None
-        else list(dict.fromkeys(work[resolved_ind].dropna().astype(str).tolist()))
+        else ordered_levels(
+            work[resolved_ind].dropna().astype(str), col=resolved_ind, kind="indicators", config=cfg
+        )
     )
 
     site_to_y = {s: idx for idx, s in enumerate(sites)}

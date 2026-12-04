@@ -27,6 +27,7 @@ from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.filters import as_band_labels
+from stplot.transform.ordering import ordered_levels
 
 
 def _default_pass_set() -> set[str]:
@@ -440,13 +441,21 @@ def water_quality_stripes(
     else:
         work["_entity"] = work[entity_col].astype(str)
         entities = (
-            entity_order if entity_order is not None else list(dict.fromkeys(work["_entity"]))
+            entity_order
+            if entity_order is not None
+            else ordered_levels(work["_entity"], col=entity_col, data=work, config=cfg)
         )
 
     periods = (
         period_order
         if period_order is not None
-        else sorted(work[resolved_period].dropna().astype(str).unique().tolist())
+        else ordered_levels(
+            work[resolved_period].dropna().astype(str),
+            col=resolved_period,
+            kind="periods",
+            default="sorted",
+            config=cfg,
+        )
     )
     if not periods:
         raise ValueError("water_quality_stripes: No valid period values found.")
@@ -924,7 +933,9 @@ def beeswarm_nof_plot(
 
     if group_col is not None:
         validate_columns(work, [group_col], context="beeswarm_nof_plot")
-        groups = list(dict.fromkeys(work[group_col].astype(str)))
+        groups = ordered_levels(
+            work[group_col].astype(str), col=group_col, kind="groups", data=work, config=cfg
+        )
         work["_grp"] = work[group_col].astype(str)
     else:
         groups = ["All Sites"]
@@ -1163,7 +1174,13 @@ def rank_bump_chart(
     work["_ent"] = work[resolved_entity].astype(str)
     work["_per"] = work[resolved_period].astype(str)
 
-    periods = period_order if period_order is not None else sorted(work["_per"].unique().tolist())
+    periods = (
+        period_order
+        if period_order is not None
+        else ordered_levels(
+            work["_per"], col=resolved_period, kind="periods", default="sorted", config=cfg
+        )
+    )
     if len(periods) < 2:
         raise ValueError("rank_bump_chart: At least 2 periods are required.")
 

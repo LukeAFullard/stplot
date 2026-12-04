@@ -15,6 +15,7 @@ from matplotlib.figure import Figure as MplFigure
 from stplot.config import Config, ensure_config, resolve_column
 from stplot.plots.export import save_figure
 from stplot.transform.columns import validate_columns
+from stplot.transform.ordering import ordered_levels
 
 
 def slugify(value: str) -> str:
@@ -82,7 +83,13 @@ def batch_export_by_group(
     target_groups = (
         list(groups)
         if groups is not None
-        else list(dict.fromkeys(df[resolved_group].dropna().astype(str).tolist()))
+        else ordered_levels(
+            df[resolved_group].dropna().astype(str),
+            col=resolved_group,
+            kind="groups",
+            data=df,
+            config=cfg,
+        )
     )
 
     sig = inspect.signature(plot_fn)

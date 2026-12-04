@@ -23,6 +23,7 @@ from stplot.config import (
 from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
+from stplot.transform.ordering import ordered_levels
 from stplot.transform.summaries import (
     NOT_ANALYSED,
     TREND_LIKELIHOOD_LEVELS,
@@ -201,7 +202,7 @@ def trend_likelihood_bar(
         )
     pal = resolve_palette(palette, cfg, "trend_likelihood")
     pct = pd.crosstab(work[r_grp].astype(str), work["_lvl"], normalize="index") * 100.0
-    groups = list(dict.fromkeys(work[r_grp].astype(str)))[::-1]
+    groups = ordered_levels(work[r_grp].astype(str), col=r_grp, kind="groups", config=cfg)[::-1]
     pct = pct.reindex(index=groups, fill_value=0.0)
     imp = list(TREND_LIKELIHOOD_LEVELS[:4])[::-1]  # nearest zero first
     deg = list(TREND_LIKELIHOOD_LEVELS[5:])

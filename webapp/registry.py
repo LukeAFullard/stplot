@@ -987,6 +987,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "link_discharges": "Step 2 — Attach FMU / coordinates to discharges",
     "pivot_summary_stats": "Step 5 — Summary-statistics table",
     "build_monitoring_coverage": "Step 4 — Coverage grid behind the coverage heatmap",
+    "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
@@ -1016,6 +1017,10 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "DISCHARGE_LOOKUP_COLUMNS": "Constant: default columns of discharge_lookup_template.",
         "period_span_years": "Helper used by find_data_issues (years in a period label).",
         "as_band_labels": "Helper: band templates show boolean pass columns as Pass / Fail.",
+        "ORDER_KINDS": "Constant: groups / indicators / sites / periods order kinds.",
+        "apply_category_orders": "Helper for scripts; plots apply category_orders directly.",
+        "infer_order_kind": "Helper used by ordered_levels and the Display Order tab.",
+        "reorder_index": "Helper used by summarise_by_group (Step 3 group summary).",
         "is_pass_fail_like": "Helper: plots detect boolean pass columns automatically.",
         "pass_fail_labels": "Helper: plots map boolean pass columns to Pass / Fail.",
     },

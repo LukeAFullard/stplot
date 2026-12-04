@@ -17,6 +17,7 @@ from matplotlib.figure import Figure
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
+from stplot.transform.ordering import ordered_levels
 
 
 def small_multiples(
@@ -81,7 +82,9 @@ def small_multiples(
     resolved_facet = resolve_column(facet_col, cfg, "indicator")
     validate_columns(df, [resolved_facet], context="small_multiples")
 
-    present = list(dict.fromkeys(df[resolved_facet].dropna().astype(str)))
+    present = ordered_levels(
+        df[resolved_facet].dropna().astype(str), col=resolved_facet, data=df, config=cfg
+    )
     facets = [f for f in facet_order if f in present] if facet_order is not None else present
     if not facets:
         raise ValueError(f"small_multiples: no values to facet on in column {resolved_facet!r}.")

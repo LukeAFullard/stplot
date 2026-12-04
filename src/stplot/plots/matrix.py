@@ -16,6 +16,7 @@ from stplot.config import (
 )
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
+from stplot.transform.ordering import ordered_levels
 
 
 def _import_plotly() -> tuple[Any, Any]:
@@ -85,12 +86,16 @@ def grade_matrix(
     periods = (
         list(period_order)
         if period_order is not None
-        else sorted(work[resolved_period].unique().tolist())
+        else ordered_levels(
+            work[resolved_period], col=resolved_period, kind="periods", default="sorted", config=cfg
+        )
     )
     attributes = (
         list(attribute_order)
         if attribute_order is not None
-        else sorted(work[resolved_attr].unique().tolist())
+        else ordered_levels(
+            work[resolved_attr], col=resolved_attr, kind="indicators", default="sorted", config=cfg
+        )
     )
 
     present_bands = work[resolved_band].unique().tolist()
@@ -99,7 +104,7 @@ def grade_matrix(
     ]
 
     if facet_col is not None:
-        facets = list(dict.fromkeys(work[facet_col].astype(str).tolist()))
+        facets = ordered_levels(work[facet_col].astype(str), col=facet_col, data=work, config=cfg)
     else:
         facets = [None]
 

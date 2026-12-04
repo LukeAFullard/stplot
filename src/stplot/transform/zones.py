@@ -133,7 +133,10 @@ def summarise_by_group(
     if normalize:
         row_totals = table.sum(axis=1).replace(0, pd.NA)
         table = table.div(row_totals, axis=0).mul(100.0).fillna(0.0)
-    return table
+    from stplot.transform.ordering import infer_order_kind, reorder_index
+
+    kind = infer_order_kind(g_col, cfg) or "groups"
+    return reorder_index(table, col=g_col, kind=kind, data=df, config=cfg)
 
 
 def override_site_zones(

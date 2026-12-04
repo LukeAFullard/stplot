@@ -15,6 +15,7 @@ from matplotlib.patches import Patch, Rectangle
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme
+from stplot.transform.ordering import ordered_levels
 from stplot.transform.summaries import build_grade_transition_matrix, build_monitoring_coverage
 
 
@@ -169,8 +170,8 @@ def monitoring_coverage_heatmap(
     cov = build_monitoring_coverage(
         df, site_col=r_site, indicator_col=r_ind, filter_col=filter_col, config=cfg
     )
-    sites = list(dict.fromkeys(cov[r_site]))
-    inds = list(dict.fromkeys(cov[r_ind]))
+    sites = ordered_levels(cov[r_site], col=r_site, kind="sites", data=df, config=cfg)
+    inds = ordered_levels(cov[r_ind], col=r_ind, kind="indicators", config=cfg)
     if max_sites is not None and len(sites) > max_sites:
         raise ValueError(
             f"monitoring_coverage_heatmap: {len(sites)} sites exceeds max_sites={max_sites}; "

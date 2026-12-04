@@ -34,6 +34,10 @@ columns:
   n_samples: "n_samples"
   n_required: "nRequired"
   n_years: "n_years"
+  n_months: "n_months"
+  # Upstream-to-downstream rank of each site within its catchment; plots list sites in
+  # this order unless category_orders sets one.
+  site_order: "Site.Order.in.catchment..Report."
   # "One Plan - Discharge" sheet
   discharge_site: "Site.Name"
   discharge_analyte: "analyte"

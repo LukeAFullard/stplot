@@ -14,6 +14,7 @@ from matplotlib.lines import Line2D
 from stplot.config import Config, ensure_config, resolve_column
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
+from stplot.transform.ordering import ordered_levels
 
 
 def _format_number(value: float, fmt: str | None, *, signed: bool = False) -> str:
@@ -206,7 +207,9 @@ def multi_node_barbell(
     periods = (
         list(period_order)
         if period_order is not None
-        else sorted(work[resolved_period].unique().tolist())
+        else ordered_levels(
+            work[resolved_period], col=resolved_period, kind="periods", default="sorted", config=cfg
+        )
     )
     if label_order is not None:
         labels = list(label_order)

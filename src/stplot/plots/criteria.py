@@ -21,6 +21,7 @@ from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool
+from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import (
     STATUS_FINAL,
     STATUS_INSUFFICIENT,
@@ -120,7 +121,7 @@ def criteria_ratio_plot(
         work["_pass"] = work[r_res].map(_to_pass_bool)
     else:
         work["_pass"] = work["_ratio"] <= 1
-    attrs = list(dict.fromkeys(work[r_attr].astype(str)))
+    attrs = ordered_levels(work[r_attr].astype(str), col=r_attr, kind="indicators", config=cfg)
     if mode == "auto":
         mode = "site" if len(attrs) == 1 else "criteria"
     if mode not in ("site", "criteria"):
@@ -314,7 +315,9 @@ def discharge_effect_chart(
         if r_res and r_res in work.columns
         else pd.Series(pd.NA, index=work.index)
     )
-    crits = list(dict.fromkeys(work[r_crit].dropna().astype(str)))
+    crits = ordered_levels(
+        work[r_crit].dropna().astype(str), col=r_crit, kind="indicators", config=cfg
+    )
     if not crits:
         raise ValueError("discharge_effect_chart: no criteria found to plot.")
     pass_c, fail_c = _pass_fail_colors(cfg)

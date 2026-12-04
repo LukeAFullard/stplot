@@ -26,6 +26,7 @@ from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import derive_trend_direction_3level
+from stplot.transform.ordering import ordered_levels
 
 
 def _normalize_trend_3level(df: pd.DataFrame, trend_col: str, cfg: Config) -> pd.Series:
@@ -88,7 +89,11 @@ def state_trend_butterfly(
     work["_band"] = work[r_band].astype(str)
     work["_trend"] = _normalize_trend_3level(work, r_trend, cfg)
 
-    groups = group_order if group_order is not None else list(dict.fromkeys(work["_grp"].tolist()))
+    groups = (
+        group_order
+        if group_order is not None
+        else ordered_levels(work["_grp"], col=r_group, kind="groups", config=cfg)
+    )
     bands_present = list(dict.fromkeys(work["_band"].tolist()))
     cfg_order = resolve_category_order(band_order, cfg, state_palette_name)
     bands = [b for b in cfg_order if b in bands_present] + [
@@ -1053,8 +1058,8 @@ def state_trend_heatmap(
     work["_imp"] = (work["_trend"] == "Improving").astype(float)
     work["_deg"] = (work["_trend"] == "Degrading").astype(float)
 
-    groups = list(dict.fromkeys(work["_grp"].tolist()))
-    indicators = list(dict.fromkeys(work["_ind"].tolist()))
+    groups = ordered_levels(work["_grp"], col=r_group, kind="groups", config=cfg)
+    indicators = ordered_levels(work["_ind"], col=r_ind, kind="indicators", config=cfg)
 
     piv_state = (
         work.pivot_table(index="_grp", columns="_ind", values="_pass", aggfunc="mean").reindex(

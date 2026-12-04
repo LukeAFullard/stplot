@@ -27,6 +27,13 @@ from stplot.transform.filters import (
     split_by_site_group,
 )
 from stplot.transform.merge import combine_period_dataframes, merge_state_and_trends
+from stplot.transform.ordering import (
+    ORDER_KINDS,
+    apply_category_orders,
+    infer_order_kind,
+    ordered_levels,
+    reorder_index,
+)
 from stplot.transform.pairing import pair_upstream_downstream
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
 from stplot.transform.status import (
@@ -64,6 +71,11 @@ from stplot.transform.zones import (
 )
 
 __all__ = [
+    "ORDER_KINDS",
+    "apply_category_orders",
+    "infer_order_kind",
+    "ordered_levels",
+    "reorder_index",
     "DISCHARGE_LOOKUP_COLUMNS",
     "discharge_lookup_template",
     "link_discharges",

@@ -332,6 +332,115 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
     return None
 
 
+_ORDER_KIND_LABELS = {
+    "groups": "Groups (FMU / zone / catchment)",
+    "indicators": "Indicators & criteria",
+    "sites": "Sites",
+    "periods": "Periods",
+}
+
+
+def _order_kind_columns(df: pd.DataFrame, cfg: stp.Config, kind: str) -> list[str]:
+    """Columns in ``df`` that the config maps to ``kind`` (e.g. zone / subzone for groups)."""
+    from stplot.transform.ordering import _KIND_COLUMN_KEYS
+
+    cols = [cfg.columns.get(k) for k in _KIND_COLUMN_KEYS[kind]]
+    return list(dict.fromkeys(c for c in cols if isinstance(c, str) and c in df.columns))
+
+
+def _save_category_order(cfg: stp.Config, key: str, order: list[str] | None) -> None:
+    updated = st.session_state["config_dict"] or _config_to_dict(cfg)
+    orders = dict(updated.get("category_orders") or {})
+    if order:
+        orders[key] = list(order)
+    else:
+        orders.pop(key, None)
+    updated["category_orders"] = orders
+    st.session_state["config_dict"] = updated
+
+
+def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
+    """Step 3 tab: set the display order of groups, indicators, sites and periods."""
+    st.subheader("Display Order (`ordered_levels`)")
+    st.caption(
+        "Every plot lists bars, rows, facets and periods in this order. Saving writes "
+        "`category_orders` into the active config (download it from Step 1). Sites with no "
+        "saved order follow the config's `site_order` column (One Plan: upstream to "
+        "downstream) when the data has it."
+    )
+    kind = st.radio(
+        "What to order",
+        list(_ORDER_KIND_LABELS),
+        format_func=_ORDER_KIND_LABELS.get,
+        horizontal=True,
+        key="ord_kind",
+    )
+    candidates = _order_kind_columns(df, cfg, kind)
+    if not candidates:
+        st.info("No mapped column for this kind is in the data. Map one in Step 1.")
+        return
+    col = st.selectbox("Column", candidates, key=f"ord_col_{kind}")
+    scope = st.radio(
+        "Save as",
+        ["kind", "column"],
+        format_func=lambda v: (
+            f"Order for all {kind} columns" if v == "kind" else f"Order for '{col}' only"
+        ),
+        horizontal=True,
+        key=f"ord_scope_{kind}",
+    )
+    key = kind if scope == "kind" else col
+    state_key = f"ord_list_{key}"
+    current = [
+        str(v)
+        for v in stp.transform.ordered_levels(
+            df[col].dropna().astype(str),
+            col=col,
+            kind=kind,
+            default="sorted",
+            data=df,
+            config=cfg,
+        )
+    ]
+    if st.session_state.get(state_key) is None or set(st.session_state[state_key]) != set(current):
+        st.session_state[state_key] = current
+    items: list[str] = st.session_state[state_key]
+
+    sel = st.selectbox("Item to move", items, key=f"ord_sel_{key}")
+    b1, b2, b3, b4, b5 = st.columns(5)
+    idx = items.index(sel) if sel in items else 0
+    moved = None
+    if b1.button("⤒ Top", key=f"ord_top_{key}"):
+        moved = [sel] + [v for v in items if v != sel]
+    if b2.button("↑ Up", key=f"ord_up_{key}") and idx > 0:
+        moved = items.copy()
+        moved[idx - 1], moved[idx] = moved[idx], moved[idx - 1]
+    if b3.button("↓ Down", key=f"ord_down_{key}") and idx < len(items) - 1:
+        moved = items.copy()
+        moved[idx + 1], moved[idx] = moved[idx], moved[idx + 1]
+    if b4.button("⤓ Bottom", key=f"ord_bottom_{key}"):
+        moved = [v for v in items if v != sel] + [sel]
+    if b5.button("A→Z", key=f"ord_sort_{key}"):
+        moved = sorted(items)
+    if moved is not None:
+        st.session_state[state_key] = moved
+        items = moved
+
+    st.dataframe(
+        pd.DataFrame({"Position": range(1, len(items) + 1), col: items}),
+        hide_index=True,
+        use_container_width=True,
+    )
+    s1, s2 = st.columns(2)
+    if s1.button("Save Order to Config", type="primary", key=f"ord_save_{key}"):
+        _save_category_order(cfg, key, items)
+        st.success(f"Saved category_orders['{key}'] ({len(items)} values).")
+    if s2.button("Clear Saved Order", key=f"ord_clear_{key}"):
+        _save_category_order(cfg, key, None)
+        st.session_state[state_key] = None
+        st.success(f"Removed category_orders['{key}'].")
+
+
 def _next_id(prefix: str) -> str:
     """Return a session-unique id (never reused, unlike ``len(list) + 1`` after removals)."""
     st.session_state["id_seq"] = st.session_state.get("id_seq", 0) + 1
@@ -804,8 +913,14 @@ elif step == "3. QA & Prep":
         st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
         st.stop()
 
-    t1, t2, t3, t4 = st.tabs(
-        ["QA Audit & Split", "Filter & Clean", "Zones & Overrides", "Derive & Reshape"]
+    t1, t2, t3, t4, t5 = st.tabs(
+        [
+            "QA Audit & Split",
+            "Filter & Clean",
+            "Zones & Overrides",
+            "Derive & Reshape",
+            "Display Order",
+        ]
     )
 
     with t1:
@@ -1171,6 +1286,9 @@ elif step == "3. QA & Prep":
                 st.dataframe(summary, use_container_width=True)
             except Exception as exc:
                 st.error(str(exc))
+
+    with t5:
+        _render_order_editor(df, cfg)
 
     st.divider()
     _download_button(

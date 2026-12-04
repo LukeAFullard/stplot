@@ -25,6 +25,7 @@ from stplot.config import (
 from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
+from stplot.transform.ordering import ordered_levels
 
 
 def _drop_marker() -> MplPath:
@@ -103,7 +104,9 @@ def fmu_icon_array_card(
     rank = {b: i for i, b in enumerate(order)}
     marker = _drop_marker() if icon == "drop" else "o"
     label = target_label or f"sites in band {'/'.join(str(v) for v in pass_values)}"
-    groups = sorted(work[r_grp].dropna().astype(str).unique())
+    groups = ordered_levels(
+        work[r_grp].dropna().astype(str), col=r_grp, kind="groups", default="sorted", config=cfg
+    )
     max_n = int(work.groupby(r_grp).size().max())
     rows_per_card = math.ceil(max_n / icons_per_row)
     ncols = max(1, min(ncols, len(groups)))
@@ -297,7 +300,9 @@ def grade_shift_strip(
     pal = resolve_palette(palette, cfg, "state_bands")
     trend_pal = cfg.palettes.get("trend_directions", {})
     good = {str(b) for b in good_bands}
-    groups = sorted(work[r_grp].dropna().astype(str).unique())
+    groups = ordered_levels(
+        work[r_grp].dropna().astype(str), col=r_grp, kind="groups", default="sorted", config=cfg
+    )
     pct = (
         pd.crosstab([work[r_grp].astype(str), work["_p"]], work["_b"], normalize="index") * 100
     ).reindex(columns=present, fill_value=0.0)

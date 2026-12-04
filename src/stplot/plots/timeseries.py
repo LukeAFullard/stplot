@@ -18,6 +18,7 @@ from stplot.config import (
 )
 from stplot.theme.plotly import build_plotly_log_axis, build_plotly_template
 from stplot.transform.columns import validate_columns, validate_unique_keys
+from stplot.transform.ordering import ordered_levels
 from stplot.transform.zones import summarise_by_group
 
 
@@ -394,12 +395,14 @@ def state_over_time(
                 f"state_over_time: None of the requested sites {site_list} were found."
             )
     else:
-        site_list = list(dict.fromkeys(work["_site"].tolist()))
+        site_list = ordered_levels(work["_site"], col=r_site, kind="sites", data=work, config=cfg)
 
     periods = (
         list(period_order)
         if period_order is not None
-        else sorted(work["_period"].unique().tolist())
+        else ordered_levels(
+            work["_period"], col=r_period, kind="periods", default="sorted", config=cfg
+        )
     )
     resolved_pal = resolve_palette(palette, cfg, "state_bands")
     default_symbols = ["triangle-up", "triangle-down", "circle", "diamond", "square"]
@@ -581,7 +584,9 @@ def state_over_time_comparison(
     unique_sites = (
         [str(s) for s in sites]
         if sites is not None
-        else list(dict.fromkeys(df[r_site].dropna().astype(str).tolist()))
+        else ordered_levels(
+            df[r_site].dropna().astype(str), col=r_site, kind="sites", data=df, config=cfg
+        )
     )
     if len(unique_sites) < 2:
         raise ValueError(
