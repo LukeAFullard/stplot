@@ -1072,6 +1072,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "link_discharges": "Step 2 — Attach FMU / coordinates to discharges",
     "pivot_summary_stats": "Step 5 — Summary-statistics table",
     "build_monitoring_coverage": "Step 4 — Coverage grid behind the coverage heatmap",
+    "summarise_compliance_change": "Step 5 — % met change between periods (same sites)",
     "summarise_criteria_failures": "Step 5 — Criteria most often not met table",
     "summarise_site_compliance": "Step 5 — Criteria met per site table",
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
@@ -1098,6 +1099,7 @@ PLOT_HELPERS_REGISTRY: dict[str, str] = {
     "add_reference_line": "Step 4 — Text & annotations: labelled reference line",
     "add_reference_band": "Step 4 — Text & annotations: shaded band",
     "relabel": "Step 4 — Text & annotations: axis and legend labels",
+    "export_one_plan_fmu_figures": "Step 6 & 7 — One Plan FMU chapters and FMU pack (ZIP)",
 }
 
 # Explicit, justified exclusions from interactive UI controls
@@ -1120,6 +1122,7 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "pass_fail_labels": "Helper: plots map boolean pass columns to Pass / Fail.",
     },
     "plots": {
+        "FMU_FIGURES": "Constant: figure names drawn by export_one_plan_fmu_figures.",
         "slugify": "Internal filename sanitization helper used automatically on downloads.",
     },
 }

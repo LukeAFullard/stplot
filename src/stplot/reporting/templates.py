@@ -350,7 +350,8 @@ def create_one_plan_report_template(
     Structured by domain at both Regional and FMU/WMS levels:
       - **Cover Page**: Horizons navy/teal cover banner, reporting period, domains, author.
       - **Executive Summary**: Narrative, Regional Compliance KPI Cards, Multi-Domain
-        Compliance Strip, Pass/Fail Donut Grid, and Key Findings bullets.
+        Compliance Strip, Pass/Fail Donut Grid, optional most-failed criteria
+        (``ranking_fig``) and site compliance map (``site_map_fig``), and Key Findings.
       - **Section 1 — Regional One Plan Compliance by Domain**:
         - 1.1 Rivers — Representative (SoE) Sites
         - 1.2 Rivers — Impact Sites
@@ -359,7 +360,10 @@ def create_one_plan_report_template(
         - 1.5 Coastal & Recreational Bathing
         - 1.6 Consented Point-Source Discharges
       - **Section 2 — FMU & Water Management Subzone (WMS) Chapters** (``{%p for fmu in fmus %}``):
-        Per-FMU overview, conditional per-domain subsections (``fmu.rivers_soe``,
+        Per-FMU summary card (``fmu.card_fig``), overview, most-failed criteria
+        (``fmu.ranking_fig``) and site map (``fmu.map_fig``), all optional and filled by
+        :func:`stplot.plots.export_one_plan_fmu_figures`; then conditional per-domain
+        subsections (``fmu.rivers_soe``,
         ``fmu.rivers_impact``, ``fmu.lakes``, ``fmu.estuaries``, ``fmu.coastal``,
         ``fmu.discharges``), and WMS subzone compliance table.
       - **Appendix**: Data Sufficiency (``nOK``: ``Final`` / ``Interim`` /
@@ -396,6 +400,8 @@ def create_one_plan_report_template(
     _add_opt_fig(doc, "kpi_fig", "kpi_caption", rgb_color)
     _add_opt_fig(doc, "domain_strip_fig", "domain_strip_caption", rgb_color)
     _add_opt_fig(doc, "donuts_fig", "donuts_caption", rgb_color)
+    _add_opt_fig(doc, "ranking_fig", "ranking_caption", rgb_color)
+    _add_opt_fig(doc, "site_map_fig", "site_map_caption", rgb_color)
 
     _add_h2(doc, "Key Compliance Findings", rgb_color)
     doc.add_paragraph("{%p for item in key_findings %}")
@@ -442,7 +448,10 @@ def create_one_plan_report_template(
     doc.add_paragraph("{%p for fmu in fmus %}")
     _add_h2(doc, "2.{{ loop.index }} {{ fmu.name }} FMU", rgb_color)
     doc.add_paragraph("{{ fmu.summary }}")
+    _add_opt_fig(doc, "fmu.card_fig", "fmu.card_caption", rgb_color)
     _add_opt_fig(doc, "fmu.overview_fig", "fmu.overview_caption", rgb_color)
+    _add_opt_fig(doc, "fmu.ranking_fig", "fmu.ranking_caption", rgb_color)
+    _add_opt_fig(doc, "fmu.map_fig", "fmu.map_caption", rgb_color)
 
     # Conditional per-domain subsections inside this FMU
     _add_fmu_domain_subsections(doc, rgb_color)

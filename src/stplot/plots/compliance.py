@@ -25,6 +25,7 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
     _with_status,
+    summarise_compliance_change,
     summarise_criteria_failures,
     summarise_site_compliance,
 )
@@ -615,6 +616,7 @@ def site_compliance_map(
     filter_col: str | None = None,
     boundary: Any = None,
     highlight_sites: list[str] | None = None,
+    zoom_to_highlight: bool = False,
     ring_size: float = 0.018,
     label_sites: bool = False,
     title: str | None = None,
@@ -636,6 +638,8 @@ def site_compliance_map(
             ``stplot[geo]``); reprojected to ``config.columns["crs"]``.
         highlight_sites: Draw only these sites in colour; others become grey dots
             (used by the FMU card's locator map).
+        zoom_to_highlight: Fit the map to the highlighted sites (others still drawn grey
+            where they fall inside), e.g. for a per-FMU map.
         ring_size: Ring radius as a fraction of the larger map extent.
         label_sites: Write each site name next to its ring.
 
@@ -673,14 +677,27 @@ def site_compliance_map(
             fig = ax.figure
         if gdf is not None:
             gdf.plot(ax=ax, facecolor="none", edgecolor=colors["muted"], linewidth=0.8, zorder=1)
-        xs, ys = sites["_x"], sites["_y"]
-        if gdf is not None:
+        hl_mask = (
+            sites[r_site].astype(str).isin({str(s) for s in highlight_sites})
+            if zoom_to_highlight and highlight_sites is not None
+            else None
+        )
+        if hl_mask is not None and hl_mask.any():
+            xs, ys = sites.loc[hl_mask, "_x"], sites.loc[hl_mask, "_y"]
+        else:
+            xs, ys = sites["_x"], sites["_y"]
+        if gdf is not None and not (hl_mask is not None and hl_mask.any()):
             minx, miny, maxx, maxy = gdf.total_bounds
             minx, maxx = min(minx, xs.min()), max(maxx, xs.max())
             miny, maxy = min(miny, ys.min()), max(maxy, ys.max())
         else:
             minx, maxx, miny, maxy = xs.min(), xs.max(), ys.min(), ys.max()
         span = max(maxx - minx, maxy - miny, 1.0)
+        if hl_mask is not None and hl_mask.any():
+            # Keep a sensible minimum extent around a small FMU (10 km in NZTM metres).
+            span = max(span, 10_000.0)
+            cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
+            minx, maxx, miny, maxy = cx - span / 2, cx + span / 2, cy - span / 2, cy + span / 2
         r = ring_size * span
         pad = 3 * r
         hl = {str(s) for s in highlight_sites} if highlight_sites is not None else None
@@ -803,6 +820,7 @@ def one_plan_fmu_card(
     y_col: str | None = None,
     boundary: Any = None,
     top_n: int = 3,
+    consistent_sites: bool = True,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     config: str | Path | Config | None = None,
@@ -824,6 +842,10 @@ def one_plan_fmu_card(
         previous_period: Period to compare with (default: the one before ``period``).
         boundary: Optional FMU / region outlines for the map (needs ``stplot[geo]``).
         top_n: Number of criteria listed as most often not met.
+        consistent_sites: Score the change since the previous period on the same
+            site × criterion results only (Final in both periods), so sites joining or
+            leaving the network do not show up as a change. The card states the basis.
+            See :func:`stplot.transform.summarise_compliance_change`.
 
     Returns:
         Tuple of ``(fig, ax)`` where ``ax`` is the headline panel.
@@ -877,11 +899,25 @@ def one_plan_fmu_card(
         }
 
     h = _headline(cur)
-    prev_h = None
-    if prev_all is not None:
-        prev = prev_all[prev_all[r_fmu].astype(str).str.strip() == str(fmu).strip()]
-        if not prev.empty:
-            prev_h = _headline(prev)
+    change = None
+    if prev_all is not None and r_per:
+        fmu_rows = df[fmu_mask]
+        if (fmu_rows[r_per].astype(str) == str(previous_period)).any():
+            tab = summarise_compliance_change(
+                fmu_rows,
+                period=str(period),
+                previous_period=str(previous_period),
+                group_col="",
+                site_col=r_site,
+                attribute_col=r_attr,
+                period_col=r_per,
+                result_col=r_res,
+                filter_col=filter_col,
+                consistent=consistent_sites,
+                config=cfg,
+            )
+            if not tab.empty and pd.notna(tab["change_pts"].iloc[0]):
+                change = tab.iloc[0]
     fails = summarise_criteria_failures(
         cur,
         attribute_col=r_attr,
@@ -954,14 +990,14 @@ def one_plan_fmu_card(
             color=colors["muted"],
             transform=ax_head.transAxes,
         )
-        if prev_h is not None and not math.isnan(prev_h["pct"]) and not math.isnan(pct):
-            d = pct - prev_h["pct"]
+        if change is not None:
+            d = float(change["change_pts"])
             arrow = "▲" if d > 0.5 else "▼" if d < -0.5 else "■"
             c = colors["pass"] if d > 0.5 else colors["fail"] if d < -0.5 else colors["muted"]
             ax_head.text(
                 0.62,
                 0.62,
-                f"{arrow} {d:+.0f} pts",
+                f"{arrow} {d:+.0f} pts" if abs(d) >= 0.5 else f"{arrow} no change",
                 fontsize=t.title_size * 1.3,
                 fontweight="bold",
                 color=c,
@@ -971,7 +1007,22 @@ def one_plan_fmu_card(
             ax_head.text(
                 0.62,
                 0.45,
-                f"since {previous_period} ({prev_h['pct']:.0f}%)",
+                f"since {previous_period}: {change['pct_met_previous']:.0f}% → "
+                f"{change['pct_met']:.0f}%",
+                fontsize=t.caption_size,
+                color=colors["muted"],
+                transform=ax_head.transAxes,
+                va="center",
+            )
+            basis = (
+                f"same {int(change['n_sites'])} sites, {int(change['n_results'])} results"
+                if consistent_sites
+                else "all results in each period"
+            )
+            ax_head.text(
+                0.62,
+                0.33,
+                basis,
                 fontsize=t.caption_size,
                 color=colors["muted"],
                 transform=ax_head.transAxes,

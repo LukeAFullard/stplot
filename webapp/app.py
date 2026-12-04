@@ -2353,6 +2353,7 @@ elif step == "5. Summary Tables":
             "pivot_summary_stats",
             "summarise_criteria_failures",
             "summarise_site_compliance",
+            "summarise_compliance_change",
         ],
     )
     top_n = st.number_input(
@@ -2385,6 +2386,21 @@ elif step == "5. Summary Tables":
             )
         else:
             st.warning("Grade change tables need at least two periods in the active data.")
+    elif table_choice == "summarise_compliance_change":
+        per_opts_c = (
+            sorted(df[p_col_t].dropna().astype(str).unique().tolist())
+            if p_col_t in df.columns
+            else []
+        )
+        if len(per_opts_c) >= 2:
+            cc_a, cc_b, cc_c = st.columns(3)
+            table_kwargs["previous_period"] = cc_a.selectbox(
+                "Previous period", per_opts_c, index=len(per_opts_c) - 2
+            )
+            table_kwargs["period"] = cc_b.selectbox("Period", per_opts_c, index=len(per_opts_c) - 1)
+            table_kwargs["consistent"] = cc_c.checkbox(
+                "Same sites only", value=True, key="chg_consistent"
+            )
     table_df = df
     if table_choice == "build_attribute_band_table" and p_col_t in df.columns:
         per_opts_ab = sorted(df[p_col_t].dropna().astype(str).unique().tolist())
@@ -2420,7 +2436,11 @@ elif step == "5. Summary Tables":
             "`pivot_summary_stats` needs the One Plan summary-statistics sheet: load it in "
             "Step 2 → One Plan workbook, or load the One Plan Demo."
         )
-    elif table_choice in ("summarise_criteria_failures", "summarise_site_compliance") and (
+    elif table_choice in (
+        "summarise_criteria_failures",
+        "summarise_site_compliance",
+        "summarise_compliance_change",
+    ) and (
         cfg.columns.get("state_band") not in df.columns
         or not stp.transform.is_pass_fail_like(df[cfg.columns.get("state_band")])
         or (
@@ -2432,6 +2452,8 @@ elif step == "5. Summary Tables":
             f"`{table_choice}` needs One Plan style pass/fail results (config key "
             "`state_band`, e.g. SitePasses) and a criterion column (`attribute`)."
         )
+    elif table_choice == "summarise_compliance_change" and "period" not in table_kwargs:
+        table_missing = "`summarise_compliance_change` needs at least two periods."
     elif table_choice == "build_site_period_presence" and p_col_t not in df.columns:
         table_missing = f"Period column `{p_col_t}` not found in the active data."
     elif table_choice == "build_fmu_vs_region_table" and "fmu" not in table_kwargs:
@@ -2653,6 +2675,20 @@ elif step == "6. Word & HTML Report":
     include_fmu_chapters = st.checkbox(
         "Populate per-FMU chapters (`fmus` Jinja loop from active dataset)", value=True
     )
+    res_c6 = cfg.columns.get("state_band")
+    op_ready = (
+        work_df_rep is not None
+        and res_c6 in work_df_rep.columns
+        and stp.transform.is_pass_fail_like(work_df_rep[res_c6])
+    )
+    add_fmu_figs = st.checkbox(
+        "Add One Plan FMU figures to each chapter: summary card, criteria most often not met, "
+        "site map (`export_one_plan_fmu_figures`)",
+        value=bool(op_ready and tpl_mode == "Built-in Horizons One Plan Report Template"),
+        disabled=not op_ready,
+        help="Needs One Plan pass/fail results. Also writes the drafted FMU summary sentence "
+        "and the subzone table. The change since the previous period compares the same sites.",
+    )
 
     if st.button("📄 Generate Word (.docx) Report", type="primary"):
         try:
@@ -2676,6 +2712,15 @@ elif step == "6. Word & HTML Report":
                         "summary": f"{fmu_name} includes {n_sites} monitored site(s) across {len(sub_fmu):,} records.",
                         "rivers_soe": {"summary": f"State of Environment summary for {fmu_name}."},
                     }
+
+            if include_fmu_chapters and add_fmu_figs and op_ready:
+                with st.spinner("Drawing FMU cards, rankings and maps..."):
+                    for entry in stp.plots.export_one_plan_fmu_figures(
+                        work_df_rep, out_dir / "fmu_figures", config=cfg
+                    ):
+                        for k in [k for k in entry if k.endswith("_caption")]:
+                            entry[k] = tracker.next_figure(entry[k])
+                        fmus_by_name.setdefault(entry["name"], {}).update(entry)
 
             context: dict[str, Any] = {
                 "report_title": rep_title,
@@ -2862,6 +2907,51 @@ elif step == "7. Batch Export (ZIP)":
     if df is None:
         st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
         st.stop()
+
+    res_c7 = cfg.columns.get("state_band")
+    if res_c7 in df.columns and stp.transform.is_pass_fail_like(df[res_c7]):
+        with st.expander("One Plan FMU pack (`export_one_plan_fmu_figures`)", expanded=True):
+            st.caption(
+                "One summary card, criteria-most-often-not-met chart and zoomed site map per "
+                "FMU, for the latest period, in one ZIP."
+            )
+            fp1, fp2, fp3 = st.columns(3)
+            pack_figs = fp1.multiselect(
+                "Figures", list(stp.plots.FMU_FIGURES), default=list(stp.plots.FMU_FIGURES)
+            )
+            pack_consistent = fp2.checkbox(
+                "Change since previous period on the same sites", value=True
+            )
+            pack_fmt = fp3.selectbox("Format", ["png", "svg", "pdf"], key="fmu_pack_fmt")
+            if st.button("Build FMU Pack (ZIP)", disabled=not pack_figs):
+                try:
+                    tmp_pack = Path(tempfile.mkdtemp(prefix="stplot_fmu_"))
+                    with st.spinner("Drawing FMU figures..."):
+                        entries = stp.plots.export_one_plan_fmu_figures(
+                            df,
+                            tmp_pack / "figures",
+                            figures=pack_figs,
+                            consistent_sites=pack_consistent,
+                            file_format=pack_fmt,
+                            zip_path=tmp_pack / "fmu_pack.zip",
+                            config=cfg,
+                        )
+                    st.success(f"Built figures for {len(entries)} FMU(s).")
+                    st.dataframe(
+                        pd.DataFrame(
+                            [{"FMU": e["name"], "Summary": e["summary"]} for e in entries]
+                        ),
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                    _download_button(
+                        "⬇️ Download FMU Pack (ZIP)",
+                        data=(tmp_pack / "fmu_pack.zip").read_bytes(),
+                        file_name="one_plan_fmu_pack.zip",
+                        mime="application/zip",
+                    )
+                except Exception as exc:
+                    st.error(f"FMU pack failed: {exc}")
 
     import inspect
 

@@ -32,6 +32,7 @@ from stplot.plots.executive import (
 )
 from stplot.plots.export import save_figure
 from stplot.plots.facet import small_multiples
+from stplot.plots.fmu_reports import FMU_FIGURES, export_one_plan_fmu_figures
 from stplot.plots.infographics import (
     catchment_profile_infographic,
     catchment_report_card,
@@ -91,6 +92,8 @@ from stplot.plots.trend_detail import trend_forest_plot, trend_likelihood_bar
 from stplot.plots.trends import state_trend_quadrant, trend_diverging_bar
 
 __all__ = [
+    "FMU_FIGURES",
+    "export_one_plan_fmu_figures",
     "criteria_failure_ranking",
     "longitudinal_profile_plot",
     "one_plan_fmu_card",

@@ -146,3 +146,98 @@ def summarise_site_compliance(
         out = out.merge(first, left_on=r_site, right_index=True, how="left")
         out = out[[r_site, *extras, *[c for c in out.columns if c not in (r_site, *extras)]]]
     return out
+
+
+def summarise_compliance_change(
+    df: pd.DataFrame,
+    *,
+    period: str,
+    previous_period: str,
+    group_col: str | None = None,
+    site_col: str | None = None,
+    attribute_col: str | None = None,
+    period_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    consistent: bool = True,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Change in % of criteria met (Final results) between two periods, per group.
+
+    With ``consistent=True`` (default) both periods are scored on the same results only:
+    site × criterion pairs with a Final pass/fail in *both* periods. A change then reflects
+    water quality rather than sites or criteria joining or leaving the network. With
+    ``consistent=False`` each period uses all its Final results.
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``attribute_col``
+    (``"attribute"``), ``period_col`` (``"period"``), ``result_col`` (``"state_band"``);
+    ``group_col`` (default ``"zone"``; pass ``group_col=""`` for one region-wide row) and
+    ``filter_col`` (``"filter_ok"``) are used when present.
+
+    Returns:
+        DataFrame with the group column (or ``"All"``), ``pct_met_previous``,
+        ``pct_met``, ``change_pts``, ``n_sites`` and ``n_results`` (results compared in
+        each period), and ``basis`` (``"same sites"`` / ``"all results"``).
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_attr = resolve_column(attribute_col, cfg, "attribute")
+    r_per = resolve_column(period_col, cfg, "period")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_site, r_attr, r_per, r_res], context="summarise_compliance_change")
+    r_grp = cfg.columns.get("zone") if group_col is None else (group_col or None)
+    if r_grp and r_grp not in df.columns:
+        validate_columns(df, [r_grp], context="summarise_compliance_change")
+    per = df[r_per].astype(str)
+    missing = sorted({str(period), str(previous_period)} - set(per.unique()))
+    if missing:
+        raise ValueError(
+            f"summarise_compliance_change: period(s) {missing} not in {r_per!r} "
+            f"(have {sorted(per.unique())[:10]})."
+        )
+    work = _with_status(df[per.isin([str(period), str(previous_period)])], r_res, filter_col, cfg)
+    work = work[(work["_status"] == STATUS_FINAL) & work["_pass"].notna()].copy()
+    work["_per"] = work[r_per].astype(str)
+    work["_met"] = work["_pass"].map(lambda v: v is True)
+    work["_grp"] = work[r_grp].astype(str) if r_grp else "All"
+    work["_key"] = work[r_site].astype(str) + "\x1f" + work[r_attr].astype(str)
+    if consistent:
+        both = work.groupby("_key")["_per"].nunique()
+        work = work[work["_key"].isin(both[both == 2].index)]
+
+    rows = []
+    for grp, sub in work.groupby("_grp", sort=False):
+        cur = sub[sub["_per"] == str(period)]
+        prev = sub[sub["_per"] == str(previous_period)]
+        pct = 100.0 * cur["_met"].mean() if len(cur) else float("nan")
+        pct_prev = 100.0 * prev["_met"].mean() if len(prev) else float("nan")
+        rows.append(
+            {
+                r_grp or "Group": grp,
+                "pct_met_previous": round(pct_prev, 1),
+                "pct_met": round(pct, 1),
+                "change_pts": round(pct - pct_prev, 1),
+                "n_sites": int(cur[r_site].nunique()),
+                "n_results": int(len(cur)),
+                "n_results_previous": int(len(prev)),
+                "basis": "same sites" if consistent else "all results",
+            }
+        )
+    cols = [
+        r_grp or "Group",
+        "pct_met_previous",
+        "pct_met",
+        "change_pts",
+        "n_sites",
+        "n_results",
+        "n_results_previous",
+        "basis",
+    ]
+    out = pd.DataFrame(rows, columns=cols)
+    if r_grp:
+        from stplot.transform.ordering import reorder_index
+
+        out = reorder_index(
+            out.set_index(r_grp), col=r_grp, kind="groups", config=cfg
+        ).reset_index()
+    return out
