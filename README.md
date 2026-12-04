@@ -149,6 +149,42 @@ Every processing and plotting function accepts an optional `config` (a preset na
 2. User-provided YAML/TOML config or named preset
 3. Built-in `stplot` default (`npsfm_lawa`)
 
+### Display order (`category_orders`)
+
+Bars, rows, facets and periods follow one ordering rule everywhere (`stplot.transform.ordered_levels`):
+
+1. An explicit argument (e.g. `site_order=[...]`, `facet_order=[...]`).
+2. `category_orders[<column name>]`: an order for one column.
+3. `category_orders["groups" | "indicators" | "sites" | "periods"]`: an order for every column of that kind (groups = zone / subzone / FMU / catchment; indicators = indicator, criterion and label columns).
+4. For sites, the numeric `columns.site_order` column when the data has it (One Plan: `Site.Order.in.catchment..Report.`, upstream to downstream).
+5. The plot's own default (first appearance or sorted).
+
+Lists can be partial: values not listed follow in the default order. The web app's **Step 3 → Display Order** tab builds these lists from the data with up / down controls and saves them into the config.
+
+```yaml
+category_orders:
+  groups: ["Manawatu", "Rangitikei", "Whanganui"]
+  periods: ["2005–2010", "2010–2015", "2015–2020", "2020–2025"]
+  CriteriaName: ["DRP", "SIN", "Ecoli.Yr.Round"]
+```
+
+`apply_category_orders(df)` converts those columns to ordered categoricals for your own pandas grouping.
+
+### Text and annotations
+
+Helpers in `stplot.plots` work on Matplotlib and Plotly figures and use the theme's fonts and colours:
+
+```python
+fig, ax = stp.plots.state_band_bar(df, config=cfg)
+stp.plots.relabel(ax, xlabel="FMU", ylabel="Sites (%)", legend_labels={"D": "Band D"})
+stp.plots.add_reference_line(ax, 50, label="Regional target", config=cfg)
+stp.plots.add_reference_band(ax, 20, 40, label="Band C", config=cfg)
+stp.plots.add_callout(ax, "Largest decline", xy=(2, 61), offset=(30, 25), config=cfg)
+stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
+```
+
+`theme.source_note` sets a default footnote (filled in the One Plan preset). The web app's **Step 4 → Text & annotations** panel applies the same settings to any Matplotlib or Plotly template and adds the calls to the "Copy as Python" snippet.
+
 ---
 
 ## API Overview
@@ -156,27 +192,30 @@ Every processing and plotting function accepts an optional `config` (a preset na
 ### I/O & Multi-Period Loading (`stplot.io`)
 - `read_results(...)` — Load CSV, Excel (`.xlsx`/`.xls`), or Parquet result files.
 - `merge_period_files(...)` — Load and stack multiple historical period files (e.g., One Plan `2015–2020`, `2020–2025`), accepting either an explicit `{period: path}` mapping or auto-extracting periods from filenames.
+- `read_one_plan_workbook(...)` — Read all four sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "NOF", "Summary Stats - All Sites") into a dict of DataFrames, with the period taken from each file name.
 - `read_spatial(...)`, `fetch_json(...)` — Load Shapefiles/GeoPackages/GeoJSON and REST API reference lookups.
 
 ### Pre-Analysis, QA & Summary Tables (`stplot.transform`)
 - `filter_sites(...)` & `split_by_site_group(...)` — Filter or split by `site_type` (`River`/`Lake`/`Beach`/`Estuary`), `status` (`RepSite`/`Impact`), `fmu`, `catchment`, `zone`, `indicator`, `attribute`, `period`, and `valid_only=True`.
 - `split_full_and_preliminary(...)` & `audit_results_data(...)` — Separate full (Final) vs preliminary/insufficient records without silently dropping sites, and run pre-flight QA checks (duplicates on site × indicator × criterion × period, missing coords/FMUs, unmapped indicators, unrecognised status labels, plus the row-level checks below).
 - **Data status** — `classify_data_status(...)` maps every sufficiency vocabulary to **Final / Interim / Insufficient** via the `status_values` config: LAWA `FilterOK` booleans, One Plan `nOK = "Final" / "Interim" / "Insufficient"` and the legacy `"OK" / "Insufficient data"`. Final results are counted; Interim results are shown as preliminary (hollow markers); Insufficient results are never counted as a pass or fail (`mask_insufficient_results(...)` blanks results some files still report for them). Also `add_data_status`, `split_by_data_status`, and `audit_status_vocabulary` to compare the labels used by different sheets.
-- **Row-level QA** — `find_data_issues(...)` / `summarise_data_issues(...)`: reported pass flag vs statistic, limit and inequality; Insufficient rows carrying results; results without a statistic; values outside `valid_ranges` or equal to `sentinel_values` (config); repeated maxima across sites (caps/placeholders); `n_years` longer than the period; blank indicators; untrimmed text; one display label shared by several criteria. `infer_indicator_directions(...)` reads directions from One Plan `BelowPasses`; `disambiguate_labels(...)` makes shared labels unique.
+- **Row-level QA** — `find_data_issues(...)` / `summarise_data_issues(...)`: reported pass flag vs statistic, limit and inequality; Insufficient rows carrying results; results without a statistic; values outside `valid_ranges` or equal to `sentinel_values` (config); repeated maxima across sites (caps/placeholders); `n_years` longer than the period; `n_months` above `n_samples` and `n_years` above `n_months`; blank indicators; untrimmed text; one display label shared by several criteria. `infer_indicator_directions(...)` reads directions from One Plan `BelowPasses`; `disambiguate_labels(...)` makes shared labels unique.
 - **Network consistency** — `build_site_period_presence(...)` (site × period table) and `filter_consistent_sites(...)` keep sites present in every compared period (also `grade_shift_strip(consistent_sites=True)`).
 - **One Plan discharge & summary sheets** — `discharge_lookup_template(...)` and `link_discharges(...)` attach FMU, coordinates and receiving-water sites to the "One Plan - Discharge" sheet; `pivot_summary_stats(...)` reshapes "Summary Stats - All Sites" to one row per site × analyte with median / mean / p05 / p95.
+- **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: Final results met / not met, Interim and Insufficient counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
+- **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
 - `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).
 - `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
 - **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`, `build_attribute_band_table(...)` (FMU × attribute A–E counts and % A/B), `build_trend_likelihood_table(...)` (indicator × IPCC likelihood counts, % improving / degrading), `build_grade_transition_matrix(...)`, `build_monitoring_coverage(...)`, `summarise_pass_rate(...)`, `normalize_trend_likelihood(...)`.
 
 ### Plot, Map & Infographic Templates (`stplot.plots` & `stplot.theme`)
-- **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`, `distance_to_threshold_plot` (values against band edges and the bottom line), `monitoring_coverage_heatmap` (site × indicator Full / Preliminary / Missing), `criteria_ratio_plot` (each result as a multiple of its own site-specific limit; suits One Plan where limits vary by site). Boolean pass columns (One Plan `SitePasses`) are shown as Pass / Fail by every band-based template.
+- **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`, `distance_to_threshold_plot` (values against band edges and the bottom line), `monitoring_coverage_heatmap` (site × indicator Full / Preliminary / Missing), `criteria_ratio_plot` (each result as a multiple of its own site-specific limit; suits One Plan where limits vary by site), `criteria_failure_ranking` (criteria most often not met; Final results, Interim shown separately), `longitudinal_profile_plot` (sites upstream to downstream, each result ÷ its limit, sites below discharges marked). Boolean pass columns (One Plan `SitePasses`) are shown as Pass / Fail by every band-based template.
 - **Trends & Time Series**: `trend_diverging_bar`, `trend_lollipop`, `trend_timeseries`, `barbell_plot`, `multi_node_barbell`, `slopegraph`, `grade_matrix`, `grade_summary_over_time`, `state_over_time`, `state_over_time_comparison`, `trend_forest_plot` (Sen slope with confidence interval per site), `trend_likelihood_bar` (full 9-level IPCC diverging bar), `grade_transition_heatmap` (static from→to matrix).
 - **Combined State + Trend**: `state_trend_quadrant`, `state_trend_butterfly`, `state_trend_lollipop`, `state_trend_map`, `state_trend_risk_matrix`, `state_trend_heatmap`, `state_trend_sparktable`.
-- **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`, `discharge_effect_chart` (One Plan discharge sheet: change per discharge against its own consent limit).
-- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`, `fmu_choropleth_map` (FMU polygons filled by % of sites in A/B or passing), `small_multiple_maps` (one mini map per indicator, shared legend and extent).
-- **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`, `fmu_icon_array_card` ("12 of 16 sites" pictogram), `grade_shift_strip` (then-vs-now band bars per FMU with net-change arrows).
+- **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`, `discharge_effect_chart` (One Plan discharge sheet: change per discharge against its own consent limit), `summary_stats_range_plot` (Summary Stats sheet: p05 – p95 and median per site, with the limit).
+- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`, `fmu_choropleth_map` (FMU polygons filled by % of sites in A/B or passing), `small_multiple_maps` (one mini map per indicator, shared legend and extent), `site_compliance_map` (each site as a ring of criteria met / not met, NZTM coordinates).
+- **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`, `fmu_icon_array_card` ("12 of 16 sites" pictogram), `grade_shift_strip` (then-vs-now band bars per FMU with net-change arrows), `one_plan_fmu_card` (one page per FMU: % of criteria met, Interim / Insufficient counts, change since the previous period, top failing criteria, locator map).
 - **Small Multiples**: `small_multiples(df, "state_band_bar", facet_col="npID", ncols=3)` repeats any `ax=`-aware template once per indicator / FMU, with one shared legend.
 - **Readable Labels & Accessibility**: axis and legend titles go through `stplot.config.column_display_label` (config `labels` → role label such as "FMU" / "State Band" → cleaned column name). `stplot.theme.contrast_text_color` / `contrast_ratio` pick WCAG-compliant text on coloured fills, and `state_band_bar(hatch=True)` adds a redundant hatch encoding per band.
 - **Clean Log Axes & Export**: `log_scale=True` support with human-readable tick formatting (`format_log_axis`, `build_plotly_log_axis`), plus `save_figure(...)` and `batch_export_by_group(...)`.

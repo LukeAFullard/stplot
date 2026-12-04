@@ -8,7 +8,8 @@ The issues below come from `stplot.transform.find_data_issues`, `audit_results_d
 import stplot as stp
 
 cfg = stp.load_config("horizons_one_plan")
-df = stp.io.merge_period_files(files, sheet_name="One Plan", config=cfg)
+wb = stp.io.read_one_plan_workbook(files, config=cfg)  # all four sheets, period from file name
+df = wb["state"]
 print(stp.transform.audit_results_data(df, config=cfg).summary_text())
 issues = stp.transform.find_data_issues(df, config=cfg)
 ```
@@ -26,11 +27,15 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 | Issue | Rows | Cause and fix |
 |---|---|---|
 | Filamentous periphyton cover above 100 % | 13 | Highest 196.7 % (Makotuku at d/s Raetihi STP, 2005–2010). The periphyton step averaged coarse and slimy cover over different sets of spots (older KiECO files omit absent categories); the spot key also lacked `area`. One raw entry error too (`Fils_slimy = 2080`, Manawatu at Teachers College, 16 Jun 2021). The rewritten step works per spot, and stops on any raw, spot or survey cover over 100 %. |
-| `n_years = 7` in a 6-year window, and `n_months` > `n_samples` | 36 (beach sites, 2015–2025) | `GetSitePasses()` subset rows with logical indexing, so rows with a blank `analyte` became all-NA rows that added one blank month and year. Fixed with `which()`, and samples, months and years are now counted from the same rows. Results (`TestStat`, `SitePasses`) were not affected. |
+| `n_years = 7` in a 6-year window, and `n_months` > `n_samples` | 36 (beach sites, 2015–2025); flagged by `find_data_issues` as `months_exceed_samples` | `GetSitePasses()` subset rows with logical indexing, so rows with a blank `analyte` became all-NA rows that added one blank month and year. Fixed with `which()`, and samples, months and years are now counted from the same rows. Results (`TestStat`, `SitePasses`) were not affected. |
 | Discharge: pass/fail reported with a blank `Stat` | 16 | No paired upstream/downstream samples gave `max() = -Inf`, which counted as a pass. Now `Stat` and `SitePasses` are blank. |
 | Discharge: `n_samples` counted unpaired upstream samples | — | Now counts paired samples only, so `nOK` reflects pairs. |
 | Discharge: QMCI not linked when the MCI site differs from the water-quality site | — | QMCI now links through the `Relevant.*.Site.MCI` columns. |
 | Discharge: pass flag contradicts its own statistic and limit | 7 | 4 are Insufficient rows (never counted). The other 3 (Woodville 2005–2010, Sanson 2015–2020, Pongaroa 2020–2025) cannot be produced by the current script; check whether they remain after rerunning. Sanson's 100 % reduction comes from a downstream clarity reading of 0 m, which is valid. |
+
+### Still to fill in
+
+- `Site.Order.in.catchment..Report.` is blank on every row of all four workbooks. The preset maps it as `site_order`, so once filled, plots list sites upstream to downstream (including `longitudinal_profile_plot`). Until then, set the order in the web app (Step 3 → Display Order) or in `category_orders["sites"]`.
 
 ### Reviewed and accepted
 
