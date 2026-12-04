@@ -196,3 +196,52 @@ def test_read_one_plan_workbook(bundle, cfg, tmp_path) -> None:
     assert set(one["summary_stats"]["Per"].astype(str)) == {"P1"}
     with pytest.raises(FileNotFoundError):
         stp.io.read_one_plan_workbook(tmp_path / "missing_2001_2002.xlsx", config=cfg)
+
+
+def test_read_one_plan_workbook_manual_periods(bundle, cfg, tmp_path) -> None:
+    pytest.importorskip("openpyxl")
+
+    def write(name: str, period_values: list | None = None) -> Path:
+        p = tmp_path / name
+        state = bundle["state_df"].drop(columns="Period").head(4).copy()
+        if period_values is not None:
+            state["Period"] = period_values
+        with pd.ExcelWriter(p) as xw:
+            state.to_excel(xw, sheet_name="One Plan", index=False)
+        return p
+
+    named = write("State_2015_2020.xlsx")
+    latest = write("State_latest.xlsx")
+    quiet = {"sheets": {"discharge": "One Plan", "nof": "One Plan", "summary_stats": "One Plan"}}
+
+    # No period in the file name: clear error, then set it manually.
+    with pytest.raises(ValueError, match="no period in the file name"):
+        stp.io.read_one_plan_workbook(latest, config=cfg, **quiet)
+    one = stp.io.read_one_plan_workbook(latest, periods="2020–2025", config=cfg, **quiet)
+    assert set(one["state"]["Period"].astype(str)) == {"2020–2025"}
+
+    # Dict keyed by file name overrides only that file; others keep the name-derived label.
+    wb = stp.io.read_one_plan_workbook(
+        [named, latest], periods={"State_latest.xlsx": "2020–2025"}, config=cfg, **quiet
+    )
+    assert sorted(wb["state"]["Period"].astype(str).unique()) == ["2015–2020", "2020–2025"]
+
+    # List in the same order overrides the name-derived label too.
+    wb = stp.io.read_one_plan_workbook([named, latest], periods=["Old", "New"], config=cfg, **quiet)
+    assert sorted(wb["state"]["Period"].astype(str).unique()) == ["New", "Old"]
+
+    with pytest.raises(ValueError, match="2 period labels for 1"):
+        stp.io.read_one_plan_workbook(latest, periods=["a", "b"], config=cfg, **quiet)
+    with pytest.raises(ValueError, match="unknown files"):
+        stp.io.read_one_plan_workbook(latest, periods={"other.xlsx": "x"}, config=cfg, **quiet)
+    with pytest.raises(ValueError, match="two workbooks have period"):
+        stp.io.read_one_plan_workbook(
+            [named, latest], periods=["Same", "Same"], config=cfg, **quiet
+        )
+
+    # Existing period column: replaced by default, kept (blanks filled) with overwrite off.
+    has_col = write("State_2010_2015.xlsx", ["P-a", "P-b", None, "P-a"])
+    over = stp.io.read_one_plan_workbook(has_col, config=cfg, **quiet)["state"]
+    assert set(over["Period"].astype(str)) == {"2010–2015"}
+    kept = stp.io.read_one_plan_workbook(has_col, overwrite_period=False, config=cfg, **quiet)
+    assert kept["state"]["Period"].astype(str).tolist() == ["P-a", "P-b", "2010–2015", "P-a"]

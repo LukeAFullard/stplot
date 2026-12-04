@@ -966,8 +966,9 @@ elif step == "2. Data & Merging":
         st.caption(
             "Horizons State workbooks hold four sheets: **One Plan** (results), **One Plan - "
             "Discharge** (`discharge_effect_chart`), **NOF** and **Summary Stats - All Sites** "
-            "(`summary_stats_range_plot`, `pivot_summary_stats`). Each file's period is read "
-            "from its name (e.g. `..._2020_2025.xlsx`); several files are stacked."
+            "(`summary_stats_range_plot`, `pivot_summary_stats`). Each file's period is "
+            "filled in from its name (e.g. `..._2020_2025.xlsx`); edit it below to set or "
+            "override it. Several files are stacked."
         )
         up_wb = st.file_uploader(
             "One Plan workbook(s)", type=["xlsx", "xls"], accept_multiple_files=True
@@ -979,7 +980,39 @@ elif step == "2. Data & Merging":
         use_state = st.checkbox(
             "Use the results sheet as the active dataset", value=True, key="wb_use_state"
         )
-        if up_wb and st.button("Load Workbook Sheets"):
+        wb_periods: list[str] = []
+        if up_wb:
+            st.markdown("**Period for each workbook**")
+            p_cols = st.columns(min(3, len(up_wb)))
+            for i, item in enumerate(up_wb):
+                try:
+                    auto = stp.io.tabular._extract_period_from_filename(
+                        Path(item.name), r"(\d{4})\s*[-–_]\s*(\d{4})"
+                    )
+                except ValueError:
+                    auto = ""
+                wb_periods.append(
+                    p_cols[i % len(p_cols)]
+                    .text_input(
+                        f"Period for `{item.name}`",
+                        value=auto,
+                        key=f"wb_period_{item.name}",
+                        help="Filled in from the file name; type to set or override it.",
+                    )
+                    .strip()
+                )
+            overwrite_wb = st.checkbox(
+                "Replace any period column already in the sheets",
+                value=True,
+                key="wb_overwrite_period",
+                help="Untick to keep existing period values and only fill blanks.",
+            )
+        missing_periods = [
+            f.name for f, lab in zip(up_wb or [], wb_periods, strict=True) if not lab
+        ]
+        if missing_periods:
+            st.warning(f"Enter a period for: {', '.join(missing_periods)}")
+        if up_wb and st.button("Load Workbook Sheets", disabled=bool(missing_periods)):
             import tempfile
             import warnings as _warnings
 
@@ -997,13 +1030,13 @@ elif step == "2. Data & Merging":
                 try:
                     with _warnings.catch_warnings(record=True) as caught:
                         _warnings.simplefilter("always")
-                        try:
-                            wb = stp.io.read_one_plan_workbook(paths, sheets=sheets, config=cfg)
-                        except ValueError:
-                            # No period in the file name(s): label each by its file name.
-                            wb = stp.io.read_one_plan_workbook(
-                                {p.stem: p for p in paths}, sheets=sheets, config=cfg
-                            )
+                        wb = stp.io.read_one_plan_workbook(
+                            paths,
+                            periods=wb_periods,
+                            overwrite_period=overwrite_wb,
+                            sheets=sheets,
+                            config=cfg,
+                        )
                     for w in caught:
                         st.warning(str(w.message))
                     loaded = []

@@ -192,7 +192,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 ### I/O & Multi-Period Loading (`stplot.io`)
 - `read_results(...)` — Load CSV, Excel (`.xlsx`/`.xls`), or Parquet result files.
 - `merge_period_files(...)` — Load and stack multiple historical period files (e.g., One Plan `2015–2020`, `2020–2025`), accepting either an explicit `{period: path}` mapping or auto-extracting periods from filenames.
-- `read_one_plan_workbook(...)` — Read all four sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "NOF", "Summary Stats - All Sites") into a dict of DataFrames, with the period taken from each file name.
+- `read_one_plan_workbook(...)` — Read all four sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "NOF", "Summary Stats - All Sites") into a dict of DataFrames. Each file's period is taken from its name unless set or overridden with `periods=` (one label, a list in file order, or `{file name: period}`); `overwrite_period=False` keeps a period column already in the sheets and only fills blanks.
 - `read_spatial(...)`, `fetch_json(...)` — Load Shapefiles/GeoPackages/GeoJSON and REST API reference lookups.
 
 ### Pre-Analysis, QA & Summary Tables (`stplot.transform`)

@@ -143,7 +143,8 @@ def combine_period_dataframes(
         sort_periods: If True, sort period labels chronologically/lexicographically before
             concatenating and set an ordered categorical dtype on ``period_col``.
         overwrite_period: If True (default), always set ``period_col`` to the mapping key
-            even if the column already exists in a DataFrame.
+            even if the column already exists in a DataFrame. If False, existing non-blank
+            values are kept and only blanks (or a missing column) get the key.
         config: Optional Config object, preset name, or path to YAML/TOML config.
 
     Returns:
@@ -161,13 +162,14 @@ def combine_period_dataframes(
         part = period_dfs[label].copy()
         if overwrite_period or r_period not in part.columns:
             part[r_period] = str(label)
+        else:
+            part[r_period] = part[r_period].astype(object).where(part[r_period].notna(), str(label))
         frames.append(part)
 
     combined = pd.concat(frames, ignore_index=True, sort=False)
     if sort_periods:
-        combined[r_period] = pd.Categorical(
-            combined[r_period].astype(str),
-            categories=[str(lbl) for lbl in labels],
-            ordered=True,
-        )
+        values = combined[r_period].map(lambda v: str(v) if pd.notna(v) else None)
+        # Include periods kept from the data (overwrite_period=False) as well as the keys.
+        cats = sorted({str(lbl) for lbl in labels} | set(values.dropna()))
+        combined[r_period] = pd.Categorical(values, categories=cats, ordered=True)
     return combined

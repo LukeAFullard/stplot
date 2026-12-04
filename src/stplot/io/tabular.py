@@ -89,6 +89,7 @@ def merge_period_files(
     period_pattern: str = r"(\d{4})\s*[-–_]\s*(\d{4})",
     sort_periods: bool = True,
     source_file_col: str | None = None,
+    overwrite_period: bool = True,
     config: str | Path | Any | None = None,
     **read_kwargs: Any,
 ) -> pd.DataFrame:
@@ -107,6 +108,8 @@ def merge_period_files(
         sort_periods: If True (default), sort periods chronologically and use ordered Categorical.
         source_file_col: Optional provenance column name (e.g., ``"SourceFile"``) storing
             each file's basename.
+        overwrite_period: If True (default), the period label replaces any existing
+            ``period_col`` values; if False, existing non-blank values are kept.
         config: Optional Config object, preset name, or path to YAML/TOML config.
         **read_kwargs: Extra keyword arguments forwarded to :func:`read_results`.
 
@@ -150,6 +153,7 @@ def merge_period_files(
         period_dfs,
         period_col=period_col,
         sort_periods=sort_periods,
+        overwrite_period=overwrite_period,
         config=config,
     )
 
@@ -166,6 +170,8 @@ def read_one_plan_workbook(
     paths: str | Path | list[str | Path] | tuple[str | Path, ...] | dict[str, str | Path],
     *,
     sheets: dict[str, str] | None = None,
+    periods: str | list[str] | tuple[str, ...] | dict[str, str] | None = None,
+    overwrite_period: bool = True,
     period_col: str | None = None,
     period_pattern: str = r"(\d{4})\s*[-–_]\s*(\d{4})",
     config: str | Path | Any | None = None,
@@ -173,12 +179,30 @@ def read_one_plan_workbook(
     """Read every sheet of one or more Horizons State workbooks, tagged by period.
 
     Reads the ``"One Plan"``, ``"One Plan - Discharge"``, ``"NOF"`` and
-    ``"Summary Stats - All Sites"`` sheets. The period comes from each file name (e.g.
-    ``HorizonsState_Full_Nov26_audit2020_2025.xlsx`` -> ``"2020–2025"``); several workbooks
-    are stacked per sheet with :func:`merge_period_files`.
+    ``"Summary Stats - All Sites"`` sheets; several workbooks are stacked per sheet with
+    :func:`merge_period_files`.
+
+    Each workbook's period label comes from, in order:
+
+    1. ``periods`` (set or override the label per file);
+    2. the key, when ``paths`` is ``{period_label: path}``;
+    3. the file name (e.g. ``HorizonsState_Full_Nov26_audit2020_2025.xlsx`` ->
+       ``"2020–2025"``).
+
+    Examples::
+
+        read_one_plan_workbook("State_latest.xlsx", periods="2020–2025")
+        read_one_plan_workbook(files, periods=["2015–2020", "2020–2025"])  # same order
+        read_one_plan_workbook(files, periods={"State_latest.xlsx": "2020–2025"})
 
     Args:
         paths: One workbook, a list of workbooks, or ``{period_label: path}``.
+        periods: Period labels that set or override the automatic ones: one label (one
+            workbook only), a list in the same order as ``paths``, or a dict keyed by file
+            name, file stem or full path (files not listed keep their automatic label).
+        overwrite_period: If True (default), the label replaces any period column already in
+            the sheets. If False, existing non-blank values are kept and the label only
+            fills blanks or a missing column.
         sheets: Override sheet names, keyed ``state`` / ``discharge`` / ``nof`` /
             ``summary_stats`` (see ``ONE_PLAN_SHEETS``).
         period_col: Name of the period column added to every sheet (default
@@ -200,17 +224,54 @@ def read_one_plan_workbook(
     if isinstance(paths, (str, Path)):
         paths = [paths]
     if isinstance(paths, dict):
-        mapping = {str(k): Path(v) for k, v in paths.items()}
+        items = [(Path(v), str(k)) for k, v in paths.items()]
     else:
-        mapping = {}
-        for p in map(Path, paths):
-            label = _extract_period_from_filename(p, period_pattern)
-            if label in mapping:
+        items = [(Path(p), None) for p in paths]
+
+    if periods is not None:
+        if isinstance(periods, str):
+            if len(items) != 1:
                 raise ValueError(
-                    f"read_one_plan_workbook: two workbooks have period {label!r} "
-                    f"({mapping[label].name}, {p.name}); pass {{period: path}} instead."
+                    "read_one_plan_workbook: a single period label needs a single workbook; "
+                    "pass a list or {file name: period} for several."
                 )
-            mapping[label] = p
+            items = [(items[0][0], periods)]
+        elif isinstance(periods, dict):
+            by_key = {str(k): str(v) for k, v in periods.items()}
+            unknown = set(by_key) - {k for p, _ in items for k in (p.name, p.stem, str(p))}
+            if unknown:
+                raise ValueError(
+                    f"read_one_plan_workbook: periods given for unknown files {sorted(unknown)}; "
+                    f"files are {[p.name for p, _ in items]}."
+                )
+            items = [
+                (p, by_key.get(str(p), by_key.get(p.name, by_key.get(p.stem, lab))))
+                for p, lab in items
+            ]
+        else:
+            if len(periods) != len(items):
+                raise ValueError(
+                    f"read_one_plan_workbook: {len(periods)} period labels for "
+                    f"{len(items)} workbooks."
+                )
+            items = [(p, str(lab)) for (p, _), lab in zip(items, periods, strict=True)]
+
+    mapping: dict[str, Path] = {}
+    for p, label in items:
+        if label is None:
+            try:
+                label = _extract_period_from_filename(p, period_pattern)
+            except ValueError:
+                raise ValueError(
+                    f"read_one_plan_workbook: no period in the file name {p.name!r}; set it "
+                    f"with periods={{{p.name!r}: '2020–2025'}} (or periods=[...])."
+                ) from None
+        if label in mapping:
+            raise ValueError(
+                f"read_one_plan_workbook: two workbooks have period {label!r} "
+                f"({mapping[label].name}, {p.name}); set different labels with periods=."
+            )
+        mapping[label] = p
     for p in mapping.values():
         if not p.exists():
             raise FileNotFoundError(f"Workbook not found: {p}")
@@ -237,5 +298,11 @@ def read_one_plan_workbook(
                 f"read_one_plan_workbook: sheet {sheet!r} missing for periods {missing}.",
                 stacklevel=2,
             )
-        out[key] = merge_period_files(have, period_col=period_col, sheet_name=sheet, config=cfg)
+        out[key] = merge_period_files(
+            have,
+            period_col=period_col,
+            sheet_name=sheet,
+            overwrite_period=overwrite_period,
+            config=cfg,
+        )
     return out
