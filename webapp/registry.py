@@ -980,6 +980,38 @@ PLOT_SPECS: dict[str, PlotSpec] = {
         ),
         extra_params={"label_sites": False},
     ),
+    "criteria_failure_ranking_plotly": PlotSpec(
+        name="criteria_failure_ranking_plotly",
+        label="Criteria Most Often Not Met (Interactive)",
+        category="State & Compliance",
+        backend="plotly",
+        description=(
+            "Interactive Plotly version of the most-failed criteria chart: hover for the"
+            " counts behind each bar (Final and Interim)."
+        ),
+        col_params=(
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"top_n": 15, "measure": "count"},
+    ),
+    "site_compliance_map_plotly": PlotSpec(
+        name="site_compliance_map_plotly",
+        label="Site Compliance Map (Interactive)",
+        category="Maps",
+        backend="plotly",
+        description=(
+            "Interactive Plotly map: each site coloured by % of criteria met (Final) and"
+            " sized by results assessed; hover for counts. Basemap off = offline-safe."
+        ),
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("x_col", "x", "X (easting) column", optional=False),
+            ColumnParam("y_col", "y", "Y (northing) column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"basemap": True, "map_style": "carto-positron", "zoom": 7.5},
+    ),
     "one_plan_fmu_card": PlotSpec(
         name="one_plan_fmu_card",
         label="One Plan FMU Summary Card",

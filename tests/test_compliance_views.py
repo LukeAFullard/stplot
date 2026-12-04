@@ -120,6 +120,25 @@ def test_longitudinal_profile(op, cfg, tmp_path) -> None:
         stp.plots.longitudinal_profile_plot(op, catchment="Nowhere", config=cfg)
 
 
+def test_longitudinal_profile_line_colours(op, cfg) -> None:
+    from matplotlib.colors import to_hex
+
+    cat = op["CatName"].value_counts().index[0]
+    sub = op[op["CatName"] == cat]
+    fig, ax = stp.plots.longitudinal_profile_plot(sub, catchment=cat, max_attributes=2, config=cfg)
+    lines = [ln for ln in ax.get_lines() if not ln.get_label().startswith("_")]
+    theme = list(cfg.palettes["criteria_lines"].values())
+    assert [to_hex(ln.get_color()) for ln in lines[:2]] == [c.lower() for c in theme[:2]]
+    plt.close(fig)
+    first = sub[cfg.columns["attribute"]].value_counts().index[0]
+    fig, ax = stp.plots.longitudinal_profile_plot(
+        sub, catchment=cat, attributes=[first], palette={first: "#123456"}, config=cfg
+    )
+    lines = [ln for ln in ax.get_lines() if not ln.get_label().startswith("_")]
+    assert to_hex(lines[0].get_color()) == "#123456"
+    plt.close(fig)
+
+
 def test_summary_stats_range(bundle, cfg, tmp_path) -> None:
     stats = bundle["stats_df"]
     analyte = stats["analyte"].dropna().iloc[0]
@@ -245,3 +264,45 @@ def test_read_one_plan_workbook_manual_periods(bundle, cfg, tmp_path) -> None:
     assert set(over["Period"].astype(str)) == {"2010–2015"}
     kept = stp.io.read_one_plan_workbook(has_col, overwrite_period=False, config=cfg, **quiet)
     assert kept["state"]["Period"].astype(str).tolist() == ["P-a", "P-b", "2010–2015", "P-a"]
+
+
+def test_criteria_failure_ranking_plotly(op, cfg, tmp_path) -> None:
+    pytest.importorskip("plotly")
+    fig = stp.plots.criteria_failure_ranking_plotly(op, top_n=5, config=cfg)
+    assert [t.name for t in fig.data] == ["Final: not met", "Interim: not met"]
+    assert len(fig.data[0].y) <= 5
+    # the most-failed criterion is drawn at the top (last row)
+    table = summarise_criteria_failures(op, config=cfg)
+    assert fig.data[0].x[-1] == table["n_failed"].iloc[0]
+    fig = stp.plots.criteria_failure_ranking_plotly(
+        op, measure="percent", title="Custom", config=cfg
+    )
+    assert fig.layout.title.text == "Custom" and len(fig.data) == 1
+    stp.save_figure(fig, tmp_path / "rank.html", config=cfg)
+    assert (tmp_path / "rank.html").stat().st_size > 1000
+    with pytest.raises(ValueError, match="measure"):
+        stp.plots.criteria_failure_ranking_plotly(op, measure="bad", config=cfg)
+    passing = op.assign(**{cfg.columns["state_band"]: True})
+    with pytest.raises(ValueError, match="no failed"):
+        stp.plots.criteria_failure_ranking_plotly(passing, config=cfg)
+
+
+def test_site_compliance_map_plotly(op, cfg, tmp_path) -> None:
+    pytest.importorskip("plotly")
+    fig = stp.plots.site_compliance_map_plotly(op, basemap=False, config=cfg)
+    final = [t for t in fig.data if t.name == "Final results"][0]
+    sites = summarise_site_compliance(op, config=cfg)
+    assert len(final.x) == int((sites["n_final"] > 0).sum())
+    assert "criteria met" in final.customdata[0]
+    some = op[cfg.columns["site_id"]].dropna().unique()[:3].tolist()
+    fig = stp.plots.site_compliance_map_plotly(
+        op, basemap=False, highlight_sites=some, title="", config=cfg
+    )
+    final = [t for t in fig.data if t.name == "Final results"][0]
+    assert len(final.x) <= 3
+    stp.save_figure(fig, tmp_path / "map.html", config=cfg)
+    pytest.importorskip("pyproj")
+    fig = stp.plots.site_compliance_map_plotly(op, config=cfg)
+    assert any(t.name == "Final results" for t in fig.data)
+    with pytest.raises(KeyError):
+        stp.plots.site_compliance_map_plotly(op.drop(columns=cfg.columns["x"]), config=cfg)

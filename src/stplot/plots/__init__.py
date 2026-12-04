@@ -17,6 +17,10 @@ from stplot.plots.compliance import (
     site_compliance_map,
     summary_stats_range_plot,
 )
+from stplot.plots.compliance_plotly import (
+    criteria_failure_ranking_plotly,
+    site_compliance_map_plotly,
+)
 from stplot.plots.criteria import criteria_ratio_plot, discharge_effect_chart
 from stplot.plots.domains import (
     discharge_impact_card,
@@ -95,6 +99,8 @@ __all__ = [
     "FMU_FIGURES",
     "export_one_plan_fmu_figures",
     "criteria_failure_ranking",
+    "criteria_failure_ranking_plotly",
+    "site_compliance_map_plotly",
     "longitudinal_profile_plot",
     "one_plan_fmu_card",
     "site_compliance_map",

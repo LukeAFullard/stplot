@@ -458,7 +458,7 @@ def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
     st.dataframe(
         pd.DataFrame({"Position": range(1, len(items) + 1), col: items}),
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
     )
     s1, s2 = st.columns(2)
     if s1.button("Save Order to Config", type="primary", key=f"ord_save_{key}"):
@@ -695,7 +695,7 @@ def _render_output(out: dict[str, Any]) -> None:
     uid = out["uid"]
     added = st.session_state.setdefault("added_outputs", set())
     if out["backend"] == "matplotlib":
-        st.image(out["png_bytes"], use_container_width=True)
+        st.image(out["png_bytes"], width="stretch")
         st.caption(out["caption"])
         dl1, dl2, dl3 = st.columns(3)
         _download_button(
@@ -796,10 +796,10 @@ with st.sidebar:
     st.divider()
     st.subheader("Quick Start Examples")
     c1, c2 = st.columns(2)
-    if c1.button("NPS-FM Demo", use_container_width=True):
+    if c1.button("NPS-FM Demo", width="stretch"):
         _load_example("npsfm_lawa")
         st.success("Loaded NPS-FM demo data & config!")
-    if c2.button("One Plan Demo", use_container_width=True):
+    if c2.button("One Plan Demo", width="stretch"):
         _load_example("horizons_one_plan")
         st.success("Loaded One Plan demo data & config!")
 
@@ -811,7 +811,7 @@ with st.sidebar:
         f"Report basket: **{len(st.session_state['report_figures'])}** figures · "
         f"**{len(st.session_state['report_tables'])}** tables"
     )
-    if st.button("Reset Session", use_container_width=True):
+    if st.button("Reset Session", width="stretch"):
         for k in list(st.session_state.keys()):
             del st.session_state[k]
         st.rerun()
@@ -1193,7 +1193,7 @@ elif step == "2. Data & Merging":
 
     if st.session_state["work_df"] is not None:
         st.subheader("Active Data Preview")
-        st.dataframe(st.session_state["work_df"].head(50), use_container_width=True)
+        st.dataframe(st.session_state["work_df"].head(50), width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -1296,10 +1296,8 @@ elif step == "3. QA & Prep":
             if issues_df.empty:
                 st.success("No row-level issues found.")
             else:
-                st.dataframe(
-                    stp.transform.summarise_data_issues(issues_df), use_container_width=True
-                )
-                st.dataframe(issues_df.astype({"Value": str}), use_container_width=True, height=260)
+                st.dataframe(stp.transform.summarise_data_issues(issues_df), width="stretch")
+                st.dataframe(issues_df.astype({"Value": str}), width="stretch", height=260)
                 _download_button(
                     "Download issues (.csv)",
                     data=issues_df.to_csv(index=False),
@@ -1313,7 +1311,7 @@ elif step == "3. QA & Prep":
                 frames[name] = st.session_state[key]
         if len(frames) > 1 and st.button("Compare Status Labels Across Sheets"):
             vocab = stp.transform.audit_status_vocabulary(frames, config=cfg)
-            st.dataframe(vocab, use_container_width=True)
+            st.dataframe(vocab, width="stretch")
             styles = vocab.groupby("Table")["Vocabulary"].agg(lambda v: sorted(set(v)))
             if styles.map(tuple).nunique() > 1:
                 st.warning(
@@ -1334,7 +1332,7 @@ elif step == "3. QA & Prep":
                             "In config": [cfg.indicator_directions.get(k, "—") for k in dirs],
                         }
                     ),
-                    use_container_width=True,
+                    width="stretch",
                 )
             except Exception as exc:
                 st.error(str(exc))
@@ -1348,7 +1346,7 @@ elif step == "3. QA & Prep":
             try:
                 st.dataframe(
                     stp.transform.build_site_period_presence(df, config=cfg),
-                    use_container_width=True,
+                    width="stretch",
                 )
             except Exception as exc:
                 st.error(str(exc))
@@ -1564,7 +1562,7 @@ elif step == "3. QA & Prep":
                 st.success(
                     f"Paired {len(paired):,} upstream/downstream records (available in Step 4 Discharges)."
                 )
-                st.dataframe(paired.head(20), use_container_width=True)
+                st.dataframe(paired.head(20), width="stretch")
             except Exception as exc:
                 st.error(str(exc))
 
@@ -1577,7 +1575,7 @@ elif step == "3. QA & Prep":
                 summary = stp.transform.summarise_by_group(
                     df, group_col=g_col, category_col=c_col, config=cfg
                 )
-                st.dataframe(summary, use_container_width=True)
+                st.dataframe(summary, width="stretch")
             except Exception as exc:
                 st.error(str(exc))
 
@@ -1846,7 +1844,7 @@ elif step == "4. Plots & Maps":
                 ]
             ),
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             key="ed_kpi_cards",
         )
     elif spec.name == "target_gauge_strip":
@@ -1860,7 +1858,7 @@ elif step == "4. Plots & Maps":
                 ]
             ),
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             key="ed_target_gauges",
         )
     elif spec.name == "domain_summary_strip":
@@ -1907,7 +1905,7 @@ elif step == "4. Plots & Maps":
                 ]
             ),
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             key="ed_domain_strip",
         )
     elif spec.name == "regional_infographic_poster":
@@ -1928,7 +1926,7 @@ elif step == "4. Plots & Maps":
                 ]
             ),
             num_rows="dynamic",
-            use_container_width=True,
+            width="stretch",
             key="ed_poster_kpis",
         )
         pc1, pc2 = st.columns(2)
@@ -2374,7 +2372,7 @@ elif step == "4. Plots & Maps":
 
         mp_out = st.session_state.get("last_multipanel")
         if mp_out is not None:
-            st.image(mp_out["png_bytes"], use_container_width=True)
+            st.image(mp_out["png_bytes"], width="stretch")
             md1, md2, md3 = st.columns(3)
             _download_button(
                 "Download PNG",
@@ -2568,7 +2566,7 @@ elif step == "5. Summary Tables":
     if "last_table" in st.session_state:
         t_name, t_df = st.session_state["last_table"]
         st.subheader(t_name)
-        st.dataframe(t_df, use_container_width=True)
+        st.dataframe(t_df, width="stretch")
         if t_name == "build_fmu_vs_region_table":
             with st.expander("Styled HTML Preview (`style_summary_table`)"):
                 styled = stp.plots.style_summary_table(t_df, config=cfg)
@@ -2710,7 +2708,7 @@ elif step == "6. Word & HTML Report":
     for idx, fig_item in enumerate(st.session_state["report_figures"]):
         with st.expander(f"Figure {idx + 1}: {fig_item['title']} ({fig_item['kind']})"):
             fc1, fc2 = st.columns([1, 2])
-            fc1.image(fig_item["png_bytes"], use_container_width=True)
+            fc1.image(fig_item["png_bytes"], width="stretch")
             rc1, rc2, rc3 = fc2.columns(3)
             cur_fmu = fig_item.get("target_fmu", "(Regional / Top-Level)")
             fig_item["target_fmu"] = rc1.selectbox(
@@ -2741,7 +2739,7 @@ elif step == "6. Word & HTML Report":
 
     for t_idx, tbl_item in enumerate(st.session_state["report_tables"]):
         with st.expander(f"Table {t_idx + 1}: {tbl_item['title']}"):
-            st.dataframe(tbl_item["df"].head(20), use_container_width=True)
+            st.dataframe(tbl_item["df"].head(20), width="stretch")
             tbl_item["caption"] = st.text_input(
                 "Caption", value=tbl_item["caption"], key=f"tcap_{tbl_item['id']}"
             )
@@ -3019,7 +3017,7 @@ elif step == "7. Batch Export (ZIP)":
                             [{"FMU": e["name"], "Summary": e["summary"]} for e in entries]
                         ),
                         hide_index=True,
-                        use_container_width=True,
+                        width="stretch",
                     )
                     _download_button(
                         "⬇️ Download FMU Pack (ZIP)",

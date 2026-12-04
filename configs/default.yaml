@@ -134,6 +134,18 @@ palettes:
     Suitable: "#3f915b"
     Caution: "#f9a81d"
     Unsuitable: "#ba461e"
+  # Line colours for one-line-per-criterion charts (longitudinal profile). Map a
+  # criterion code to fix its colour; criteria not listed take the "lineN" colours in turn
+  # (Okabe-Ito, colour-blind safe).
+  criteria_lines:
+    line1: "#0072B2"
+    line2: "#E69F00"
+    line3: "#009E73"
+    line4: "#CC79A7"
+    line5: "#56B4E9"
+    line6: "#D55E00"
+    line7: "#000000"
+    line8: "#999999"
 
 spatial_sources:
   nz_regional_councils: "https://services.arcgis.com/XTtANUDT8Va4DLwI/arcgis/rest/services/nz_regional_councils_2021/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"

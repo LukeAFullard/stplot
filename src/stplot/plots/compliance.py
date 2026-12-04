@@ -87,6 +87,7 @@ def longitudinal_profile_plot(
     impact_values: list[str] | tuple[str, ...] = ("Impact",),
     site_order: list[str] | None = None,
     max_attributes: int = 6,
+    palette: dict[str, str] | None = None,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
@@ -115,6 +116,9 @@ def longitudinal_profile_plot(
         attributes: Criteria to draw (default: the ``max_attributes`` with most sites).
         impact_values: ``status_col`` values marking sites below a discharge.
         site_order: Explicit upstream-to-downstream site list.
+        palette: Line colours (default ``config.palettes["criteria_lines"]``): a criterion
+            code (or label) maps to its colour; other criteria take the remaining colours
+            in turn.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -189,16 +193,24 @@ def longitudinal_profile_plot(
             fig, ax = plt.subplots(figsize=size)
         else:
             fig = ax.figure
-        cmap = plt.get_cmap("tab10")
-        for k, attr in enumerate(attributes):
+        line_pal = dict(palette if palette is not None else cfg.palettes.get("criteria_lines", {}))
+        cycle = [c for k, c in line_pal.items() if k not in {str(a) for a in attributes}]
+        if not cycle:
+            cmap = plt.get_cmap("tab10")
+            cycle = [cmap(i) for i in range(10)]
+        n_cycled = 0
+        for attr in attributes:
             sub = work[work[r_attr] == attr].sort_values("_x")
             if sub.empty:
                 continue
-            line_c = cmap(k % 10)
             name = attr
             if label_col and label_col in sub.columns and sub[label_col].notna().any():
                 name = " ".join(str(sub[label_col].dropna().iloc[0]).split())
             name = resolve_label(name, cfg)
+            line_c = line_pal.get(str(attr), line_pal.get(name))
+            if line_c is None:
+                line_c = cycle[n_cycled % len(cycle)]
+                n_cycled += 1
             ax.plot(sub["_x"], sub["_ratio"], "-", color=line_c, lw=1.4, alpha=0.8, label=name)
             for _, row in sub.iterrows():
                 p = row["_pass"]
