@@ -293,8 +293,10 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
         )
     if spec.name in (
         "criteria_failure_ranking",
+        "criteria_failure_ranking_plotly",
         "longitudinal_profile_plot",
         "site_compliance_map",
+        "site_compliance_map_plotly",
         "one_plan_fmu_card",
     ):
         res_c = cfg.columns.get("state_band")
@@ -304,14 +306,14 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
                 "e.g. One Plan SitePasses True/False). Load the One Plan Demo or data."
             )
         if (
-            spec.name == "site_compliance_map"
+            spec.name.startswith("site_compliance_map")
             and not {
                 cfg.columns.get("x"),
                 cfg.columns.get("y"),
             }
             <= cols
         ):
-            return "`site_compliance_map` needs site coordinates (config keys `x` / `y`)."
+            return f"`{spec.name}` needs site coordinates (config keys `x` / `y`)."
         if spec.name == "one_plan_fmu_card" and cfg.columns.get("zone") not in cols:
             return "`one_plan_fmu_card` needs an FMU column (config key `zone`)."
     if spec.name == "criteria_ratio_plot":
