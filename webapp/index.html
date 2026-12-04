@@ -20,7 +20,7 @@
 
     // Prefer the wheel built from this exact commit (deployed alongside index.html) so the
     // app never runs against an older PyPI release; fall back to PyPI when it is absent.
-    const wheelUrl = new URL("./stplot-0.1.3-py3-none-any.whl", window.location.href).href;
+    const wheelUrl = new URL("./stplot-0.1.4-py3-none-any.whl", window.location.href).href;
     let haveLocalWheel = false;
     try {
       haveLocalWheel = (await fetch(wheelUrl, { method: "HEAD", cache: "no-store" })).ok;
