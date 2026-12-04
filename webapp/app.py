@@ -13,6 +13,7 @@ import json
 import re
 import tempfile
 import traceback
+import warnings
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -467,6 +468,82 @@ def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
         _save_category_order(cfg, key, None)
         st.session_state[state_key] = None
         st.success(f"Removed category_orders['{key}'].")
+
+    with st.expander("💾 Save / load this order as CSV", expanded=False):
+        st.caption(
+            "Download the order, edit the Position column (e.g. in Excel) and upload it "
+            "again to reuse it in another session. Rows are sorted by Position; values not "
+            "in the file keep their place after the listed ones."
+        )
+        _download_button(
+            "Download Order (CSV)",
+            data=pd.DataFrame({"Position": range(1, len(items) + 1), col: items})
+            .to_csv(index=False)
+            .encode("utf-8"),
+            file_name=f"stplot_order_{stp.plots.slugify(str(key))}.csv",
+            mime="text/csv",
+        )
+        up = st.file_uploader("Upload Order (CSV)", type=["csv"], key=f"ord_up_file_{key}")
+        if up is not None and st.button("Use Uploaded Order", key=f"ord_up_btn_{key}"):
+            try:
+                loaded = _order_from_csv(pd.read_csv(up), col)
+                _save_category_order(cfg, key, loaded)
+                st.session_state[state_key] = None
+                st.success(f"Saved category_orders['{key}'] from the file ({len(loaded)} values).")
+            except Exception as exc:
+                st.error(str(exc))
+
+    if kind == "sites":
+        _render_site_order_lookup(df, cfg, col)
+
+
+def _order_from_csv(table: pd.DataFrame, col: str) -> list[str]:
+    """Values in order from an uploaded order CSV (``Position`` + value column)."""
+    if table.empty:
+        raise ValueError("The order file is empty.")
+    val_col = col if col in table.columns else [c for c in table.columns if c != "Position"][0]
+    if "Position" in table.columns:
+        table = table.assign(_p=pd.to_numeric(table["Position"], errors="coerce"))
+        table = table.sort_values("_p", kind="stable", na_position="last")
+    return [str(v) for v in table[val_col].dropna().astype(str).str.strip() if v]
+
+
+def _render_site_order_lookup(df: pd.DataFrame, cfg: stp.Config, site_col: str) -> None:
+    """Sites: export / import an upstream-to-downstream rank column for the data."""
+    target = cfg.columns.get("site_order") or "SiteOrder"
+    with st.expander("🏞️ Site order lookup (upstream → downstream)", expanded=False):
+        st.caption(
+            f"Download one row per site (with catchment and FMU), fill in `SiteOrder` and "
+            f"upload it: `apply_site_order` writes the ranks into the `{target}` column of the "
+            "active data, which plots use when no order is saved above. Ranks may restart in "
+            "each catchment."
+        )
+        tpl = stp.transform.site_order_template(df, site_col=site_col, config=cfg)
+        _download_button(
+            "Download Site Order Template (CSV)",
+            data=tpl.to_csv(index=False).encode("utf-8"),
+            file_name="stplot_site_order.csv",
+            mime="text/csv",
+        )
+        up = st.file_uploader(
+            "Upload Site Order (CSV / Excel)", type=["csv", "xlsx"], key="ord_site_file"
+        )
+        if up is not None and st.button("Apply Site Order", key="ord_site_apply"):
+            try:
+                lookup = _read_uploaded_table(up)
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    new = stp.transform.apply_site_order(
+                        st.session_state["work_df"], lookup, site_col=site_col, config=cfg
+                    )
+                st.session_state["work_df"] = new
+                st.session_state["ord_list_sites"] = None
+                st.session_state[f"ord_list_{site_col}"] = None
+                st.success(f"Wrote site order into `{target}`.")
+                for w in caught:
+                    st.warning(str(w.message))
+            except Exception as exc:
+                st.error(str(exc))
 
 
 def _as_number(text: str) -> Any:

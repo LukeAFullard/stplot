@@ -1076,6 +1076,8 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "summarise_criteria_failures": "Step 5 — Criteria most often not met table",
     "summarise_site_compliance": "Step 5 — Criteria met per site table",
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
+    "site_order_template": "Step 3 — Display Order tab: download site order template",
+    "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {

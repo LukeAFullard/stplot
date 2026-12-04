@@ -156,10 +156,20 @@ Bars, rows, facets and periods follow one ordering rule everywhere (`stplot.tran
 1. An explicit argument (e.g. `site_order=[...]`, `facet_order=[...]`).
 2. `category_orders[<column name>]`: an order for one column.
 3. `category_orders["groups" | "indicators" | "sites" | "periods"]`: an order for every column of that kind (groups = zone / subzone / FMU / catchment; indicators = indicator, criterion and label columns).
-4. For sites, the numeric `columns.site_order` column when the data has it (One Plan: `Site.Order.in.catchment..Report.`, upstream to downstream).
+4. For sites, the numeric `columns.site_order` column (or a `SiteOrder` column) when the data has it (One Plan: `Site.Order.in.catchment..Report.`, upstream to downstream). Ranks may restart in each catchment: sites sort by catchment, then rank.
 5. The plot's own default (first appearance or sorted).
 
-Lists can be partial: values not listed follow in the default order. The web app's **Step 3 → Display Order** tab builds these lists from the data with up / down controls and saves them into the config.
+Lists can be partial: values not listed follow in the default order. The web app's **Step 3 → Display Order** tab builds these lists from the data with up / down controls and saves them into the config. Each order can be downloaded and re-uploaded as CSV.
+
+When the site-order column is blank, fill it once and reuse it:
+
+```python
+tpl = stp.transform.site_order_template(df, config=cfg)  # one row per site + catchment/FMU
+tpl.to_csv("site_order.csv", index=False)  # edit SiteOrder in Excel
+df = stp.transform.apply_site_order(df, "site_order.csv", config=cfg)
+```
+
+`apply_site_order` also takes a list of sites in order or `{site: rank}`, and warns (or raises, `on_missing="raise"`) about sites with no rank.
 
 ```yaml
 category_orders:
@@ -203,7 +213,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - **Network consistency** — `build_site_period_presence(...)` (site × period table) and `filter_consistent_sites(...)` keep sites present in every compared period (also `grade_shift_strip(consistent_sites=True)`).
 - **One Plan discharge & summary sheets** — `discharge_lookup_template(...)` and `link_discharges(...)` attach FMU, coordinates and receiving-water sites to the "One Plan - Discharge" sheet; `pivot_summary_stats(...)` reshapes "Summary Stats - All Sites" to one row per site × analyte with median / mean / p05 / p95.
 - **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: Final results met / not met, Interim and Insufficient counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
-- **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)` (see "Display order" above).
+- **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)`, `site_order_template(...)`, `apply_site_order(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
 - `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).
 - `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.

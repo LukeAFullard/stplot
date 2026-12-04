@@ -249,6 +249,11 @@ def test_display_order_editor_saves_to_config() -> None:
     assert not _errors(at), _errors(at)
     saved = at.session_state["config_dict"]["category_orders"]["groups"]
     assert saved[0] == last
+    # Sites: CSV save/load and the site-order lookup render without errors.
+    [r for r in at.radio if r.label == "What to order"][0].set_value("sites").run()
+    assert not _errors(at), _errors(at)
+    labels = {e.label for e in at.expander}
+    assert "🏞️ Site order lookup (upstream → downstream)" in labels
 
 
 def test_text_and_annotations_panel() -> None:

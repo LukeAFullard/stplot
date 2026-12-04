@@ -35,9 +35,11 @@ from stplot.transform.merge import combine_period_dataframes, merge_state_and_tr
 from stplot.transform.ordering import (
     ORDER_KINDS,
     apply_category_orders,
+    apply_site_order,
     infer_order_kind,
     ordered_levels,
     reorder_index,
+    site_order_template,
 )
 from stplot.transform.pairing import pair_upstream_downstream
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
@@ -81,6 +83,8 @@ __all__ = [
     "summarise_site_compliance",
     "ORDER_KINDS",
     "apply_category_orders",
+    "apply_site_order",
+    "site_order_template",
     "infer_order_kind",
     "ordered_levels",
     "reorder_index",

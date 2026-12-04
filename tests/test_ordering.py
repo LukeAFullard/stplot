@@ -14,9 +14,11 @@ import pytest
 import stplot as stp
 from stplot.transform import (
     apply_category_orders,
+    apply_site_order,
     infer_order_kind,
     ordered_levels,
     reorder_index,
+    site_order_template,
     summarise_by_group,
 )
 
@@ -101,3 +103,69 @@ def test_plot_uses_config_order(cfg, tmp_path):
     assert titles[:3] == ["Nitrate", "Ammonia", "E. coli"]
     fig.savefig(tmp_path / "facets.png")
     plt.close(fig)
+
+
+def test_site_order_sorts_by_catchment_then_rank(cfg):
+    c = replace(cfg, columns={**cfg.columns, "site_order": "Rank"})
+    site, cat = c.columns["site_id"], c.columns["catchment"]
+    df = pd.DataFrame(
+        {site: ["B1", "A2", "B2", "A1"], cat: ["Bee", "Ay", "Bee", "Ay"], "Rank": [1, 2, 2, 1]}
+    )
+    assert ordered_levels(df[site], col=site, data=df, config=c) == ["A1", "A2", "B1", "B2"]
+    c2 = replace(c, category_orders={**c.category_orders, cat: ["Bee"]})
+    assert ordered_levels(df[site], col=site, data=df, config=c2) == ["B1", "B2", "A1", "A2"]
+
+
+def _sites_df(cfg):
+    site, cat = cfg.columns["site_id"], cfg.columns["catchment"]
+    return pd.DataFrame(
+        {site: ["Down", "Up ", "Mid", "Down"], cat: ["X", "X", "X", "X"], "v": [1, 2, 3, 4]}
+    )
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [["Up", "Mid", "Down"], {"Up": 1, "Mid": 2, "Down": 3}, "csv"],
+)
+def test_apply_site_order_lookup_kinds(cfg, tmp_path, lookup):
+    df = _sites_df(cfg)
+    site = cfg.columns["site_id"]
+    if lookup == "csv":
+        path = tmp_path / "order.csv"
+        pd.DataFrame({site: ["Mid", "Down", "Up"], "SiteOrder": [2, 3, 1]}).to_csv(path)
+        lookup = path
+    out = apply_site_order(df, lookup, config=cfg)
+    assert "SiteOrder" not in df.columns  # not mutated
+    assert out["SiteOrder"].tolist() == [3, 1, 2, 3]  # "Up " matched despite the space
+    # no site_order mapping in this preset: the default "SiteOrder" column is used
+    assert ordered_levels(out[site], col=site, data=out, config=cfg) == ["Up ", "Mid", "Down"]
+
+
+def test_apply_site_order_target_and_unmatched(cfg):
+    c = replace(cfg, columns={**cfg.columns, "site_order": "Rank"})
+    df = _sites_df(c).assign(Rank=[None, None, 9, None])
+    with pytest.warns(UserWarning, match="1 site"):
+        out = apply_site_order(df, {"Up": 1, "Mid": 2}, config=c)
+    assert out["Rank"].tolist()[1:3] == [1, 2]  # lookup wins where it has a value
+    with pytest.raises(ValueError, match="no order"):
+        apply_site_order(df, ["Up"], on_missing="raise", config=c)
+    out = apply_site_order(df, ["Up"], on_missing="keep", target_col="Other", config=c)
+    assert out["Other"].notna().sum() == 1
+    with pytest.raises(KeyError, match="lookup needs"):
+        apply_site_order(df, pd.DataFrame({"a": [1]}), lookup_order_col="Nope", config=c)
+    with pytest.raises(KeyError):
+        apply_site_order(df, ["Up"], site_col="Missing", config=c)
+
+
+def test_site_order_template_round_trip(cfg, tmp_path):
+    df = _sites_df(cfg)
+    site, cat = cfg.columns["site_id"], cfg.columns["catchment"]
+    tpl = site_order_template(df, config=cfg)
+    assert list(tpl.columns) == [site, cat, "SiteOrder"]
+    assert tpl[site].tolist() == ["Down", "Up ", "Mid"]
+    tpl["SiteOrder"] = [3, 1, 2]
+    path = tmp_path / "order.xlsx"
+    pytest.importorskip("openpyxl")
+    tpl.to_excel(path, index=False)
+    out = apply_site_order(df, path, config=cfg)
+    assert site_order_template(out, config=cfg)[site].tolist() == ["Up ", "Mid", "Down"]

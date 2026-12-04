@@ -7,7 +7,9 @@ Plots take the order of their bars, rows, facets and periods from one place:
 3. ``config.category_orders[<kind>]`` where kind is ``"groups"`` (zone / subzone / FMU),
    ``"indicators"`` (indicator, attribute and label columns), ``"sites"`` or ``"periods"``.
 4. For sites, the numeric ``config.columns["site_order"]`` column if the data has it
-   (e.g. One Plan ``Site.Order.in.catchment..Report.``: upstream to downstream).
+   (e.g. One Plan ``Site.Order.in.catchment..Report.``: upstream to downstream). Ranks
+   restart in each catchment, so sites are sorted by catchment (``category_orders`` for
+   the catchment column or groups, else alphabetical), then by rank.
 5. The plot's own default (first appearance, or sorted).
 
 Values listed in the order come first, in that order; values not listed follow in the
@@ -105,18 +107,40 @@ def ordered_levels(
         wanted = cfg.category_orders[kind]
 
     if wanted is None and kind == "sites" and data is not None and col in data.columns:
-        rank_col = cfg.columns.get("site_order")
+        rank_col = cfg.columns.get("site_order") or "SiteOrder"
         if rank_col and rank_col in data.columns:
             ranks = pd.to_numeric(data[rank_col], errors="coerce")
-            first_rank = ranks.groupby(data[col].map(_norm)).min()
-            return sorted(
-                distinct,
-                key=lambda v: (
-                    pd.isna(first_rank.get(_norm(v))),
-                    first_rank.get(_norm(v), 0) if pd.notna(first_rank.get(_norm(v))) else 0,
-                    distinct.index(v),
-                ),
-            )
+            if ranks.notna().any():
+                site_key = data[col].map(_norm)
+                first_rank = ranks.groupby(site_key).min()
+                # Ranks restart in each catchment ("order in catchment"), so sort by
+                # catchment first (configured group order, else sorted), then rank.
+                cat_col = cfg.columns.get("catchment")
+                cat_pos: dict[str, int] = {}
+                if cat_col and cat_col in data.columns and cat_col != col:
+                    site_cat = data[cat_col].groupby(site_key).first()
+                    cats = ordered_levels(
+                        site_cat.dropna().astype(str),
+                        col=cat_col,
+                        kind="groups",
+                        default="sorted",
+                        config=cfg,
+                    )
+                    pos = {c: i for i, c in enumerate(cats)}
+                    cat_pos = {k: pos.get(str(v), len(pos)) for k, v in site_cat.items()}
+
+                def _key(v: Any) -> tuple[bool, int, float, int]:
+                    k = _norm(v)
+                    r = first_rank.get(k)
+                    missing = r is None or pd.isna(r)
+                    return (
+                        missing,
+                        cat_pos.get(k, 0),
+                        0.0 if missing else float(r),
+                        distinct.index(v),
+                    )
+
+                return sorted(distinct, key=_key)
 
     if not wanted:
         return distinct
@@ -191,3 +215,127 @@ def reorder_index(
         config=config,
     )
     return table.reindex(levels)
+
+
+def site_order_template(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    group_cols: list[str] | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """One row per site, in the current display order, for filling in an upstream-to-
+    downstream order (e.g. in Excel) and loading back with :func:`apply_site_order`.
+
+    Columns: ``site_col``, the ``group_cols`` (default: the mapped catchment and FMU
+    columns when present) and ``SiteOrder`` (current position, 1 = first).
+    """
+    from stplot.config import resolve_column
+
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    if r_site not in df.columns:
+        raise KeyError(f"site_order_template: site column {r_site!r} not in the data.")
+    if group_cols is None:
+        group_cols = [cfg.columns.get("catchment"), cfg.columns.get("zone")]
+    groups = [c for c in dict.fromkeys(group_cols) if c and c in df.columns and c != r_site]
+    sites = ordered_levels(
+        df[r_site].dropna().astype(str), col=r_site, kind="sites", data=df, config=cfg
+    )
+    first = df.assign(_s=df[r_site].astype(str)).groupby("_s")[groups].first() if groups else None
+    out = pd.DataFrame({r_site: sites})
+    for g in groups:
+        out[g] = out[r_site].map(first[g])
+    out["SiteOrder"] = range(1, len(out) + 1)
+    return out
+
+
+def apply_site_order(
+    df: pd.DataFrame,
+    lookup: pd.DataFrame | str | Path | list[str] | dict[str, float],
+    *,
+    site_col: str | None = None,
+    lookup_site_col: str | None = None,
+    lookup_order_col: str = "SiteOrder",
+    target_col: str | None = None,
+    on_missing: Literal["keep", "warn", "raise"] = "warn",
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Attach an upstream-to-downstream site order to ``df`` (returns a copy).
+
+    The order is written to ``target_col`` (default ``config.columns["site_order"]``, the
+    column every plot reads; One Plan ``Site.Order.in.catchment..Report.``), filling it
+    where the lookup has a value and keeping existing values elsewhere. Site names match
+    ignoring repeated or surrounding spaces.
+
+    Args:
+        df: Results (not mutated).
+        lookup: Site order as a DataFrame or CSV / Excel path (site column plus
+            ``lookup_order_col``, e.g. from :func:`site_order_template`), a list of sites in
+            order, or ``{site: rank}``.
+        site_col: Site column in ``df`` (config key ``"site_id"``).
+        lookup_site_col: Site column in a lookup table (default: same name as ``site_col``,
+            else its first column).
+        lookup_order_col: Rank column in a lookup table.
+        target_col: Column to write (default ``config.columns["site_order"]`` or
+            ``"SiteOrder"``).
+        on_missing: What to do about sites in ``df`` with no order: ``"keep"`` silently,
+            ``"warn"`` (default) or ``"raise"``.
+
+    Returns:
+        Copy of ``df`` with ``target_col`` set.
+    """
+    import warnings
+
+    from stplot.config import resolve_column
+
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    if r_site not in df.columns:
+        raise KeyError(f"apply_site_order: site column {r_site!r} not in the data.")
+    if on_missing not in ("keep", "warn", "raise"):
+        raise ValueError("apply_site_order: on_missing must be 'keep', 'warn' or 'raise'.")
+    target = target_col or cfg.columns.get("site_order") or "SiteOrder"
+
+    if isinstance(lookup, (str, Path)):
+        p = Path(lookup)
+        if not p.exists():
+            raise FileNotFoundError(f"Site order file not found: {p}")
+        from stplot.io.tabular import read_results
+
+        lookup = read_results(p)
+    if isinstance(lookup, pd.DataFrame):
+        s_col = lookup_site_col or (r_site if r_site in lookup.columns else lookup.columns[0])
+        if s_col not in lookup.columns or lookup_order_col not in lookup.columns:
+            raise KeyError(
+                f"apply_site_order: lookup needs columns {s_col!r} and {lookup_order_col!r} "
+                f"(has {list(lookup.columns)})."
+            )
+        ranks = dict(
+            zip(
+                lookup[s_col].map(_norm),
+                pd.to_numeric(lookup[lookup_order_col], errors="coerce"),
+                strict=True,
+            )
+        )
+    elif isinstance(lookup, dict):
+        ranks = {_norm(k): float(v) for k, v in lookup.items()}
+    else:
+        ranks = {_norm(s): float(i) for i, s in enumerate(lookup, start=1)}
+    ranks = {k: v for k, v in ranks.items() if pd.notna(v)}
+
+    out = df.copy()
+    new = out[r_site].map(lambda s: ranks.get(_norm(s)) if pd.notna(s) else None)
+    new = pd.to_numeric(new, errors="coerce")
+    old = pd.to_numeric(out[target], errors="coerce") if target in out.columns else None
+    out[target] = new if old is None else new.where(new.notna(), old)
+    unmatched = sorted(out.loc[out[target].isna(), r_site].dropna().astype(str).unique())
+    if unmatched and on_missing != "keep":
+        msg = (
+            f"apply_site_order: {len(unmatched)} site(s) have no order, e.g. "
+            f"{unmatched[:5]}; they are listed after the ordered sites."
+        )
+        if on_missing == "raise":
+            raise ValueError(msg)
+        warnings.warn(msg, stacklevel=2)
+    return out
