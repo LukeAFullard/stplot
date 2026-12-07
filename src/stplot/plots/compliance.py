@@ -23,6 +23,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Wedge
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
+from stplot.plots.background import add_map_background
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
@@ -39,6 +40,7 @@ from stplot.transform.status import (
     STATUS_EXCLUDED,
     STATUS_FINAL,
     STATUS_INSUFFICIENT,
+    site_type_filter,
 )
 
 
@@ -78,6 +80,7 @@ def _ratio(work: pd.DataFrame, r_val: str, r_crit: str, r_below: str | None) -> 
 # ---------------------------------------------------------------------------
 # Longitudinal profile
 # ---------------------------------------------------------------------------
+@site_type_filter
 def longitudinal_profile_plot(
     df: pd.DataFrame,
     *,
@@ -488,6 +491,7 @@ def summary_stats_range_plot(
 # ---------------------------------------------------------------------------
 # Most-failed criteria
 # ---------------------------------------------------------------------------
+@site_type_filter
 def criteria_failure_ranking(
     df: pd.DataFrame,
     *,
@@ -657,6 +661,7 @@ def _ring(
         start -= sweep
 
 
+@site_type_filter
 def site_compliance_map(
     df: pd.DataFrame,
     *,
@@ -666,6 +671,7 @@ def site_compliance_map(
     result_col: str | None = None,
     filter_col: str | None = None,
     boundary: Any = None,
+    background: str | Path | None = None,
     highlight_sites: list[str] | None = None,
     zoom_to_highlight: bool = False,
     ring_size: float = 0.018,
@@ -692,6 +698,9 @@ def site_compliance_map(
     Args:
         boundary: Optional GeoDataFrame or file of FMU / region outlines (needs
             ``stplot[geo]``); reprojected to ``config.columns["crs"]``.
+        background: Land / coastline / region background: ``"nz"`` (bundled New
+            Zealand outline), ``"none"`` or a polygon file. Defaults to
+            ``config.theme.map_background``.
         highlight_sites: Draw only these sites in colour; others become grey dots
             (used by the FMU card's locator map).
         zoom_to_highlight: Fit the map to the highlighted sites (others still drawn grey
@@ -807,6 +816,7 @@ def site_compliance_map(
         ax.set_xlim(minx - pad, maxx + pad)
         ax.set_ylim(miny - pad, maxy + pad)
         ax.set_aspect("equal")
+        add_map_background(ax, background=background, config=cfg)
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
@@ -864,6 +874,7 @@ def _period_sort_key(p: Any) -> tuple[int, str]:
     return (int(m.group(1)) if m else 0, str(p))
 
 
+@site_type_filter
 def one_plan_fmu_card(
     df: pd.DataFrame,
     fmu: str,

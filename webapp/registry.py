@@ -1113,6 +1113,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
     "site_order_template": "Step 3 — Display Order tab: download site order template",
     "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
+    "select_site_types": "Sidebar — Site types (River / Lake / Estuary / Beach) for charts",
     "select_results": "Check data — Results to include in % met (statuses, flow-limited results)",
 }
 
@@ -1164,10 +1165,13 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "flow_limited_mask": "Helper used by select_results and the flow-limited markers.",
         "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
         "result_status": "Helper used by select_results (status after the flow rule).",
+        "site_type_filter": "Decorator adding site_types= to the One Plan plots and tables.",
     },
     "plots": {
         "FMU_FIGURES": "Constant: figure names drawn by export_one_plan_fmu_figures.",
         "slugify": "Internal filename sanitization helper used automatically on downloads.",
+        "add_map_background": "Drawn automatically by the static maps (Settings: map background).",
+        "nz_regions": "Helper: names of the regions in the bundled NZ map background.",
     },
 }
 

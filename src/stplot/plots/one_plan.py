@@ -149,11 +149,14 @@ def pass_fail_bar(
 
     with mpl_theme(cfg):
         if ax is None:
-            fig, ax = plt.subplots(figsize=figsize or (12.0, 6.2))
+            # Widen the figure for long criteria lists so bars and n labels stay legible.
+            fig, ax = plt.subplots(figsize=figsize or (max(12.0, 0.45 * len(pcts) + 3), 6.2))
         else:
             fig = ax.figure  # type: ignore[assignment]
 
         x_positions = range(len(pcts.index))
+        # With many bars, "n = 12" labels collide; show just the number.
+        n_fmt = "n = {}" if len(pcts) <= 14 else "{}"
         pass_vals = pcts[pass_label].to_numpy()
         fail_vals = pcts[fail_label].to_numpy()
 
@@ -207,7 +210,7 @@ def pass_fail_bar(
                 ax.text(
                     idx,
                     102.0,
-                    f"n = {int(n_total)}",
+                    n_fmt.format(int(n_total)),
                     ha="center",
                     va="bottom",
                     color=cfg.theme.text_color,

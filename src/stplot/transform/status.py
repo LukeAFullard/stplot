@@ -392,6 +392,96 @@ def describe_result_selection(
     return text
 
 
+def select_site_types(
+    df: pd.DataFrame,
+    site_types: str | list[str] | tuple[str, ...] | None = None,
+    *,
+    chart: str | None = None,
+    site_type_col: str | None = None,
+    config: str | Path | Config | None = None,
+    context: str = "select_site_types",
+) -> pd.DataFrame:
+    """Keep only rows of the given site types (River, Lake, Estuary, Beach, ...).
+
+    Some charts only make sense for some kinds of site (an upstream-to-downstream profile
+    for rivers, say). ``site_types`` takes one type or a list, matched case-insensitively
+    against ``config.columns["site_type"]``; ``"all"`` or an empty list keeps every row.
+    When ``site_types`` is None the default comes from ``config.chart_site_types``: the
+    entry for ``chart`` (a function name), else its ``"default"`` entry, else no filter.
+    A default from the config is skipped when the data has no site-type column; an
+    explicit ``site_types`` on such data raises ``ValueError``.
+
+    Returns:
+        Filtered copy of ``df`` (``df`` itself when nothing is filtered).
+    """
+    cfg = ensure_config(config)
+    explicit = site_types is not None
+    if not explicit:
+        table = getattr(cfg, "chart_site_types", {}) or {}
+        site_types = table.get(chart) if chart and chart in table else table.get("default")
+    if site_types is None:
+        return df
+    wanted = [site_types] if isinstance(site_types, str) else list(site_types)
+    wanted = [str(w).strip() for w in wanted if str(w).strip()]
+    if not wanted or any(w.lower() == "all" for w in wanted):
+        return df
+    col = site_type_col or cfg.columns.get("site_type", "")
+    if col not in df.columns:
+        if explicit:
+            raise ValueError(
+                f"{context}: site_types={wanted} needs a site-type column; {col!r} is not "
+                f"in the data (columns: {list(df.columns)[:12]})."
+            )
+        return df
+    keys = {w.lower() for w in wanted}
+    out = df[df[col].astype(str).str.strip().str.lower().isin(keys)].copy()
+    if out.empty:
+        have = sorted(df[col].dropna().astype(str).unique().tolist())
+        raise ValueError(f"{context}: no rows with site type {wanted} (have {have}).")
+    return out
+
+
+def site_type_filter(func: Any = None, *, default_config: str | None = None) -> Any:
+    """Decorator: give a chart / table ``site_types=`` and filter its data (first
+    argument) with :func:`select_site_types` (default from ``config.chart_site_types``)."""
+    import functools
+    import inspect
+
+    if func is None:
+        return functools.partial(site_type_filter, default_config=default_config)
+    sig = inspect.signature(func)
+    params = list(sig.parameters.values())
+    first = params[0].name
+    has_config = "config" in sig.parameters
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, site_types: Any = None, **kwargs: Any):
+        bound = sig.bind_partial(*args, **kwargs)
+        data = bound.arguments.get(first)
+        if isinstance(data, pd.DataFrame):
+            given = bound.arguments.get("config") if has_config else None
+            cfg = ensure_config(given if given is not None else default_config)
+            if given is not None and has_config:
+                bound.arguments["config"] = cfg
+            bound.arguments[first] = select_site_types(
+                data, site_types, chart=func.__name__, config=cfg, context=func.__name__
+            )
+        return func(*bound.args, **bound.kwargs)
+
+    extra = inspect.Parameter("site_types", inspect.Parameter.KEYWORD_ONLY, default=None)
+    if params and params[-1].kind == inspect.Parameter.VAR_KEYWORD:
+        new_params = [*params[:-1], extra, params[-1]]
+    else:
+        new_params = [*params, extra]
+    wrapper.__signature__ = sig.replace(parameters=new_params)  # type: ignore[attr-defined]
+    wrapper.__doc__ = (func.__doc__ or "").rstrip() + (
+        '\n\n    ``site_types=`` (e.g. ``"River"`` or ``["Lake", "Estuary"]``, or ``"all"``) '
+        'keeps only those site types (``config.columns["site_type"]``); the default comes '
+        "from ``config.chart_site_types`` (see :func:`stplot.transform.select_site_types`)."
+    )
+    return wrapper
+
+
 def counts_results(func: Any = None, *, default_config: str | None = None) -> Any:
     """Decorator: give a chart / table ``count_statuses=`` and ``flow_limited=`` and filter
     its data (first argument) with :func:`select_results` before it counts anything.
@@ -411,7 +501,13 @@ def counts_results(func: Any = None, *, default_config: str | None = None) -> An
     has_filter = "filter_col" in sig.parameters
 
     @functools.wraps(func)
-    def wrapper(*args: Any, count_statuses: Any = None, flow_limited: Any = None, **kwargs: Any):
+    def wrapper(
+        *args: Any,
+        count_statuses: Any = None,
+        flow_limited: Any = None,
+        site_types: Any = None,
+        **kwargs: Any,
+    ):
         bound = sig.bind_partial(*args, **kwargs)
         data = bound.arguments.get(first)
         if isinstance(data, pd.DataFrame):
@@ -419,6 +515,9 @@ def counts_results(func: Any = None, *, default_config: str | None = None) -> An
             cfg = ensure_config(given if given is not None else default_config)
             if given is not None and has_config:
                 bound.arguments["config"] = cfg  # loaded once
+            data = select_site_types(
+                data, site_types, chart=func.__name__, config=cfg, context=func.__name__
+            )
             bound.arguments[first] = select_results(
                 data,
                 count_statuses=count_statuses,
@@ -431,6 +530,7 @@ def counts_results(func: Any = None, *, default_config: str | None = None) -> An
     extra = [
         inspect.Parameter("count_statuses", inspect.Parameter.KEYWORD_ONLY, default=None),
         inspect.Parameter("flow_limited", inspect.Parameter.KEYWORD_ONLY, default=None),
+        inspect.Parameter("site_types", inspect.Parameter.KEYWORD_ONLY, default=None),
     ]
     if params and params[-1].kind == inspect.Parameter.VAR_KEYWORD:
         new_params = params[:-1] + extra + params[-1:]
@@ -439,7 +539,10 @@ def counts_results(func: Any = None, *, default_config: str | None = None) -> An
     wrapper.__signature__ = sig.replace(parameters=new_params)  # type: ignore[attr-defined]
     note = (
         "\n\n    Which results are counted follows ``config.result_filter``; override with "
-        "``count_statuses=`` / ``flow_limited=`` (see :func:`stplot.transform.select_results`)."
+        "``count_statuses=`` / ``flow_limited=`` (see :func:`stplot.transform.select_results`). "
+        '``site_types=`` (e.g. ``"River"`` or ``["Lake", "Estuary"]``) keeps only those '
+        'site types (``config.columns["site_type"]``); the default comes from '
+        "``config.chart_site_types`` (see :func:`stplot.transform.select_site_types`)."
     )
     wrapper.__doc__ = (func.__doc__ or "").rstrip() + note
     return wrapper

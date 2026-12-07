@@ -38,6 +38,11 @@ columns:
 # column (columns.flow_ok). Override per call with count_statuses= / flow_limited=.
 result_filter: {}
 
+# Site types (columns.site_type) each chart is drawn for, keyed by function name, plus an
+# optional "default" for every chart, e.g. {longitudinal_profile_plot: [River]}. Override
+# per call with site_types="River" / ["Lake", "Estuary"] / "all".
+chart_site_types: {}
+
 # Label given to sites with no zone when reading workbooks (blank keeps them blank).
 unassigned_label: ""
 
@@ -184,6 +189,13 @@ theme:
   despine: true
   # Footnote drawn under figures by stplot.plots.add_source_note (empty = none)
   source_note: ""
+  # Background of static maps: "nz" = bundled New Zealand coastline and regional council
+  # outlines (Natural Earth, public domain); "none"; or a path to a polygon file.
+  map_background: "nz"
+  map_land_color: "#f4f2ed"
+  map_sea_color: "#e6eef2"
+  map_coast_color: "#8c969e"
+  map_region_color: "#b9c0c6"
 
 labels:
   DRP: "Dissolved Reactive Phosphorus"

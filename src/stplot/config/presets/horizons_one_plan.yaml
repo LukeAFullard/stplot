@@ -65,6 +65,12 @@ result_filter:
 # Label for sites with no FMU / subzone (e.g. coastal beach sites) so they are kept.
 unassigned_label: "No FMU"
 
+# Site types each chart is drawn for (columns.site_type: River / Lake / Estuary / Beach).
+# Upstream-to-downstream profiles only make sense along rivers. Override per call with
+# site_types="Lake" / ["River", "Estuary"] / "all".
+chart_site_types:
+  longitudinal_profile_plot: ["River"]
+
 # Data-sufficiency vocabulary (nOK). Current outputs use Final / Interim / Insufficient;
 # older outputs and the discharge sheet use OK / Insufficient data. Results whose flow
 # record was insufficient (FlowOK = False) keep their nOK status; result_filter

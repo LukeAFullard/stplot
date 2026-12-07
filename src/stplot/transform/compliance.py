@@ -23,6 +23,7 @@ from stplot.transform.status import (
     flow_limited_mask,
     resolve_result_selection,
     result_status,
+    site_type_filter,
 )
 
 
@@ -106,6 +107,7 @@ def _counts(work: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     return out.reset_index()
 
 
+@site_type_filter
 def summarise_criteria_failures(
     df: pd.DataFrame,
     *,
@@ -159,6 +161,7 @@ def summarise_criteria_failures(
     ).reset_index(drop=True)
 
 
+@site_type_filter
 def summarise_site_compliance(
     df: pd.DataFrame,
     *,
@@ -209,6 +212,7 @@ def summarise_site_compliance(
     return out
 
 
+@site_type_filter
 def summarise_compliance_change(
     df: pd.DataFrame,
     *,

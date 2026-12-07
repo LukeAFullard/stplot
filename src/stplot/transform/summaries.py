@@ -19,7 +19,7 @@ from stplot.config import (
     resolve_label,
 )
 from stplot.transform.columns import validate_columns
-from stplot.transform.status import counts_results
+from stplot.transform.status import counts_results, site_type_filter
 
 #: IPCC likelihood terms from most to least likely (of the stated direction).
 LIKELIHOOD_TERMS: tuple[str, ...] = (
@@ -309,6 +309,7 @@ def build_grade_transition_matrix(
     return matrix
 
 
+@site_type_filter
 def summarise_pass_rate(
     df: pd.DataFrame,
     *,

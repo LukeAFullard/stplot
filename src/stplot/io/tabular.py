@@ -173,6 +173,7 @@ def read_one_plan_workbook(
     overwrite_period: bool = True,
     period_col: str | None = None,
     period_pattern: str = r"(\d{4})\s*[-–_]\s*(\d{4})",
+    unique_labels: bool = True,
     config: str | Path | Any | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Read every sheet of one or more Horizons State workbooks, tagged by period.
@@ -208,6 +209,11 @@ def read_one_plan_workbook(
         period_col: Name of the period column added to every sheet (default
             ``config.columns["period"]``; ``"Period"`` in the One Plan preset).
         period_pattern: Regex that finds the period in file names.
+        unique_labels: Give criteria that share a display name (``Nice_CriteriaName``,
+            ``config.columns["attribute_label"]``) distinct names by putting the site type
+            in front, e.g. estuary ``Est.DRP`` becomes "Estuary Dissolved Reactive
+            Phosphorous" while river ``DRP`` keeps its name (see
+            :func:`stplot.transform.disambiguate_labels`). Default True.
         config: Config object, preset name or YAML/TOML path.
 
     Pass flags (``config.columns["state_band"]`` / ``SitePasses``) with blank cells, which
@@ -319,6 +325,11 @@ def read_one_plan_workbook(
         )
         if key == "state":
             frame = label_unassigned_sites(frame, sheet=sheet, config=cfg)
+            lab, attr = cfg.columns.get("attribute_label"), cfg.columns.get("attribute")
+            if unique_labels and lab in frame.columns and attr in frame.columns:
+                from stplot.transform.checks import disambiguate_labels
+
+                frame = disambiguate_labels(frame, config=cfg)
         out[key] = frame
     return out
 

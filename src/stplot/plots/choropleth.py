@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
+from stplot.plots.background import add_map_background
 from stplot.theme.colors import contrast_text_color
 from stplot.transform.columns import validate_columns
 from stplot.transform.status import counts_results
@@ -49,6 +50,7 @@ def fmu_choropleth_map(
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Any = None,
+    background: str | Path | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Any, Any]:
     """Fill each FMU polygon by the % of its sites in ``pass_values`` (e.g. bands A/B).
@@ -67,6 +69,9 @@ def fmu_choropleth_map(
             ``boundary``, else ``"FMU"``.
         pass_values: Bands counted as achieving (``["Pass"]`` / ``[True]`` for One Plan).
         cmap: Matplotlib colormap name (default ``"Blues"``).
+        background: Land / coastline / region background drawn under the map:
+            ``"nz"`` (bundled New Zealand outline), ``"none"`` or a polygon file.
+            Defaults to ``config.theme.map_background``.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -157,6 +162,8 @@ def fmu_choropleth_map(
                     color=contrast_text_color(face),
                 )
         ax.set_aspect("equal")
+        ax.autoscale_view()
+        add_map_background(ax, background=background, crs=resolved_crs, config=cfg)
         ax.set_xticks([])
         ax.set_yticks([])
         ax.set_xlabel("")

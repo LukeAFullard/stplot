@@ -31,6 +31,13 @@ class ThemeConfig:
     show_grid: bool = True
     despine: bool = True
     source_note: str = ""
+    # Static-map background: "nz" (bundled New Zealand coastline + regional council
+    # outlines), "none", or a path to any polygon file readable by geopandas.
+    map_background: str = "nz"
+    map_land_color: str = "#f4f2ed"
+    map_sea_color: str = "#e6eef2"
+    map_coast_color: str = "#8c969e"
+    map_region_color: str = "#b9c0c6"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ThemeConfig:
@@ -88,6 +95,9 @@ class Config:
     result_filter: dict[str, Any] = field(default_factory=dict)
     # Group label for sites with no FMU / zone (e.g. "No FMU"); "" leaves them blank.
     unassigned_label: str = ""
+    # Site types each chart is drawn for, keyed by function name (or "default"), e.g.
+    # {"longitudinal_profile_plot": ["River"]}. Used by stplot.transform.select_site_types.
+    chart_site_types: dict[str, list[str]] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
@@ -125,6 +135,10 @@ class Config:
             },
             result_filter=dict(data.get("result_filter") or {}),
             unassigned_label=str(data.get("unassigned_label") or ""),
+            chart_site_types={
+                str(k): [str(v)] if isinstance(v, str) else [str(x) for x in (v or [])]
+                for k, v in (data.get("chart_site_types") or {}).items()
+            },
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
@@ -180,6 +194,10 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **(override.get("result_filter") or {}),
         },
         "unassigned_label": override.get("unassigned_label", base.get("unassigned_label", "")),
+        "chart_site_types": {
+            **(base.get("chart_site_types") or {}),
+            **(override.get("chart_site_types") or {}),
+        },
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }

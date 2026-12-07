@@ -85,6 +85,7 @@ def disambiguate_labels(
     key_col: str | None = None,
     context_col: str | None = None,
     out_col: str | None = None,
+    position: str = "prefix",
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Make display labels one-to-one with their codes.
@@ -92,8 +93,12 @@ def disambiguate_labels(
     Source files sometimes give several criteria the same display name (One Plan uses
     "Dissolved Reactive Phosphorous" for both river ``DRP`` and estuary ``Est.DRP``), so
     charts grouped by the label silently merge them. Labels are whitespace-trimmed, and
-    where one label covers several ``key_col`` codes the ``context_col`` value (default
-    site type) is appended: "Dissolved Reactive Phosphorous (Estuary)".
+    where one label covers several ``key_col`` codes, the codes from less common contexts
+    (default context: site type) get the context in front, following the One Plan naming
+    of "Lake Clarity" / "Estuary Temperature": river ``DRP`` stays "Dissolved Reactive
+    Phosphorous" and estuary ``Est.DRP`` becomes "Estuary Dissolved Reactive Phosphorous".
+    ``position="suffix"`` writes "Dissolved Reactive Phosphorous (Estuary)" instead.
+    Codes that still share a label get the code appended: "… [Est.DRP]".
 
     Required columns (config keys): ``label_col`` (``"attribute_label"``), ``key_col``
     (``"attribute"``); ``context_col`` (``"site_type"``) is used when present.
@@ -119,7 +124,10 @@ def disambiguate_labels(
             .agg(lambda s: s.value_counts().index[0])
         )
         needs = clean.isin(shared) & (ctx != clean.map(main_ctx))
-        clean = clean.where(~needs, clean + " (" + ctx + ")")
+        if position not in {"prefix", "suffix"}:
+            raise ValueError("disambiguate_labels: position must be 'prefix' or 'suffix'.")
+        tagged = ctx + " " + clean if position == "prefix" else clean + " (" + ctx + ")"
+        clean = clean.where(~needs, tagged)
         # Codes that still collide within the same context get the code appended.
         still = out.assign(_l=clean).groupby("_l")[r_key].nunique()
         dup = clean.isin(set(still[still > 1].index))

@@ -22,6 +22,7 @@ from stplot.transform.compliance import (
     summarise_criteria_failures,
     summarise_site_compliance,
 )
+from stplot.transform.status import site_type_filter
 
 
 def _import_go() -> Any:
@@ -44,6 +45,7 @@ def _met_scale(fail: str, met: str) -> list[list[Any]]:
     return [[0.0, to_hex(f)], [0.5, mid], [1.0, to_hex(m)]]
 
 
+@site_type_filter
 def criteria_failure_ranking_plotly(
     df: pd.DataFrame,
     *,
@@ -186,6 +188,7 @@ def criteria_failure_ranking_plotly(
     return fig
 
 
+@site_type_filter
 def site_compliance_map_plotly(
     df: pd.DataFrame,
     *,

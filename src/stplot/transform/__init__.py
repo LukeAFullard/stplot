@@ -57,6 +57,8 @@ from stplot.transform.status import (
     resolve_result_selection,
     result_status,
     select_results,
+    select_site_types,
+    site_type_filter,
     split_by_data_status,
 )
 from stplot.transform.summaries import (
@@ -109,6 +111,8 @@ __all__ = [
     "resolve_result_selection",
     "result_status",
     "select_results",
+    "select_site_types",
+    "site_type_filter",
     "audit_status_vocabulary",
     "classify_data_status",
     "mask_insufficient_results",

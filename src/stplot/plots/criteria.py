@@ -28,6 +28,7 @@ from stplot.transform.status import (
     STATUS_INSUFFICIENT,
     flow_limited_mask,
     result_status,
+    site_type_filter,
 )
 
 
@@ -36,6 +37,7 @@ def _pass_fail_colors(cfg: Config) -> tuple[str, str]:
     return pal.get("Pass", "#2e8b57"), pal.get("Fail", "#d95f59")
 
 
+@site_type_filter
 def criteria_ratio_plot(
     df: pd.DataFrame,
     *,
@@ -291,6 +293,7 @@ def criteria_ratio_plot(
     return fig, ax
 
 
+@site_type_filter
 def discharge_effect_chart(
     df: pd.DataFrame,
     *,

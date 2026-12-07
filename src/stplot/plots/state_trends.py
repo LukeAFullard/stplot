@@ -22,6 +22,7 @@ from stplot.config import (
     resolve_label,
     resolve_palette,
 )
+from stplot.plots.background import add_map_background
 from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
@@ -582,6 +583,7 @@ def state_trend_map(
     subtitle: str | None = None,
     figsize: tuple[float, float] = (9.6, 8.2),
     ax: Axes | None = None,
+    background: str | Path | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Render a single static publication map encoding both State (color) and Trend (shape).
@@ -593,6 +595,11 @@ def state_trend_map(
       - **Optional size** = scaled by ``|magnitude_col|`` (e.g., ``Percent.annual.change``)
 
     Requires the ``geo`` optional extra (``pip install "stplot[geo]"``).
+
+    Args:
+        background: Land / coastline / region background drawn under the map:
+            ``"nz"`` (bundled New Zealand outline), ``"none"`` or a polygon file.
+            Defaults to ``config.theme.map_background``.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -690,6 +697,8 @@ def state_trend_map(
             )
 
         ax.set_aspect("equal")
+        ax.autoscale_view()
+        add_map_background(ax, background=background, crs=src_crs, config=cfg)
         ax.set_xticks([])
         ax.set_yticks([])
         for spine in ax.spines.values():

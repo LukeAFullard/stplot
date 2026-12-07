@@ -29,7 +29,7 @@ from stplot.transform.compliance import (
     summarise_compliance_change,
 )
 from stplot.transform.ordering import ordered_levels
-from stplot.transform.status import describe_result_selection
+from stplot.transform.status import describe_result_selection, site_type_filter
 
 FMU_FIGURES = ("card", "ranking", "map")
 
@@ -38,6 +38,7 @@ def _fmt_pct(v: Any) -> str:
     return "–" if pd.isna(v) else f"{float(v):.0f}%"
 
 
+@site_type_filter
 def export_one_plan_fmu_figures(
     df: pd.DataFrame,
     output_dir: str | Path,

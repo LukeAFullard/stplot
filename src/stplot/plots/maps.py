@@ -16,6 +16,7 @@ from stplot.config import (
     resolve_palette,
 )
 from stplot.io.spatial import read_spatial
+from stplot.plots.background import add_map_background
 from stplot.theme.folium import build_legend_html
 from stplot.transform.columns import validate_columns
 from stplot.transform.status import counts_results
@@ -242,6 +243,7 @@ def static_fmu_map(
     marker_size: float = 110.0,
     figsize: tuple[float, float] | None = None,
     ax: Any = None,
+    background: str | Path | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Any, Any]:
     """Create a 300-DPI static publication map using GeoPandas and Matplotlib.
@@ -249,6 +251,11 @@ def static_fmu_map(
     Supports both ``mode="state"`` (grade-colored circles ``A``–``E``) and
     ``mode="trend"`` (upward ``▲`` Improving, circle ``●`` Indeterminate, downward ``▼``
     Degrading) with optional boundary polygon overlay, north arrow, and km scale bar.
+
+    Args:
+        background: Land / coastline / region background drawn under the map:
+            ``"nz"`` (bundled New Zealand outline), ``"none"`` or a polygon file.
+            Defaults to ``config.theme.map_background``.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -370,6 +377,8 @@ def static_fmu_map(
             )
 
         ax.set_aspect("equal")
+        ax.autoscale_view()
+        add_map_background(ax, background=background, crs=resolved_crs, config=cfg)
         ax.set_xticks([])
         ax.set_yticks([])
         for spine in ax.spines.values():
@@ -476,6 +485,7 @@ def publication_map(
     marker_size: float = 95.0,
     figsize: tuple[float, float] | None = None,
     ax: Any = None,
+    background: str | Path | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Any, Any]:
     """Create a styled editorial/publication static map with high-contrast regional context.
@@ -484,6 +494,11 @@ def publication_map(
     (``context_polygons``), crisp white FMU polygons with dark slate outlines, optional
     pale-blue river network, red town dots with haloed bold labels, and optional site
     monitoring markers (state grades or trend arrows).
+
+    Args:
+        background: Land / coastline / region background drawn under the map:
+            ``"nz"`` (bundled New Zealand outline), ``"none"`` or a polygon file.
+            Defaults to ``config.theme.map_background``.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -663,6 +678,8 @@ def publication_map(
         ax.set_xlim(minx - pad_x, maxx + pad_x)
         ax.set_ylim(miny - pad_y, maxy + pad_y)
         ax.set_aspect("equal")
+        if context_polygons is None:
+            add_map_background(ax, background=background, crs=resolved_crs, config=cfg)
         ax.set_xticks([])
         ax.set_yticks([])
         ax.set_xlabel("")
