@@ -1134,6 +1134,28 @@ STEP_OF = {
 }
 
 
+# Plain names for the main column settings (Settings page); other keys are listed under
+# "All other columns".
+COLUMN_KEY_LABELS = {
+    "site_id": "Site name",
+    "indicator": "Variable (e.g. E. coli)",
+    "attribute": "Criterion code",
+    "attribute_label": "Criterion display name",
+    "state_band": "Result (met / not met, or grade)",
+    "state_value": "Measured value",
+    "filter_ok": "Data status (Final / Interim / Insufficient)",
+    "flow_ok": "Enough flow data (FlowOK)",
+    "period": "Reporting period",
+    "zone": "FMU / management zone",
+    "subzone": "Water management subzone",
+    "site_type": "Site type (River, Lake, ...)",
+    "site_status": "Site group (RepSite / Impact)",
+    "trend_direction": "Trend direction",
+    "trend_confidence": "Trend confidence",
+    "x": "Easting (NZTM X)",
+    "y": "Northing (NZTM Y)",
+}
+
 # Charts that summarise all criteria at each site (default to every criterion).
 ALL_CRITERIA_SPECS = {"site_compliance_map", "site_compliance_map_plotly"}
 
@@ -1293,127 +1315,178 @@ step = STEP_OF[(page, sub_page)]
 # ---------------------------------------------------------------------------
 if step == "1. Config":
     st.caption(
-        "Column names, labels, colours and display settings. The assessment chosen in "
-        "the sidebar sets these; change them here only if your files use other columns."
+        "The assessment chosen in the sidebar fills all of this in. Change it only if your "
+        "files use different column names, or to adjust how charts and maps look. Press "
+        "**Apply changes** at the bottom when you are done."
     )
-
-    presets = stp.list_presets()
-    col_a, col_b = st.columns([1, 1])
-    with col_a:
-        chosen_preset = st.selectbox(
-            "Settings preset",
-            presets,
-            index=presets.index(st.session_state["preset_name"])
-            if st.session_state["preset_name"] in presets
-            else 0,
-        )
-        if chosen_preset != st.session_state["preset_name"]:
-            st.session_state["preset_name"] = chosen_preset
-            st.session_state["config_dict"] = None
-
-    with col_b:
-        cfg_upload = st.file_uploader(
-            "Or upload custom YAML / TOML config", type=["yaml", "yml", "toml"]
-        )
-        upload_sig = (
-            (cfg_upload.name, cfg_upload.size, getattr(cfg_upload, "file_id", ""))
-            if cfg_upload is not None
-            else None
-        )
-        # Apply an uploaded config once per file; re-applying it on every rerun would
-        # silently discard later "Apply Config Changes" edits.
-        if cfg_upload is not None and st.session_state.get("cfg_upload_sig") != upload_sig:
-            st.session_state["cfg_upload_sig"] = upload_sig
-            raw_bytes = cfg_upload.getvalue()
-            if cfg_upload.name.lower().endswith(".toml"):
-                import tomllib
-
-                st.session_state["config_dict"] = tomllib.loads(raw_bytes.decode("utf-8"))
-            else:
-                st.session_state["config_dict"] = yaml.safe_load(raw_bytes.decode("utf-8"))
-            st.success(f"Loaded custom config: {cfg_upload.name}")
-
     cfg = _get_config()
+    data_now = st.session_state.get("work_df")
+    data_cols = set(data_now.columns) if data_now is not None else set()
 
-    st.subheader("Edit Column Mappings & Indicator Directions")
-    with st.expander("Column mappings", expanded=True):
-        cols_dict = dict(cfg.columns)
-        edit_cols = st.columns(3)
-        for idx, (key, val) in enumerate(cols_dict.items()):
-            cols_dict[key] = edit_cols[idx % 3].text_input(
-                f"`{key}`", value=str(val), key=f"cfg_col_{key}"
+    st.subheader("Your columns")
+    st.caption(
+        "Which column of your data holds each piece of information."
+        + (" ✓ = found in the loaded data." if data_cols else "")
+    )
+    cols_dict = dict(cfg.columns)
+    main_keys = [k for k in COLUMN_KEY_LABELS if k in cols_dict]
+    grid = st.columns(3)
+    for idx, key in enumerate(main_keys):
+        val = str(cols_dict[key])
+        mark = (" ✓" if val in data_cols else " (not in data)") if data_cols else ""
+        cols_dict[key] = grid[idx % 3].text_input(
+            f"{COLUMN_KEY_LABELS[key]}{mark}", value=val, key=f"cfg_col_{key}"
+        )
+    other_keys = [k for k in cols_dict if k not in COLUMN_KEY_LABELS]
+    with st.expander(f"All other columns ({len(other_keys)})"):
+        grid2 = st.columns(3)
+        for idx, key in enumerate(other_keys):
+            cols_dict[key] = grid2[idx % 3].text_input(
+                key.replace("_", " ").capitalize(), value=str(cols_dict[key]), key=f"cfg_col_{key}"
             )
 
-    with st.expander("Indicator polarity (`higher_is_better` / `lower_is_better`)"):
-        ind_dirs = dict(cfg.indicator_directions)
-        ind_text = st.text_area(
-            "YAML mapping (indicator: higher_is_better | lower_is_better)",
-            value=yaml.safe_dump(ind_dirs, sort_keys=True),
-            height=160,
-        )
-        try:
-            parsed_dirs = yaml.safe_load(ind_text) or {}
-        except Exception as exc:
-            st.error(f"Invalid YAML: {exc}")
-            parsed_dirs = ind_dirs
+    st.subheader("Charts and maps")
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    bg_opts = {"nz": "New Zealand coast and regions", "none": "None"}
+    cur_bg = str(cfg.theme.map_background or "nz").lower()
+    map_bg = mc1.selectbox(
+        "Map background",
+        list(bg_opts) if cur_bg in bg_opts else [cur_bg, *bg_opts],
+        format_func=lambda k: bg_opts.get(k, k),
+        help="Drawn under every static map. FMU outlines are added under Load data.",
+    )
+    fig_w = mc2.number_input(
+        "Figure width (inches)", 4.0, 24.0, float(cfg.theme.default_figsize[0])
+    )
+    fig_h = mc3.number_input(
+        "Figure height (inches)", 3.0, 20.0, float(cfg.theme.default_figsize[1])
+    )
+    dpi = mc4.number_input("Image resolution (DPI)", 72, 600, int(cfg.export.dpi))
 
-    with st.expander("Palettes & Category Orders (YAML)"):
+    st.markdown("**Site types for each chart**")
+    st.caption(
+        "Charts listed here only use these site types (comma-separated, e.g. River or "
+        "Lake, Estuary). Use the chart's function name; “default” applies to every chart."
+    )
+    cst_df = pd.DataFrame(
+        [{"Chart": k, "Site types": ", ".join(v)} for k, v in cfg.chart_site_types.items()]
+        or [{"Chart": "", "Site types": ""}]
+    )
+    cst_edit = st.data_editor(
+        cst_df, num_rows="dynamic", width="stretch", hide_index=True, key="cfg_site_types"
+    )
+
+    st.subheader("Which direction is better")
+    st.caption("For each variable: is a higher or a lower value better?")
+    dir_names = {"higher_is_better": "Higher is better", "lower_is_better": "Lower is better"}
+    dir_df = pd.DataFrame(
+        [
+            {"Variable": k, "Better when": dir_names.get(v, v)}
+            for k, v in sorted(cfg.indicator_directions.items())
+        ]
+        or [{"Variable": "", "Better when": "Lower is better"}]
+    )
+    dir_edit = st.data_editor(
+        dir_df,
+        num_rows="dynamic",
+        width="stretch",
+        hide_index=True,
+        key="cfg_dirs",
+        column_config={
+            "Better when": st.column_config.SelectboxColumn(
+                options=list(dir_names.values()), required=True
+            )
+        },
+    )
+
+    with st.expander("Advanced: colours and category order (YAML)"):
         p_col1, p_col2 = st.columns(2)
         pal_text = p_col1.text_area(
-            "Semantic palettes (YAML)",
-            value=yaml.safe_dump(cfg.palettes, sort_keys=False),
-            height=180,
+            "Colours", value=yaml.safe_dump(cfg.palettes, sort_keys=False), height=180
         )
         ord_text = p_col2.text_area(
-            "Category orders (YAML)",
-            value=yaml.safe_dump(cfg.category_orders, sort_keys=False),
-            height=180,
+            "Category order", value=yaml.safe_dump(cfg.category_orders, sort_keys=False), height=180
         )
         try:
             parsed_palettes = yaml.safe_load(pal_text) or {}
             parsed_orders = yaml.safe_load(ord_text) or {}
         except Exception as exc:
-            st.error(f"Invalid Palette/Order YAML: {exc}")
+            st.error(f"That YAML has an error: {exc}")
             parsed_palettes = cfg.palettes
             parsed_orders = cfg.category_orders
 
-    with st.expander("Export & Theme Settings"):
-        ec1, ec2, ec3 = st.columns(3)
-        dpi = ec1.number_input("Export DPI", min_value=72, max_value=600, value=int(cfg.export.dpi))
-        fig_w = ec2.number_input(
-            "Default figure width (in)",
-            min_value=4.0,
-            max_value=24.0,
-            value=float(cfg.theme.default_figsize[0]),
-        )
-        fig_h = ec3.number_input(
-            "Default figure height (in)",
-            min_value=3.0,
-            max_value=20.0,
-            value=float(cfg.theme.default_figsize[1]),
-        )
-
-    if st.button("Apply Config Changes", type="primary"):
+    if st.button("Apply changes", type="primary"):
         updated = _config_to_dict(cfg)
         updated["columns"] = cols_dict
-        updated["indicator_directions"] = parsed_dirs
+        rev = {v: k for k, v in dir_names.items()}
+        updated["indicator_directions"] = {
+            str(r["Variable"]).strip(): rev.get(r["Better when"], r["Better when"])
+            for r in dir_edit.to_dict(orient="records")
+            if str(r.get("Variable") or "").strip()
+        }
+        updated["chart_site_types"] = {
+            str(r["Chart"]).strip(): [
+                t.strip() for t in str(r.get("Site types") or "").split(",") if t.strip()
+            ]
+            for r in cst_edit.to_dict(orient="records")
+            if str(r.get("Chart") or "").strip()
+        }
         updated["palettes"] = parsed_palettes
         updated["category_orders"] = parsed_orders
         updated["export"]["dpi"] = int(dpi)
         updated["theme"]["default_figsize"] = [float(fig_w), float(fig_h)]
+        updated["theme"]["map_background"] = map_bg
         st.session_state["config_dict"] = updated
-        st.success("Config updated!")
+        st.success("Settings updated.")
 
-    cfg = _get_config()
-    yaml_str = yaml.safe_dump(_config_to_dict(cfg), sort_keys=False)
-    _download_button(
-        "Download Active Config (YAML)",
-        data=yaml_str.encode("utf-8"),
-        file_name=f"{cfg.name or 'stplot'}_config.yaml",
-        mime="text/yaml",
-    )
-    with st.expander("View resolved config YAML"):
-        st.code(yaml_str, language="yaml")
+    st.divider()
+    with st.expander("Settings files: start from a preset, load or save your settings"):
+        presets = stp.list_presets()
+        col_a, col_b = st.columns(2)
+        with col_a:
+            chosen_preset = st.selectbox(
+                "Start from preset",
+                presets,
+                index=presets.index(st.session_state["preset_name"])
+                if st.session_state["preset_name"] in presets
+                else 0,
+            )
+            if chosen_preset != st.session_state["preset_name"]:
+                st.session_state["preset_name"] = chosen_preset
+                st.session_state["config_dict"] = None
+                st.rerun()
+        with col_b:
+            cfg_upload = st.file_uploader(
+                "Load a settings file (YAML / TOML)", type=["yaml", "yml", "toml"]
+            )
+            upload_sig = (
+                (cfg_upload.name, cfg_upload.size, getattr(cfg_upload, "file_id", ""))
+                if cfg_upload is not None
+                else None
+            )
+            # Apply an uploaded file once; re-applying it on every rerun would discard
+            # later edits.
+            if cfg_upload is not None and st.session_state.get("cfg_upload_sig") != upload_sig:
+                st.session_state["cfg_upload_sig"] = upload_sig
+                raw_bytes = cfg_upload.getvalue()
+                if cfg_upload.name.lower().endswith(".toml"):
+                    import tomllib
+
+                    st.session_state["config_dict"] = tomllib.loads(raw_bytes.decode("utf-8"))
+                else:
+                    st.session_state["config_dict"] = yaml.safe_load(raw_bytes.decode("utf-8"))
+                st.success(f"Loaded settings: {cfg_upload.name}")
+                st.rerun()
+        cfg = _get_config()
+        yaml_str = yaml.safe_dump(_config_to_dict(cfg), sort_keys=False)
+        _download_button(
+            "Save these settings (YAML)",
+            data=yaml_str.encode("utf-8"),
+            file_name=f"{cfg.name or 'stplot'}_config.yaml",
+            mime="text/yaml",
+        )
+        if st.session_state.get("show_code"):
+            st.code(yaml_str, language="yaml")
 
 
 # ---------------------------------------------------------------------------

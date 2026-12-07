@@ -331,3 +331,45 @@ def test_function_names_only_shown_on_request() -> None:
         True
     ).run()
     assert "Validate Mapped Columns (`validate_columns`)" in [b.label for b in at.button]
+
+
+def test_gallery_and_site_types() -> None:
+    """Gallery 'Use this chart' picks the chart; site types narrow the data and charts."""
+    at = _app("one_plan", "4. Plots & Maps")
+    uses = [b for b in at.button if b.label == "Use this chart"]
+    assert len(uses) == len(registry.recommended_specs("horizons_one_plan"))
+    uses[2].click().run()
+    assert [s for s in at.selectbox if s.label == "Chart"][0].value == "site_compliance_map"
+    # River profiles default to river sites only (config chart_site_types).
+    [s for s in at.selectbox if s.label == "Chart"][0].set_value("longitudinal_profile_plot").run()
+    per_chart = [m for m in at.multiselect if m.label == "Site types for this chart"][0]
+    assert per_chart.value == ["River"]
+    _button(at, "Generate Plot").click().run()
+    assert not _errors(at), _errors(at)
+    # The sidebar filter limits everything at once.
+    side = [m for m in at.sidebar.multiselect if m.label == "Site types"][0]
+    assert set(side.value) == {"Beach", "Estuary", "Lake", "River"}
+    side.set_value(["Lake"]).run()
+    assert any("site types <b>Lake</b>" in m.value for m in at.markdown)
+    assert not _errors(at), _errors(at)
+
+
+def test_one_click_one_plan_report() -> None:
+    at = _app("one_plan", "6. Word & HTML Report")
+    _button(at, "Build One Plan report").click().run()
+    assert not _errors(at), _errors(at)
+    pack = at.session_state["one_plan_pack"]
+    assert pack["docx"][:2] == b"PK" and pack["zip"][:2] == b"PK"
+    assert b"<html" in pack["html"][:2000].lower()
+    assert pack["n_figures"] >= 10 and pack["findings"]
+
+
+def test_settings_page_applies_plain_controls() -> None:
+    at = _app("one_plan", "1. Config")
+    [s for s in at.selectbox if s.label == "Map background"][0].set_value("none").run()
+    _button(at, "Apply changes").click().run()
+    cfg = at.session_state["config_dict"]
+    assert cfg["theme"]["map_background"] == "none"
+    assert cfg["chart_site_types"] == {"longitudinal_profile_plot": ["River"]}
+    assert cfg["indicator_directions"]
+    assert not _errors(at), _errors(at)

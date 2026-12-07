@@ -102,7 +102,10 @@ Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](e
 
 - Four steps — **Load → Check → Explore → Report** — for either a **One Plan compliance** or an **NPS-FM state & trends** assessment (chosen in the sidebar; sets columns, recommended charts, wording and report template).
 - Loads One Plan workbooks, CSV / Excel / Parquet results, separate State + Trend files, several period files, custom YAML/TOML configs and spatial boundaries.
-- Checks run automatically on load; generate **any** plot/infographic/map (recommended ones first), capture interactive Plotly charts as PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
+- Checks run automatically on load; pick charts from a **gallery with previews** (recommended ones first), capture interactive Plotly charts as PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
+- **One-click One Plan report**: the Word report, the HTML pack and a ZIP of every figure in one go (`stplot.reporting.build_one_plan_report`).
+- **Site types** (River / Lake / Estuary / Beach) in the sidebar limit every chart, table and report; each chart can narrow them further (river profiles use rivers only).
+- FMU outlines can be fetched from the web layer named in the settings (`spatial_sources`) or uploaded.
 - Synthetic demo data for both assessments; "Show Python function names" reveals the `stplot` call behind each control.
 
 Run locally with:
@@ -164,6 +167,25 @@ The status comes from `columns.filter_ok` (One Plan `nOK`, sample numbers only);
 
 `unassigned_label` (One Plan preset: `"No FMU"`) labels sites with no FMU when a workbook is read, with a warning listing them, so FMU summaries keep them.
 
+### Site types per chart (`chart_site_types`)
+Some charts only make sense for some kinds of site. Every One Plan chart and table takes
+`site_types="River"` / `["Lake", "Estuary"]` / `"all"` (matched against `columns.site_type`),
+and `chart_site_types` sets defaults per function (or `"default"` for all):
+
+```yaml
+chart_site_types:
+  longitudinal_profile_plot: [River]   # One Plan preset default
+```
+`stplot.transform.select_site_types(df, "River", config=cfg)` does the same for any data.
+
+### Map background (`theme.map_background`)
+Static maps (`site_compliance_map`, the FMU card locator, `static_fmu_map`,
+`publication_map`, `state_trend_map`, `fmu_choropleth_map`) draw land, sea, the coastline and
+regional council boundaries from a bundled, simplified New Zealand layer (Natural Earth,
+public domain; `"nz"`, the default). Set `"none"` to turn it off, or a polygon file path to use
+your own; colours are `map_land_color`, `map_sea_color`, `map_coast_color` and
+`map_region_color`. Pass `boundary=` to add FMU / zone outlines on top.
+
 ### Display order (`category_orders`)
 
 Bars, rows, facets and periods follow one ordering rule everywhere (`stplot.transform.ordered_levels`):
@@ -217,7 +239,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 ### I/O & Multi-Period Loading (`stplot.io`)
 - `read_results(...)` — Load CSV, Excel (`.xlsx`/`.xls`), or Parquet result files.
 - `merge_period_files(...)` — Load and stack multiple historical period files (e.g., One Plan `2015–2020`, `2020–2025`), accepting either an explicit `{period: path}` mapping or auto-extracting periods from filenames.
-- `read_one_plan_workbook(...)` — Read the One Plan sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "Summary Stats - All Sites") into a dict of DataFrames. The "NOF" sheet is for NPS-FM assessments and is not read (add `sheets={"nof": "NOF"}` to read it). Pass flags read as 1.0 / 0.0 become True / False (`restore_pass_flags(...)`) and sites with no FMU get `unassigned_label` with a warning (`label_unassigned_sites(...)`). Each file's period is taken from its name unless set or overridden with `periods=` (one label, a list in file order, or `{file name: period}`); `overwrite_period=False` keeps a period column already in the sheets and only fills blanks.
+- `read_one_plan_workbook(...)` — Read the One Plan sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "Summary Stats - All Sites") into a dict of DataFrames. The "NOF" sheet is for NPS-FM assessments and is not read (add `sheets={"nof": "NOF"}` to read it). Pass flags read as 1.0 / 0.0 become True / False (`restore_pass_flags(...)`) and sites with no FMU get `unassigned_label` with a warning (`label_unassigned_sites(...)`). Each file's period is taken from its name unless set or overridden with `periods=` (one label, a list in file order, or `{file name: period}`); `overwrite_period=False` keeps a period column already in the sheets and only fills blanks. Criteria that share a display name (`Nice_CriteriaName`, e.g. river `DRP` and estuary `Est.DRP`) are made distinct by putting the site type in front ("Estuary Dissolved Reactive Phosphorous"; `unique_labels=False` to skip, see `transform.disambiguate_labels`).
 - `read_spatial(...)`, `fetch_json(...)` — Load Shapefiles/GeoPackages/GeoJSON and REST API reference lookups.
 
 ### Pre-Analysis, QA & Summary Tables (`stplot.transform`)
@@ -251,6 +273,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - `render_docx_report(...)` & `add_styled_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, and color-coded tables.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
 - `export_excel_report_pack(...)` — Multi-sheet Excel workbook: a README sheet (title, notes, config summary) then one formatted sheet per table (requires `stplot[excel]`).
+- `build_one_plan_report(df, out_dir, ...)` — One call for a One Plan report: draws the standard figures (criteria most often not met, site map, river SoE / impact, lake, estuary & beach results, discharges, one chapter per FMU), drafts key findings, and writes the Word report, the HTML companion and a ZIP of the figures.
 - `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
 
 ---

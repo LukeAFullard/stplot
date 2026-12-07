@@ -9,11 +9,15 @@
    file, separate state and trend files, or several period files.
 3. **Check data**: checks run automatically and list anything to review (with the rows);
    choose which results count towards % met. Optional data-preparation tools sit below.
-4. **Explore**: charts and maps ("Recommended" lists the most useful for the assessment) and
-   summary tables.
-5. **Report**: Word and HTML reports, and batch export.
+4. **Explore**: charts and maps, picked from a gallery with previews ("Recommended" lists the
+   most useful for the assessment), and summary tables.
+5. **Report**: in One Plan mode, **Build One Plan report** writes the Word report, the HTML
+   pack and a ZIP of every figure in one click; or build a report from your own basket of
+   charts; and batch export.
 
-**Settings** holds the column mappings, labels and display settings. Turn on **Show Python
+**Site types** in the sidebar (River / Lake / Estuary / Beach) limit every chart, table and
+report; each chart can narrow them further. **Settings** holds the columns, map background,
+site types per chart, which direction is better, and colours. Turn on **Show Python
 function names** in the sidebar to see which `stplot` function each button and chart uses.
 The look is set in `webapp/.streamlit/config.toml` (also applied to the browser build).
 
@@ -43,11 +47,19 @@ falls back to the latest `stplot[all]` release on PyPI (which may lag behind the
 You can also run the same app natively with `streamlit run webapp/app.py` (from `webapp/`).
 
 ## Rebuilding `index.html`
-`webapp/index.html` is generated from `webapp/app.py`, `webapp/registry.py`, and
-`webapp/sample_data.py`. After editing any of those files, regenerate it (CI checks it is in sync):
+`webapp/index.html` is generated from `webapp/app.py`, `webapp/registry.py`,
+`webapp/sample_data.py` and `webapp/gallery_thumbs.py`. After editing any of those files,
+regenerate it (CI checks it is in sync):
 
 ```bash
 python webapp/build.py
+```
+
+The chart-gallery previews are rendered from the demo data by driving the app headlessly.
+Re-run this after adding or restyling a chart (takes several minutes), then rebuild:
+
+```bash
+python webapp/make_thumbnails.py
 ```
 
 ## Testing
