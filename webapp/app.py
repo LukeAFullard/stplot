@@ -2179,7 +2179,13 @@ elif step == "4. Plots & Maps":
     cat_specs = recommended if sel_cat == RECOMMENDED_CATEGORY else specs_by_category(sel_cat)
     kind = {"plotly": "interactive", "folium": "interactive map"}
     spec_labels = {
-        s.name: s.label + (f" ({kind[s.backend]})" if s.backend in kind else "") for s in cat_specs
+        s.name: s.label
+        + (
+            f" ({kind[s.backend]})"
+            if s.backend in kind and "interactive" not in s.label.lower()
+            else ""
+        )
+        for s in cat_specs
     }
     chart_key = f"chart_pick_{st.session_state['preset_name']}_{sel_cat}"
     if st.session_state.get(chart_key) not in spec_labels:
