@@ -1,6 +1,6 @@
 # One Plan State workbooks: data review (Nov 2026 audit outputs)
 
-This review covers the four `HorizonsState_Full_Nov26_audit*.xlsx` workbooks (2005–2010 to 2020–2025). They have 6,867 rows on the "One Plan" sheet across 188 sites.
+This review covers the four `HorizonsState_Full_Nov26_audit*.xlsx` workbooks (2005–2010 to 2020–2025). The rerun outputs (7 Dec 2026) have 6,896 rows on the "One Plan" sheet across 188 sites; the first outputs had 6,867. "Rerun results" below lists what changed.
 
 The issues below come from `stplot.transform.find_data_issues`, `audit_results_data` and `audit_status_vocabulary`. Rerun them on new outputs with:
 
@@ -18,7 +18,7 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 
 - **Final:** `nOK = "Final"`. These results are counted in compliance summaries. Results with `FlowOK = False` still count as Final.
 - **Interim:** `nOK = "Interim"`. These results are shown as preliminary (hollow markers) and reported in `n_interim`.
-- **Insufficient:** `nOK = "Insufficient"`. These results are never counted as a pass or fail. The workbooks still give a `SitePasses` value for all 700 such rows (393 of them `True`); `mask_insufficient_results` blanks those values.
+- **Insufficient:** `nOK = "Insufficient"`. These results are never counted as a pass or fail. The workbooks still give a `SitePasses` value for all 632 such rows (371 of them `True`); `mask_insufficient_results` blanks those values.
 
 ## Issues found and how they were resolved
 
@@ -26,12 +26,23 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 
 | Issue | Rows | Cause and fix |
 |---|---|---|
-| Filamentous periphyton cover above 100 % | 13 | Highest 196.7 % (Makotuku at d/s Raetihi STP, 2005–2010). The periphyton step averaged coarse and slimy cover over different sets of spots (older KiECO files omit absent categories); the spot key also lacked `area`. One raw entry error too (`Fils_slimy = 2080`, Manawatu at Teachers College, 16 Jun 2021). The rewritten step works per spot, and stops on any raw, spot or survey cover over 100 %. |
-| `n_years = 7` in a 6-year window, and `n_months` > `n_samples` | 36 (beach sites, 2015–2025); flagged by `find_data_issues` as `months_exceed_samples` | `GetSitePasses()` subset rows with logical indexing, so rows with a blank `analyte` became all-NA rows that added one blank month and year. Fixed with `which()`, and samples, months and years are now counted from the same rows. Results (`TestStat`, `SitePasses`) were not affected. |
+| Filamentous periphyton cover above 100 % | 14 | Highest 196.7 % (Makotuku at d/s Raetihi STP, 2005–2010). The periphyton step averaged coarse and slimy cover over different sets of spots (older KiECO files omit absent categories); the spot key also lacked `area`. One raw entry error too (`Fils_slimy = 2080`, Manawatu at Teachers College, 16 Jun 2021). The rewritten step works per spot, and stops on any raw, spot or survey cover over 100 %. |
+| `n_years = 7` in a 6-year window, and `n_months` > `n_samples` | 39 (four beach sites, 2015–2025); flagged by `find_data_issues` as `months_exceed_samples` | `GetSitePasses()` subset rows with logical indexing, so rows with a blank `analyte` became all-NA rows that added one blank month and year. Fixed with `which()`, and samples, months and years are now counted from the same rows. Results (`TestStat`, `SitePasses`) were not affected. **Still present in the 7 Dec rerun** (same 39 rows): the fix has not reached these outputs. |
 | Discharge: pass/fail reported with a blank `Stat` | 16 | No paired upstream/downstream samples gave `max() = -Inf`, which counted as a pass. Now `Stat` and `SitePasses` are blank. |
 | Discharge: `n_samples` counted unpaired upstream samples | — | Now counts paired samples only, so `nOK` reflects pairs. |
 | Discharge: QMCI not linked when the MCI site differs from the water-quality site | — | QMCI now links through the `Relevant.*.Site.MCI` columns. |
-| Discharge: pass flag contradicts its own statistic and limit | 7 | 4 are Insufficient rows (never counted). The other 3 (Woodville 2005–2010, Sanson 2015–2020, Pongaroa 2020–2025) cannot be produced by the current script; check whether they remain after rerunning. Sanson's 100 % reduction comes from a downstream clarity reading of 0 m, which is valid. |
+| Discharge: pass flag contradicts its own statistic and limit | 7 | 4 are Insufficient rows (never counted). Of the other 3, Sanson 2015–2020 is now Insufficient (its 100 % reduction comes from a downstream clarity reading of 0 m, which is valid). **Two remain in the 7 Dec rerun** and are counted: Woodville STP clarity reduction 2005–2010 (8.7 % against a 30 % limit, reported as not met) and Pongaroa STP temperature change 2020–2025 (11.06 against 3, reported as met). The current script cannot produce these, so check the inputs for these two rows. |
+
+### Rerun results (7 Dec 2026)
+
+Compared with the first outputs, by `find_data_issues` and a row-by-row comparison:
+
+- **Fixed:** no filamentous periphyton cover above 100 % (was 14 rows); no discharge pass/fail with a blank `Stat` (was 16); no discharge Insufficient rows with a pass flag (was 72).
+- **Periphyton recalculated** in 2005–2010 and 2010–2015: 29 new filamentous cover rows, and 199 existing rows changed, almost all periphyton. 25 pass/fail results flipped (in both directions). 60 rows moved from Insufficient to Interim, and 39 rows in 2010–2015 became Final (20 from Interim, 19 from Insufficient). 2010–2015 now has 1,204 Final results (was 1,165), with 44.2 % met (was 44.4 %).
+- **2015–2020 and 2020–2025:** 69 statistics changed (65 of them E. coli / enterococci), and periphyton sample counts changed for 34 rows. No pass/fail or status changed, so the two latest periods report the same as before (48.4 % and 48.0 % of Final results met).
+- **FMU change on the same sites** (2010–2015 → 2015–2020) moved by under 1 point (largest: Whangaehu/Turakina +9.1 → +8.2 pts). 2015–2020 → 2020–2025 is unchanged.
+- **Still present:** the 39 beach `n_months` / `n_years` rows and two discharge rows (both in the table above), and the blank site-order column (below).
+- The discharge sheet's `SitePasses` now has blanks, so Excel stores it as 1.0 / 0.0. `read_one_plan_workbook` reads these back as True / False. In earlier versions of the package, these discharge results showed as missing.
 
 ### Still to fill in
 
@@ -40,7 +51,7 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 ### Reviewed and accepted
 
 - DO saturation of exactly 0 % and a clarity minimum of exactly 0 m are valid readings.
-- E. coli at the MPN reporting limits (241,960 and 9,678; 41 rows) are real results.
+- E. coli at the MPN reporting limits (241,960 and 9,678; 40 rows) are real results.
 - `n_years` counting calendar years in a July–June window (up to 6 for a 5-year period) is expected.
 - An unmapped variable at the four beach sites (blank `analyte`, 32 Summary Stats rows) is not needed for the assessment; it stays in the summary statistics.
 - Status labels differ between sheets (Final / Interim / Insufficient on the main sheet; `OK` / `Insufficient data` on the discharge and summary-statistics sheets). The package maps both.

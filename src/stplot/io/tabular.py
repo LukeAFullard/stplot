@@ -210,6 +210,9 @@ def read_one_plan_workbook(
         period_pattern: Regex that finds the period in file names.
         config: Config object, preset name or YAML/TOML path.
 
+    Pass flags (``config.columns["state_band"]`` / ``SitePasses``) that Excel stored as
+    1.0 / 0.0 because the column has blanks are read back as True / False.
+
     Returns:
         Dict with keys ``state``, ``discharge``, ``nof`` and ``summary_stats``. A sheet that
         is missing from every workbook is left out (with a warning); an empty sheet (e.g.
@@ -298,11 +301,29 @@ def read_one_plan_workbook(
                 f"read_one_plan_workbook: sheet {sheet!r} missing for periods {missing}.",
                 stacklevel=2,
             )
-        out[key] = merge_period_files(
-            have,
-            period_col=period_col,
-            sheet_name=sheet,
-            overwrite_period=overwrite_period,
-            config=cfg,
+        out[key] = _restore_pass_flags(
+            merge_period_files(
+                have,
+                period_col=period_col,
+                sheet_name=sheet,
+                overwrite_period=overwrite_period,
+                config=cfg,
+            ),
+            [cfg.columns.get("state_band"), "SitePasses"],
         )
     return out
+
+
+def _restore_pass_flags(df: pd.DataFrame, cols: list[str | None]) -> pd.DataFrame:
+    """Turn pass/fail columns that Excel stored as 1.0 / 0.0 (a True/False column with
+    blanks) back into nullable booleans, so they read as pass / fail, not numbers."""
+    for col in dict.fromkeys(c for c in cols if c):
+        if col not in df.columns:
+            continue
+        s = df[col]
+        if pd.api.types.is_bool_dtype(s) or not pd.api.types.is_numeric_dtype(s):
+            continue
+        vals = set(s.dropna().unique())
+        if vals and vals <= {0, 1}:
+            df[col] = s.map({1: True, 0: False}).astype("boolean")
+    return df

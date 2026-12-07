@@ -306,3 +306,25 @@ def test_site_compliance_map_plotly(op, cfg, tmp_path) -> None:
     assert any(t.name == "Final results" for t in fig.data)
     with pytest.raises(KeyError):
         stp.plots.site_compliance_map_plotly(op.drop(columns=cfg.columns["x"]), config=cfg)
+
+
+def test_numeric_pass_flags_read_as_pass_fail(cfg, tmp_path) -> None:
+    """Excel saves a True/False column with blanks as 1.0 / 0.0 (new discharge sheets)."""
+    from stplot.transform.filters import _to_pass_bool
+
+    assert [_to_pass_bool(v) for v in (1.0, 0.0, 1, 0, True)] == [True, False, True, False, True]
+    assert _to_pass_bool(2.0) is pd.NA and _to_pass_bool(float("nan")) is pd.NA
+    pytest.importorskip("openpyxl")
+    p = tmp_path / "State_2020_2025.xlsx"
+    dis = pd.DataFrame({"Site.Name": ["A", "B", "C"], "SitePasses": [1.0, 0.0, None]})
+    st = pd.DataFrame({"Site.Name": ["A", "B"], "SitePasses": [True, False], "n": [0, 1]})
+    with pd.ExcelWriter(p) as xw:
+        st.to_excel(xw, sheet_name="One Plan", index=False)
+        dis.to_excel(xw, sheet_name="One Plan - Discharge", index=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = stp.io.read_one_plan_workbook(p, config=cfg)
+    flags = wb["discharge"]["SitePasses"]
+    assert flags.tolist()[:2] == [True, False] and pd.isna(flags.iloc[2])
+    assert stp.transform.is_pass_fail_like(flags)
+    assert pd.api.types.is_numeric_dtype(wb["state"]["n"])  # other 0/1 columns untouched

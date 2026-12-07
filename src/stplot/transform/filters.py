@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from stplot.config import (
@@ -25,6 +26,11 @@ def _to_pass_bool(value: object) -> object:
     """Map True/False, "PASS"/"FAIL", "TRUE"/"FALSE", 1/0 to a bool (else ``pd.NA``)."""
     if value is None or (not isinstance(value, str) and pd.isna(value)):
         return pd.NA
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, float, np.integer, np.floating)):
+        # Excel stores a True/False column with blanks as 1.0 / 0.0.
+        return True if value == 1 else False if value == 0 else pd.NA
     token = str(value).strip().upper()
     if token in _PASS_TOKENS:
         return True
