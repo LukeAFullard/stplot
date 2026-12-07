@@ -28,9 +28,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from registry import (  # noqa: E402
     PLOT_SPECS,
+    RECOMMENDED_CATEGORY,
     categories,
     default_plot_title,
     groups_by_indicator,
+    recommended_specs,
     specs_by_category,
     suggest_column,
 )
@@ -39,10 +41,83 @@ from sample_data import make_npsfm_example, make_one_plan_example  # noqa: E402
 import stplot as stp  # noqa: E402
 
 st.set_page_config(
-    page_title="stplot — State & Trends Studio",
-    page_icon="📊",
+    page_title="stplot Studio — water quality reporting",
+    page_icon="💧",
     layout="wide",
     initial_sidebar_state="expanded",
+)
+
+# Function names in labels such as "Find Data Issues (`find_data_issues`)" are only
+# shown when "Show Python function names" is on in the sidebar.
+_CODE_REF = re.compile(r"\s*\(\s*`[^`()]+`(?:\s*(?:/|,|&|and|or)\s*`[^`()]+`)*\s*\)")
+_PLAIN_LABEL_METHODS = (
+    "header",
+    "subheader",
+    "button",
+    "download_button",
+    "expander",
+    "checkbox",
+    "toggle",
+    "caption",
+    "markdown",
+    "radio",
+    "selectbox",
+    "multiselect",
+    "text_input",
+    "number_input",
+    "file_uploader",
+)
+
+
+def _plain(text: Any) -> Any:
+    """Drop parenthesised `function_name` references unless the user wants code."""
+    if not isinstance(text, str) or st.session_state.get("show_code"):
+        return text
+    if "```" in text or "<" in text:
+        return text
+    return _CODE_REF.sub("", text)
+
+
+def _install_plain_labels() -> None:
+    import functools
+
+    from streamlit.delta_generator import DeltaGenerator
+
+    if not getattr(DeltaGenerator, "_stplot_plain_labels", False):
+        for name in _PLAIN_LABEL_METHODS:
+            orig = getattr(DeltaGenerator, name)
+
+            def wrapper(self: Any, *args: Any, __orig: Any = orig, **kwargs: Any) -> Any:
+                if args:
+                    args = (_plain(args[0]), *args[1:])
+                for k in ("label", "body"):
+                    if k in kwargs:
+                        kwargs[k] = _plain(kwargs[k])
+                return __orig(self, *args, **kwargs)
+
+            setattr(DeltaGenerator, name, functools.wraps(orig)(wrapper))
+        DeltaGenerator._stplot_plain_labels = True  # type: ignore[attr-defined]
+    main = st._main  # type: ignore[attr-defined]
+    for name in _PLAIN_LABEL_METHODS:
+        setattr(st, name, getattr(main, name))
+
+
+_install_plain_labels()
+
+st.markdown(
+    """
+<style>
+  .block-container {padding-top: 2.2rem; max-width: 1280px;}
+  [data-testid="stSidebar"] h1 {font-size: 1.45rem; margin-bottom: 0;}
+  [data-testid="stSidebar"] .stButton button {white-space: normal;}
+  h1, h2, h3 {letter-spacing: -0.01em;}
+  [data-testid="stMetricValue"] {font-size: 1.6rem;}
+  .stp-context {background: var(--secondary-background-color, #f2f6f8);
+    border-radius: 8px; padding: 0.55rem 0.9rem; margin-bottom: 1rem;
+    font-size: 0.9rem;}
+</style>
+""",
+    unsafe_allow_html=True,
 )
 
 
@@ -274,22 +349,22 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
     if spec.name in _BOUNDARY_REQUIRED and st.session_state["boundary_gdf"] is None:
         return (
             f"`{spec.name}` needs FMU / zone boundary polygons. Upload a boundary "
-            "(GeoJSON / GPKG / zipped SHP) in Step 2, or load the NPS-FM Demo."
+            "(GeoJSON / GPKG / zipped SHP) under Load data, or load the NPS-FM demo."
         )
     if spec.name == "trend_timeseries" and st.session_state["timeseries_df"] is None:
         return (
             "`trend_timeseries` needs an observation time series (date + value columns). "
-            "Upload one under Step 2 → Optional Auxiliary Files, or load the NPS-FM Demo."
+            "Upload one under Load data → Optional extra files, or load the NPS-FM demo."
         )
     if spec.data_kind == "discharge" and st.session_state.get("discharge_df") is None:
         return (
-            f"`{spec.name}` needs the One Plan discharge sheet. Load it in Step 2 → One Plan "
-            "workbook, or load the One Plan Demo."
+            f"`{spec.name}` needs the One Plan discharge sheet. Load it in Load data → One Plan "
+            "workbook, or load the One Plan demo."
         )
     if spec.data_kind == "stats" and st.session_state.get("stats_df") is None:
         return (
-            f"`{spec.name}` needs the One Plan Summary Stats sheet. Load it in Step 2 → One "
-            "Plan workbook, or load the One Plan Demo."
+            f"`{spec.name}` needs the One Plan Summary Stats sheet. Load it in Load data → One "
+            "Plan workbook, or load the One Plan demo."
         )
     if spec.name in (
         "criteria_failure_ranking",
@@ -327,7 +402,7 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
     if spec.data_kind == "paired" and st.session_state["paired_df"] is None:
         return (
             f"`{spec.name}` needs paired upstream/downstream (or baseline/current) data. "
-            "Upload a paired file in Step 2, run Step 3 → Auto-Pair, or load the NPS-FM Demo."
+            "Upload a paired file under Load data, run Check data → Auto-Pair, or load the NPS-FM demo."
         )
     if spec.name == "trend_forest_plot":
         ci = [cfg.columns.get(k) for k in ("trend_lci", "trend_uci")]
@@ -344,7 +419,7 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
         if str(inds[0]) not in cfg.band_thresholds:
             return (
                 f"No band thresholds configured for `{inds[0]}`. Add `band_thresholds` "
-                "(and optionally `bottom_lines`) for it to the config in Step 1."
+                "(and optionally `bottom_lines`) for it to the config under Settings."
             )
     if spec.name in ("grade_transition_heatmap", "grade_shift_strip"):
         per_c = cfg.columns.get("period")
@@ -358,7 +433,7 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             return (
                 f"`{spec.name}` needs pre-computed trend results (e.g. a trend confidence "
                 "or slope column), which the active dataset does not contain. Merge a trend "
-                "file in Step 2 or map the trend columns in Step 1."
+                "file under Load data or map the trend columns under Settings."
             )
     return None
 
@@ -390,11 +465,169 @@ def _save_category_order(cfg: stp.Config, key: str, order: list[str] | None) -> 
     st.session_state["config_dict"] = updated
 
 
-def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
-    """Step 4 "Results to include": statuses counted and flow-limited results.
+ISSUE_TEXT = {
+    "pass_flag_mismatch": "Pass / fail does not match the statistic and limit",
+    "insufficient_with_result": "Insufficient data, but a pass / fail is filled in (not counted)",
+    "result_without_statistic": "Pass / fail with no statistic",
+    "out_of_range": "Value outside the plausible range",
+    "zero_value": "Zero where zero is not plausible",
+    "sentinel_value": "Placeholder value (e.g. -99)",
+    "repeated_extreme": "Same maximum at many sites (possible cap or placeholder)",
+    "years_exceed_window": "More sample years than the period allows",
+    "months_exceed_samples": "More sampled months than samples",
+    "years_exceed_months": "More sample years than sampled months",
+    "missing_indicator": "Blank indicator code",
+    "untrimmed_text": "Extra spaces in a name or label",
+    "shared_label": "One label used for several criteria",
+}
+SEVERITY_ICON = {"error": "🔴", "warning": "🟠", "info": "🔵"}
 
-    Saved to ``config_dict["result_filter"]`` so every plot and table (Steps 4-7) and
-    the downloaded config use the same selection.
+
+def _health_checks(df: pd.DataFrame, cfg: stp.Config) -> dict[str, Any]:
+    """Run the row-level checks once per dataset (cached in session state)."""
+    raw = st.session_state.get("raw_df")
+    src = raw if raw is not None and len(raw) == len(df) else df
+    dis = st.session_state.get("discharge_df")
+    sig = (id(src), len(src), id(dis), cfg.name, json.dumps(cfg.result_filter, default=str))
+    cached = st.session_state.get("health_cache")
+    if cached and cached.get("sig") == sig:
+        return cached
+    out: dict[str, Any] = {"sig": sig, "errors": []}
+    try:
+        out["issues"] = stp.transform.find_data_issues(src, config=cfg)
+    except Exception as exc:  # pragma: no cover - shown to the user
+        out["issues"] = None
+        out["errors"].append(f"Row checks could not run: {exc}")
+    out["discharge"] = None
+    if dis is not None:
+        try:
+            out["discharge"] = stp.transform.find_discharge_issues(dis, config=cfg)
+        except Exception as exc:  # pragma: no cover
+            out["errors"].append(f"Discharge checks could not run: {exc}")
+    st.session_state["health_cache"] = out
+    return out
+
+
+def _render_issue_list(issues: pd.DataFrame | None, title: str) -> None:
+    if issues is None:
+        return
+    if issues.empty:
+        st.success(f"{title}: no issues found.")
+        return
+    st.markdown(f"**{title}**")
+    summary = stp.transform.summarise_data_issues(issues)
+    for _, row in summary.iterrows():
+        icon = SEVERITY_ICON.get(str(row["Severity"]), "•")
+        text = ISSUE_TEXT.get(str(row["Issue"]), str(row["Issue"]).replace("_", " "))
+        with st.expander(f"{icon} {int(row['Rows'])} × {text}"):
+            rows = issues[issues["Issue"] == row["Issue"]]
+            cols = [c for c in ("Site", "Attribute", "Period", "Value", "Detail") if c in rows]
+            st.dataframe(rows[cols].astype({"Value": str}), width="stretch", hide_index=True)
+
+
+def _render_health_summary(df: pd.DataFrame, cfg: stp.Config) -> None:
+    """Top of "Check data": what is loaded, what counts, and anything to review."""
+    site_col = cfg.columns.get("site_id")
+    zone_col = cfg.columns.get("zone")
+    per_col = cfg.columns.get("period")
+    counted = stp.transform.select_results(df, config=cfg)
+    m = st.columns(4)
+    m[0].metric("Results", f"{len(df):,}")
+    if site_col in df.columns:
+        m[1].metric("Sites", f"{df[site_col].nunique():,}")
+    if per_col in df.columns:
+        m[2].metric("Periods", f"{df[per_col].nunique():,}")
+    m[3].metric(
+        "Counted",
+        f"{len(counted):,}",
+        help=stp.transform.describe_result_selection(config=cfg, df=df),
+    )
+
+    notes: list[str] = []
+    if zone_col in df.columns:
+        label = cfg.unassigned_label
+        blank = df[zone_col].isna() | (df[zone_col].astype(str).str.strip() == "")
+        if label:
+            blank |= df[zone_col].astype(str) == label
+        if blank.any() and site_col in df.columns:
+            n_sites = df.loc[blank, site_col].nunique()
+            where = f"labelled “{label}”" if label else "left out of FMU summaries"
+            notes.append(f"{n_sites} site(s) have no {zone_col.split('.')[0]} ({where}).")
+    flow_mask = stp.transform.flow_limited_mask(df, config=cfg)
+    flow_n = int(flow_mask.sum())
+    if flow_n:
+        notes.append(
+            f"{flow_n:,} results have an insufficient flow record — see “Results to include” below."
+        )
+    for n in notes:
+        st.markdown(f"- {n}")
+
+    checks = _health_checks(df, cfg)
+    for err in checks["errors"]:
+        st.warning(err)
+    _render_issue_list(checks.get("issues"), "Results sheet")
+    if st.session_state.get("discharge_df") is not None:
+        _render_issue_list(checks.get("discharge"), "Discharge sheet")
+    issues = checks.get("issues")
+    if issues is not None and not issues.empty:
+        _download_button(
+            "Download all issues (.csv)",
+            data=issues.to_csv(index=False),
+            file_name="data_issues.csv",
+            mime="text/csv",
+        )
+
+
+PARAM_LABELS = {
+    "fmu": "FMU",
+    "fmu_name": "FMU",
+    "top_n": "Number of items to list",
+    "site_name": "Site",
+    "normalize": "Show as percentages",
+    "horizontal": "Horizontal bars",
+    "hatch": "Hatch patterns (for greyscale printing)",
+    "max_rows": "Most rows to show",
+    "max_attributes": "Most criteria to draw",
+    "consistent_sites": "Compare the same sites only",
+    "measure": "Measure",
+    "mode": "Layout",
+    "ncols": "Columns of panels",
+    "show_interim": "Show results not counted",
+    "label_sites": "Label sites",
+    "basemap": "Web basemap",
+}
+
+
+def _param_label(name: str) -> str:
+    """Readable label for a chart parameter, e.g. ``top_n`` -> "Number of items to list"."""
+    if name in PARAM_LABELS:
+        return PARAM_LABELS[name]
+    text = name.replace("_", " ").strip()
+    return text[:1].upper() + text[1:]
+
+
+def _render_context_bar(df: pd.DataFrame, cfg: stp.Config) -> None:
+    """One line: what is loaded and which results count (set under Check data)."""
+    per_col = cfg.columns.get("period")
+    periods = (
+        ", ".join(sorted(df[per_col].dropna().astype(str).unique())[-3:])
+        if per_col in df.columns
+        else "—"
+    )
+    counted = stp.transform.describe_result_selection(config=cfg, df=df)
+    st.markdown(
+        f"<div class='stp-context'><b>{len(df):,}</b> results · periods {_html.escape(periods)}"
+        f" · counting <b>{_html.escape(counted)}</b> "
+        "<span style='opacity:.7'>(change under 2. Check data)</span></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_result_selection(df: pd.DataFrame, cfg: stp.Config, *, expanded: bool = False) -> None:
+    """ "Check data" → "Results to include": statuses counted and flow-limited results.
+
+    Saved to ``config_dict["result_filter"]`` so every chart, table and report and the
+    downloaded settings use the same selection.
     """
     from stplot.transform.status import DATA_STATUS_LEVELS, FLOW_LIMITED_OPTIONS
 
@@ -403,7 +636,7 @@ def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
     has_status = bool(status_col and status_col in df.columns)
     has_flow = bool(flow_col and flow_col in df.columns)
     rf = dict(cfg.result_filter or {})
-    with st.expander("Results to include (statuses counted, flow-limited results)", expanded=False):
+    with st.expander("Results to include in % met", expanded=expanded):
         if not has_status and not has_flow:
             st.caption(
                 f"The data has no data-status column (`{status_col}`) or flow column "
@@ -411,10 +644,9 @@ def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
             )
             return
         st.caption(
-            "Applies to every chart and table (`select_results`, `count_statuses=` / "
-            "`flow_limited=`). The status comes from sample numbers "
-            f"(`{status_col}`); the flow column (`{flow_col}`) says whether the flow record "
-            "was sufficient."
+            "Applies to every chart, table and report (`select_results`). The status "
+            f"(Final / Interim / Insufficient) comes from the number of samples (`{status_col}`); "
+            f"`{flow_col}` says whether the flow record was long enough."
         )
         r1, r2 = st.columns(2)
         current = rf.get("count_statuses") or []
@@ -423,8 +655,8 @@ def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
             list(DATA_STATUS_LEVELS),
             default=[v for v in current if v in DATA_STATUS_LEVELS],
             disabled=not has_status,
-            help="Empty = count every result. The One Plan preset counts Final only.",
-            key="rf_statuses",
+            help="Leave empty to count every result. One Plan counts Final results.",
+            key=f"rf_statuses_{cfg.name}",
         )
         flow_labels = {
             "count": "Count them (keep their status)",
@@ -438,7 +670,7 @@ def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
             index=list(FLOW_LIMITED_OPTIONS).index(fl_now) if fl_now in FLOW_LIMITED_OPTIONS else 0,
             format_func=lambda k: flow_labels[k],
             disabled=not has_flow,
-            key="rf_flow",
+            key=f"rf_flow_{cfg.name}",
         )
         if has_flow:
             lim_mask = stp.transform.flow_limited_mask(df, config=cfg)
@@ -462,7 +694,7 @@ def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
     st.subheader("Display Order (`ordered_levels`)")
     st.caption(
         "Every plot lists bars, rows, facets and periods in this order. Saving writes "
-        "`category_orders` into the active config (download it from Step 1). Sites with no "
+        "`category_orders` into the active config (download it from Settings). Sites with no "
         "saved order follow the config's `site_order` column (One Plan: upstream to "
         "downstream) when the data has it."
     )
@@ -475,7 +707,7 @@ def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
     )
     candidates = _order_kind_columns(df, cfg, kind)
     if not candidates:
-        st.info("No mapped column for this kind is in the data. Map one in Step 1.")
+        st.info("No mapped column for this kind is in the data. Map one under Settings.")
         return
     col = st.selectbox("Column", candidates, key=f"ord_col_{kind}")
     scope = st.radio(
@@ -845,62 +1077,100 @@ def _render_output(out: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 # Sidebar Navigation & Quick Actions
 # ---------------------------------------------------------------------------
+MODES = {"One Plan compliance": "horizons_one_plan", "NPS-FM state & trends": "npsfm_lawa"}
+PAGES = ["1. Load data", "2. Check data", "3. Explore", "4. Report", "Settings"]
+SUBPAGES = {
+    "3. Explore": ["Charts & maps", "Tables"],
+    "4. Report": ["Word & HTML report", "Batch export (ZIP)"],
+}
+# Page (and sub-page) -> the step block that draws it.
+STEP_OF = {
+    ("1. Load data", None): "2. Data & Merging",
+    ("2. Check data", None): "3. QA & Prep",
+    ("3. Explore", "Charts & maps"): "4. Plots & Maps",
+    ("3. Explore", "Tables"): "5. Summary Tables",
+    ("4. Report", "Word & HTML report"): "6. Word & HTML Report",
+    ("4. Report", "Batch export (ZIP)"): "7. Batch Export (ZIP)",
+    ("Settings", None): "1. Config",
+}
+
+
+def _is_one_plan() -> bool:
+    return st.session_state["preset_name"] == "horizons_one_plan"
+
+
 with st.sidebar:
-    st.title("📊 stplot Studio")
-    st.caption(f"v{stp.__version__} · Runs 100% locally in your browser")
+    st.title("💧 stplot Studio")
+    st.caption(f"Water quality state & compliance reporting · v{stp.__version__}")
 
-    step = st.radio(
-        "Workflow",
-        [
-            "1. Config",
-            "2. Data & Merging",
-            "3. QA & Prep",
-            "4. Plots & Maps",
-            "5. Summary Tables",
-            "6. Word & HTML Report",
-            "7. Batch Export (ZIP)",
-        ],
+    mode_names = list(MODES)
+    current_mode = next((m for m, p in MODES.items() if p == st.session_state["preset_name"]), None)
+    mode = st.radio(
+        "Assessment",
+        mode_names,
+        index=mode_names.index(current_mode) if current_mode else 1,
+        help="Sets the column names, charts, wording and report template.",
     )
+    if current_mode is not None and MODES[mode] != st.session_state["preset_name"]:
+        st.session_state["preset_name"] = MODES[mode]
+        st.session_state["config_dict"] = None
+        st.rerun()
+    if current_mode is None:
+        st.caption(f"Custom settings: `{st.session_state['preset_name']}`")
 
-    st.divider()
-    st.subheader("Quick Start Examples")
-    c1, c2 = st.columns(2)
-    if c1.button("NPS-FM Demo", width="stretch"):
-        _load_example("npsfm_lawa")
-        st.success("Loaded NPS-FM demo data & config!")
-    if c2.button("One Plan Demo", width="stretch"):
-        _load_example("horizons_one_plan")
-        st.success("Loaded One Plan demo data & config!")
+    page = st.radio("Steps", PAGES, key="page")
 
     st.divider()
     work_df = st.session_state["work_df"]
-    if work_df is not None:
-        st.metric("Active rows", f"{len(work_df):,}")
+    if work_df is None:
+        st.caption("No data loaded yet.")
+    else:
+        st.caption(f"**{len(work_df):,}** results loaded")
+    if st.button("Load demo data", width="stretch", help="Synthetic example data"):
+        _load_example(MODES[mode])
+        st.success("Demo data loaded.")
     st.caption(
         f"Report basket: **{len(st.session_state['report_figures'])}** figures · "
         f"**{len(st.session_state['report_tables'])}** tables"
     )
-    if st.button("Reset Session", width="stretch"):
+    st.toggle(
+        "Show Python function names",
+        key="show_code",
+        help="Show which stplot function each button and chart uses.",
+    )
+    if st.button("Start over", width="stretch"):
         for k in list(st.session_state.keys()):
             del st.session_state[k]
         st.rerun()
+
+
+st.header(page.split(". ", 1)[-1])
+sub_page = None
+if page in SUBPAGES:
+    sub_page = st.radio(
+        "Section",
+        SUBPAGES[page],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"sub_{page}",
+    )
+step = STEP_OF[(page, sub_page)]
 
 
 # ---------------------------------------------------------------------------
 # STEP 1: CONFIG
 # ---------------------------------------------------------------------------
 if step == "1. Config":
-    st.header("1. Configuration & Presets")
-    st.info(
-        "Everything runs privately in your browser via WebAssembly (Pyodide). "
-        "No files or results are uploaded to any external server."
+    st.caption(
+        "Column names, labels, colours and display settings. The assessment chosen in "
+        "the sidebar sets these; change them here only if your files use other columns."
     )
 
     presets = stp.list_presets()
     col_a, col_b = st.columns([1, 1])
     with col_a:
         chosen_preset = st.selectbox(
-            "Built-in preset",
+            "Settings preset",
             presets,
             index=presets.index(st.session_state["preset_name"])
             if st.session_state["preset_name"] in presets
@@ -1019,20 +1289,19 @@ if step == "1. Config":
 # STEP 2: DATA & MERGING
 # ---------------------------------------------------------------------------
 elif step == "2. Data & Merging":
-    st.header("2. Upload Data, Merge Files & Spatial References")
     cfg = _get_config()
 
-    load_mode = st.radio(
-        "Primary results upload mode",
-        [
-            "Single results file (CSV / Excel / Parquet)",
-            "Separate State + Trend files (merge_state_and_trends)",
-            "Multiple historical period files (merge_period_files / combine_period_dataframes)",
-        ],
-        horizontal=True,
-    )
+    st.caption("Everything runs in your browser: files are never uploaded to a server.")
+    load_options = [
+        "One results file (CSV / Excel / Parquet)",
+        "Separate state and trend files",
+        "Several period files to combine",
+    ]
+    if _is_one_plan():
+        load_options.insert(0, "One Plan workbook(s)")
+    load_mode = st.radio("What are you loading?", load_options, horizontal=True)
 
-    if load_mode.startswith("Single"):
+    if load_mode.startswith("One results"):
         up = st.file_uploader("Upload results file", type=["csv", "xlsx", "xls", "parquet"])
         sheet = st.text_input("Excel sheet name or index (if Excel)", value="0")
         if up is not None and st.button("Load Results File", type="primary"):
@@ -1080,7 +1349,7 @@ elif step == "2. Data & Merging":
             except Exception as exc:
                 st.error(f"Merge failed: {exc}")
 
-    else:
+    elif load_mode.startswith("Several"):
         ups = st.file_uploader(
             "Upload 2+ historical period files (e.g. One Plan 2015-2020.xlsx, 2020-2025.xlsx)",
             type=["csv", "xlsx", "xls", "parquet"],
@@ -1110,23 +1379,20 @@ elif step == "2. Data & Merging":
                 except Exception as exc:
                     st.error(f"Period merge failed: {exc}")
 
-    with st.expander("One Plan workbook: all sheets (`read_one_plan_workbook`)"):
+    if load_mode.startswith("One Plan workbook"):
         st.caption(
-            "Reads the One Plan sheets of Horizons State workbooks: **One Plan** (results), "
-            "**One Plan - Discharge** (`discharge_effect_chart`) and **Summary Stats - All "
-            "Sites** (`summary_stats_range_plot`, `pivot_summary_stats`). The **NOF** sheet "
-            "is for NPS-FM assessments and is not read here. Sites with no FMU are labelled "
-            "from the config's `unassigned_label`. Each file's period is "
-            "filled in from its name (e.g. `..._2020_2025.xlsx`); edit it below to set or "
-            "override it. Several files are stacked."
+            "Drop in one or more Horizons State workbooks. The results, discharge and "
+            "summary-statistics sheets are read, and each file's period is taken from its "
+            "name (e.g. `..._2020_2025.xlsx`). Several files are combined."
         )
         up_wb = st.file_uploader(
             "One Plan workbook(s)", type=["xlsx", "xls"], accept_multiple_files=True
         )
-        wb0, wb1, wb2 = st.columns(3)
-        state_sheet = wb0.text_input("Results sheet", value="One Plan")
-        dis_sheet = wb1.text_input("Discharge sheet", value="One Plan - Discharge")
-        stats_sheet = wb2.text_input("Summary stats sheet", value="Summary Stats - All Sites")
+        with st.expander("Sheet names (change only if your workbook uses other names)"):
+            wb0, wb1, wb2 = st.columns(3)
+            state_sheet = wb0.text_input("Results sheet", value="One Plan")
+            dis_sheet = wb1.text_input("Discharge sheet", value="One Plan - Discharge")
+            stats_sheet = wb2.text_input("Summary stats sheet", value="Summary Stats - All Sites")
         use_state = st.checkbox(
             "Use the results sheet as the active dataset", value=True, key="wb_use_state"
         )
@@ -1162,7 +1428,7 @@ elif step == "2. Data & Merging":
         ]
         if missing_periods:
             st.warning(f"Enter a period for: {', '.join(missing_periods)}")
-        if up_wb and st.button("Load Workbook Sheets", disabled=bool(missing_periods)):
+        if up_wb and st.button("Load workbooks", type="primary", disabled=bool(missing_periods)):
             import tempfile
             import warnings as _warnings
 
@@ -1202,7 +1468,7 @@ elif step == "2. Data & Merging":
                         st.session_state["work_df"] = wb["state"].copy()
                         loaded.append(f"{state_sheet}: {len(wb['state']):,} rows (active)")
                     if loaded:
-                        st.success("Loaded " + "; ".join(loaded))
+                        st.success("Loaded " + "; ".join(loaded) + ". Next: **2. Check data**.")
                 except Exception as exc:
                     st.error(f"Could not read the workbook(s): {exc}")
         dis_df_cur = st.session_state.get("discharge_df")
@@ -1235,7 +1501,7 @@ elif step == "2. Data & Merging":
                     st.error(str(exc))
 
     st.divider()
-    st.subheader("Optional Auxiliary Files")
+    st.subheader("Optional extra files")
     ac1, ac2, ac3, ac4 = st.columns(4)
     with ac1:
         up_geo = st.file_uploader(
@@ -1273,16 +1539,28 @@ elif step == "2. Data & Merging":
 # STEP 3: QA & PREP
 # ---------------------------------------------------------------------------
 elif step == "3. QA & Prep":
-    st.header("3. Pre-Flight QA, Filtering & Transformations")
     cfg = _get_config()
     df = st.session_state["work_df"]
     if df is None:
-        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.info(
+            "Load your data under **1. Load data** (or click **Load demo data** in the sidebar) to start."
+        )
         st.stop()
+
+    st.caption("Checks run automatically on the data as loaded.")
+    _render_health_summary(df, cfg)
+    _render_result_selection(df, cfg, expanded=_is_one_plan())
+    cfg = _get_config()
+
+    st.subheader("Data preparation tools")
+    st.caption(
+        "Optional: filter, assign zones, derive columns and set the display order. "
+        "Most One Plan workbooks need none of these."
+    )
 
     t1, t2, t3, t4, t5 = st.tabs(
         [
-            "QA Audit & Split",
+            "Status & checks",
             "Filter & Clean",
             "Zones & Overrides",
             "Derive & Reshape",
@@ -1291,7 +1569,7 @@ elif step == "3. QA & Prep":
     )
 
     with t1:
-        if st.button("Run Pre-Flight QA Audit (`audit_results_data`)", type="primary"):
+        if st.button("Run column & coverage audit (`audit_results_data`)"):
             report = stp.transform.audit_results_data(df, config=cfg)
             st.table(report.to_dataframe())
             if report.warnings:
@@ -1349,62 +1627,6 @@ elif step == "3. QA & Prep":
             if st.button("Add DataStatus Column (`add_data_status`)"):
                 st.session_state["work_df"] = stp.transform.add_data_status(df, config=cfg)
                 st.success("Added `DataStatus` (Final / Interim / Insufficient).")
-
-        st.subheader("Row-Level Data Checks (`find_data_issues`)")
-        st.caption(
-            "Pass flag vs statistic and limit, plausible ranges, over-range placeholder "
-            "values, sample years longer than the period, Insufficient rows with results, "
-            "untrimmed text and shared labels. Runs on the data as loaded."
-        )
-        if st.button("Find Data Issues"):
-            raw = st.session_state.get("raw_df")
-            src = raw if raw is not None else df
-            try:
-                issues = stp.transform.find_data_issues(src, config=cfg)
-                st.session_state["data_issues"] = issues
-            except Exception as exc:
-                st.error(str(exc))
-        issues_df = st.session_state.get("data_issues")
-        if issues_df is not None:
-            if issues_df.empty:
-                st.success("No row-level issues found.")
-            else:
-                st.dataframe(stp.transform.summarise_data_issues(issues_df), width="stretch")
-                st.dataframe(issues_df.astype({"Value": str}), width="stretch", height=260)
-                _download_button(
-                    "Download issues (.csv)",
-                    data=issues_df.to_csv(index=False),
-                    file_name="data_issues.csv",
-                    mime="text/csv",
-                )
-
-        dis_qa = st.session_state.get("discharge_df")
-        if dis_qa is not None:
-            st.subheader("Discharge Sheet Checks (`find_discharge_issues`)")
-            st.caption(
-                "Each discharge's statistic against its consent limit (strictly below "
-                "passes), Insufficient rows with a result and results with no statistic."
-            )
-            if st.button("Check Discharge Sheet"):
-                try:
-                    st.session_state["discharge_issues"] = stp.transform.find_discharge_issues(
-                        dis_qa, config=cfg
-                    )
-                except Exception as exc:
-                    st.error(str(exc))
-            dis_issues = st.session_state.get("discharge_issues")
-            if dis_issues is not None:
-                if dis_issues.empty:
-                    st.success("No discharge issues found.")
-                else:
-                    st.dataframe(stp.transform.summarise_data_issues(dis_issues), width="stretch")
-                    st.dataframe(dis_issues.astype({"Value": str}), width="stretch", height=220)
-                    _download_button(
-                        "Download discharge issues (.csv)",
-                        data=dis_issues.to_csv(index=False),
-                        file_name="discharge_issues.csv",
-                        mime="text/csv",
-                    )
 
         frames = {"Main results": df}
         for key, name in (("discharge_df", "Discharge"), ("stats_df", "Summary stats")):
@@ -1549,7 +1771,7 @@ elif step == "3. QA & Prep":
             )
             if st.button("Run Lookup Join"):
                 if st.session_state["lookup_df"] is None:
-                    st.error("Upload a Zone Lookup Table in Step 2 first.")
+                    st.error("Upload a Zone Lookup Table under Load data first.")
                 else:
                     try:
                         st.session_state["work_df"] = stp.transform.assign_zones(
@@ -1563,7 +1785,9 @@ elif step == "3. QA & Prep":
             snap = st.checkbox("Snap unmatched sites to nearest boundary", value=True)
             if st.button("Run Spatial Join"):
                 if st.session_state["boundary_gdf"] is None:
-                    st.error("Upload a Spatial Boundary in Step 2 (or load NPS-FM Demo) first.")
+                    st.error(
+                        "Upload a Spatial Boundary under Load data (or load the NPS-FM demo) first."
+                    )
                 else:
                     try:
                         st.session_state["work_df"] = stp.transform.assign_zones_spatial(
@@ -1661,7 +1885,7 @@ elif step == "3. QA & Prep":
                 paired = stp.transform.pair_upstream_downstream(df, config=cfg)
                 st.session_state["paired_df"] = paired
                 st.success(
-                    f"Paired {len(paired):,} upstream/downstream records (available in Step 4 Discharges)."
+                    f"Paired {len(paired):,} upstream/downstream records (available under Explore → Discharges)."
                 )
                 st.dataframe(paired.head(20), width="stretch")
             except Exception as exc:
@@ -1696,55 +1920,38 @@ elif step == "3. QA & Prep":
 # STEP 4: PLOTS, MAPS & INFOGRAPHICS
 # ---------------------------------------------------------------------------
 elif step == "4. Plots & Maps":
-    st.header("4. Templated Plots, Maps & Infographics")
     cfg = _get_config()
     df = st.session_state["work_df"]
     if df is None:
-        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.info(
+            "Load your data under **1. Load data** (or click **Load demo data** in the sidebar) to start."
+        )
         st.stop()
 
-    # Dedicated Plotly PNG capture bridge (populated automatically by postMessage from Plotly.toImage)
-    with st.expander(
-        "📸 Plotly PNG Capture Bridge (auto-receives captured Plotly charts for Word)",
-        expanded=False,
-    ):
-        plotly_png_up = st.file_uploader(
-            "Plotly PNG Capture Bridge",
-            type=["png"],
-            key=f"plotly_png_bridge_{st.session_state['plotly_capture_seq']}",
-            help="Automatically populated when you click 'Capture PNG to Word Report Basket' on any Plotly chart, or drag a PNG here manually.",
-        )
-        if plotly_png_up is not None:
-            meta = st.session_state.get("last_plotly_meta") or {
-                "slot": "plotly_fig",
-                "title": plotly_png_up.name,
-                "caption": f"Interactive chart: {plotly_png_up.name}",
-            }
-            _add_figure_to_basket(
-                {
-                    "slot": meta["slot"],
-                    "title": meta["title"],
-                    "caption": meta["caption"],
-                    "png_bytes": plotly_png_up.getvalue(),
-                    "kind": "plotly",
-                }
-            )
-            st.session_state["plotly_capture_seq"] += 1
-            st.success(f"Added Plotly PNG '{meta['title']}' to Word Report Basket!")
-            st.rerun()
-
-    _render_result_selection(df, cfg)
-    cfg = _get_config()
+    _render_context_bar(df, cfg)
 
     cat_col, plot_col = st.columns([1, 2])
-    sel_cat = cat_col.selectbox("Category", categories())
-    cat_specs = specs_by_category(sel_cat)
-    spec_labels = {s.name: f"{s.label} [{s.backend}]" for s in cat_specs}
+    recommended = recommended_specs(st.session_state["preset_name"])
+    cat_options = ([RECOMMENDED_CATEGORY] if recommended else []) + categories()
+    sel_cat = cat_col.selectbox(
+        "Chart group",
+        cat_options,
+        key=f"chart_group_{st.session_state['preset_name']}",
+        help="“Recommended” lists the charts most used for this assessment.",
+    )
+    cat_specs = recommended if sel_cat == RECOMMENDED_CATEGORY else specs_by_category(sel_cat)
+    kind = {"plotly": "interactive", "folium": "interactive map"}
+    spec_labels = {
+        s.name: s.label + (f" ({kind[s.backend]})" if s.backend in kind else "") for s in cat_specs
+    }
     sel_name = plot_col.selectbox(
-        "Plot template", list(spec_labels.keys()), format_func=lambda k: spec_labels[k]
+        "Chart", list(spec_labels.keys()), format_func=lambda k: spec_labels[k]
     )
     spec = PLOT_SPECS[sel_name]
-    st.caption(f"**`stplot.plots.{spec.name}`** — {spec.description}")
+    st.caption(
+        (f"`stplot.plots.{spec.name}` — " if st.session_state.get("show_code") else "")
+        + spec.description
+    )
 
     # Pick source DataFrame based on data_kind
     plot_df = df
@@ -1774,7 +1981,7 @@ elif step == "4. Plots & Maps":
         # (values, bands, rankings) is only meaningful for a single indicator at a time.
         default_ind_idx = 0 if groups_by_indicator(spec) or len(ind_opts) < 2 else 1
         pick_ind = sc1.selectbox(
-            "Slice by Indicator",
+            "Indicator",
             ind_opts,
             index=default_ind_idx,
             key=f"slice_ind_{spec.name}",
@@ -1833,7 +2040,7 @@ elif step == "4. Plots & Maps":
         per_opts = ["(All)"] + sorted(plot_df[per_col].dropna().astype(str).unique().tolist())
         default_per_idx = len(per_opts) - 1 if len(per_opts) > 1 else 0
         pick_per = sc2.selectbox(
-            "Slice by Period (optional)",
+            "Period",
             per_opts,
             index=default_per_idx,
             key=f"slice_per_{spec.name}",
@@ -1868,8 +2075,8 @@ elif step == "4. Plots & Maps":
         else {}
     )
     if spec.col_params:
-        st.subheader("Column Mapping")
-        p_cols = st.columns(min(3, len(spec.col_params)))
+        col_box = st.expander("Columns used (filled in from the settings)", expanded=False)
+        p_cols = col_box.columns(min(3, len(spec.col_params)))
         for idx, cp in enumerate(spec.col_params):
             fn_default = fn_params[cp.param].default if cp.param in fn_params else None
             default_col = suggest_column(cp, avail_cols, dict(cfg.columns), fn_default)
@@ -1899,12 +2106,20 @@ elif step == "4. Plots & Maps":
         ex_cols = st.columns(min(3, len(spec.extra_params)))
         for idx, (ek, ev) in enumerate(spec.extra_params.items()):
             box = ex_cols[idx % len(ex_cols)]
+            nice = _param_label(ek)
+            p_help = f"Function parameter `{ek}`"
             if isinstance(ev, bool):
-                kwargs[ek] = box.checkbox(ek, value=ev, key=f"ex_{spec.name}_{ek}")
+                kwargs[ek] = box.checkbox(nice, value=ev, key=f"ex_{spec.name}_{ek}", help=p_help)
             elif isinstance(ev, int):
-                kwargs[ek] = int(box.number_input(ek, value=ev, step=1, key=f"ex_{spec.name}_{ek}"))
+                kwargs[ek] = int(
+                    box.number_input(
+                        nice, value=ev, step=1, key=f"ex_{spec.name}_{ek}", help=p_help
+                    )
+                )
             elif isinstance(ev, float):
-                kwargs[ek] = float(box.number_input(ek, value=ev, key=f"ex_{spec.name}_{ek}"))
+                kwargs[ek] = float(
+                    box.number_input(nice, value=ev, key=f"ex_{spec.name}_{ek}", help=p_help)
+                )
             else:
                 default_ev = str(ev)
                 fill_key = {"analyte": "stats_analyte", "catchment": "catchment", "fmu": "zone"}
@@ -1921,9 +2136,10 @@ elif step == "4. Plots & Maps":
                     if z_c in plot_df.columns and not plot_df.empty:
                         default_ev = str(plot_df[z_c].iloc[0])
                 kwargs[ek] = box.text_input(
-                    ek,
+                    nice,
                     value=default_ev,
                     key=f"ex_{spec.name}_{ek}_{picked_site or ''}",
+                    help=p_help,
                 )
 
     annot: dict[str, Any] = {}
@@ -2125,7 +2341,7 @@ elif step == "4. Plots & Maps":
         else:
             st.warning(f"Zone/FMU column `{z_col_s}` not found in the data.")
 
-    with st.expander("Advanced parameters (JSON kwargs override for any function parameter)"):
+    with st.expander("Advanced: any other chart setting (JSON)"):
         adv_json = st.text_area(
             "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
         )
@@ -2216,7 +2432,7 @@ elif step == "4. Plots & Maps":
                 gdf = st.session_state["boundary_gdf"]
                 if gdf is None:
                     raise ValueError(
-                        "This map/poster requires a Spatial Boundary (upload in Step 2 or click NPS-FM Demo)."
+                        "This map/poster requires a Spatial Boundary (upload under Load data or load the NPS-FM demo)."
                     )
                 if spec.name == "publication_map":
                     result = fn(gdf, sites_df=plot_df, **kwargs)
@@ -2294,7 +2510,7 @@ elif step == "4. Plots & Maps":
         _render_output(last_out)
 
     st.divider()
-    with st.expander("🧩 Multi-Panel Subplot Composer (`ax=` Grid)", expanded=False):
+    with st.expander("Combine several charts into one figure", expanded=False):
         st.caption(
             "Compose any Matplotlib `stplot` templates that accept `ax=` into a single multi-panel figure."
         )
@@ -2500,16 +2716,47 @@ elif step == "4. Plots & Maps":
                 mp_added.add((mp_out["uid"], "word"))
                 st.rerun()
 
+    # Dedicated Plotly PNG capture bridge (populated automatically by postMessage from Plotly.toImage)
+    with st.expander(
+        "Interactive chart images for the Word report (filled in automatically)",
+        expanded=False,
+    ):
+        plotly_png_up = st.file_uploader(
+            "Plotly PNG Capture Bridge",
+            type=["png"],
+            key=f"plotly_png_bridge_{st.session_state['plotly_capture_seq']}",
+            help="Automatically populated when you click 'Capture PNG to Word Report Basket' on any Plotly chart, or drag a PNG here manually.",
+        )
+        if plotly_png_up is not None:
+            meta = st.session_state.get("last_plotly_meta") or {
+                "slot": "plotly_fig",
+                "title": plotly_png_up.name,
+                "caption": f"Interactive chart: {plotly_png_up.name}",
+            }
+            _add_figure_to_basket(
+                {
+                    "slot": meta["slot"],
+                    "title": meta["title"],
+                    "caption": meta["caption"],
+                    "png_bytes": plotly_png_up.getvalue(),
+                    "kind": "plotly",
+                }
+            )
+            st.session_state["plotly_capture_seq"] += 1
+            st.success(f"Added Plotly PNG '{meta['title']}' to Word Report Basket!")
+            st.rerun()
+
 
 # ---------------------------------------------------------------------------
 # STEP 5: SUMMARY TABLES
 # ---------------------------------------------------------------------------
 elif step == "5. Summary Tables":
-    st.header("5. Report Summary Tables & Site Selectors")
     cfg = _get_config()
     df = st.session_state["work_df"]
     if df is None:
-        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.info(
+            "Load your data under **1. Load data** (or click **Load demo data** in the sidebar) to start."
+        )
         st.stop()
 
     table_choice = st.selectbox(
@@ -2613,7 +2860,7 @@ elif step == "5. Summary Tables":
     elif table_choice == "pivot_summary_stats" and st.session_state.get("stats_df") is None:
         table_missing = (
             "`pivot_summary_stats` needs the One Plan summary-statistics sheet: load it in "
-            "Step 2 → One Plan workbook, or load the One Plan Demo."
+            "Load data → One Plan workbook, or load the One Plan demo."
         )
     elif table_choice in (
         "summarise_criteria_failures",
@@ -2739,7 +2986,6 @@ elif step == "5. Summary Tables":
 # STEP 6: WORD (.DOCX) & HTML COMPANION REPORT
 # ---------------------------------------------------------------------------
 elif step == "6. Word & HTML Report":
-    st.header("6. Automated Word (.docx) & Interactive HTML Companion Reports")
     cfg = _get_config()
 
     tpl_mode = st.radio(
@@ -2750,7 +2996,9 @@ elif step == "6. Word & HTML Report":
             "Minimal Starter Template",
             "Upload custom .docx template",
         ],
+        index=1 if _is_one_plan() else 0,
         horizontal=True,
+        key=f"tpl_mode_{st.session_state['preset_name']}",
     )
     custom_tpl = None
     if tpl_mode == "Upload custom .docx template":
@@ -2776,15 +3024,22 @@ elif step == "6. Word & HTML Report":
             mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
 
-    st.subheader("Report Metadata")
+    st.subheader("Report details")
     mc1, mc2, mc3 = st.columns(3)
-    rep_title = mc1.text_input("Report Title", value="Environmental State & Trends Report")
+    rep_title = mc1.text_input(
+        "Report Title",
+        value="One Plan Water Quality Compliance Report"
+        if _is_one_plan()
+        else "Environmental State & Trends Report",
+        key=f"rep_title_{st.session_state['preset_name']}",
+    )
     rep_region = mc2.text_input("Region / Council", value="Horizons Region")
     rep_period = mc3.text_input("Reporting Period", value="2020–2025")
     rep_author = st.text_input("Author / Team", value="Science & Innovation Team")
     rep_summary = st.text_area(
         "Executive Summary",
-        value="Generated using stplot Studio in-browser reporting workflow.",
+        value="",
+        placeholder="A few sentences summarising the main findings.",
         height=90,
     )
 
@@ -2852,7 +3107,7 @@ elif step == "6. Word & HTML Report":
                 st.rerun()
 
     include_fmu_chapters = st.checkbox(
-        "Populate per-FMU chapters (`fmus` Jinja loop from active dataset)", value=True
+        "Add a chapter for each FMU (`fmus` template loop)", value=True
     )
     res_c6 = cfg.columns.get("state_band")
     op_ready = (
@@ -3080,11 +3335,12 @@ elif step == "6. Word & HTML Report":
 # STEP 7: BATCH EXPORT (ZIP)
 # ---------------------------------------------------------------------------
 elif step == "7. Batch Export (ZIP)":
-    st.header("7. Batch Export by Group (`batch_export_by_group`)")
     cfg = _get_config()
     df = st.session_state["work_df"]
     if df is None:
-        st.warning("Upload data in Step 2 (or click a Demo button in the sidebar) first.")
+        st.info(
+            "Load your data under **1. Load data** (or click **Load demo data** in the sidebar) to start."
+        )
         st.stop()
 
     res_c7 = cfg.columns.get("state_band")

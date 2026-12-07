@@ -1,0 +1,14 @@
+# Look and feel of stplot Studio. Used by `streamlit run` (run from the webapp folder)
+# and passed to stlite by build.py for the browser build.
+
+[theme]
+base = "light"
+primaryColor = "#0f6e8c"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f2f6f8"
+textColor = "#1f2a33"
+font = "sans serif"
+
+[client]
+toolbarMode = "viewer"
+showErrorDetails = true

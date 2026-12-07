@@ -2,6 +2,21 @@
 
 `webapp/index.html` is a single, self-contained **serverless Streamlit (`stlite`)** web application that runs `stplot[all]` 100% locally inside your browser via WebAssembly (Pyodide). No data files ever leave your computer.
 
+## How it works
+1. **Choose the assessment** in the sidebar: *One Plan compliance* or *NPS-FM state & trends*.
+   This sets the column names, recommended charts, wording and report template.
+2. **Load data**: One Plan workbooks (all sheets, periods from file names), a single results
+   file, separate state and trend files, or several period files.
+3. **Check data**: checks run automatically and list anything to review (with the rows);
+   choose which results count towards % met. Optional data-preparation tools sit below.
+4. **Explore**: charts and maps ("Recommended" lists the most useful for the assessment) and
+   summary tables.
+5. **Report**: Word and HTML reports, and batch export.
+
+**Settings** holds the column mappings, labels and display settings. Turn on **Show Python
+function names** in the sidebar to see which `stplot` function each button and chart uses.
+The look is set in `webapp/.streamlit/config.toml` (also applied to the browser build).
+
 ## Features
 - **Zero-install browser workflow**: Upload CSV / Excel / Parquet results, separate State + Trend files, multiple historical period files, custom YAML/TOML configs, and spatial boundaries (GeoJSON / GeoPackage / zipped Shapefile).
 - **100% API coverage**: Exposes every public transform, QA audit, summary table, plot, infographic, map, and reporting helper in `stplot` (enforced by `tests/test_webapp_registry.py`).

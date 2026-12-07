@@ -63,6 +63,19 @@ def _safe_json(obj: object) -> str:
     return json.dumps(obj).replace("</", "<\\/")
 
 
+def streamlit_config() -> dict[str, object]:
+    """Flatten ``webapp/.streamlit/config.toml`` into stlite's ``streamlitConfig``."""
+    path = WEBAPP_DIR / ".streamlit" / "config.toml"
+    if not path.exists():
+        return {}
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    return {
+        f"{section}.{key}": value
+        for section, values in data.items()
+        for key, value in values.items()
+    }
+
+
 def build_html() -> str:
     """Assemble ``webapp/index.html`` from ``app.py``, ``registry.py``, and ``sample_data.py``."""
     app_src = (WEBAPP_DIR / "app.py").read_text(encoding="utf-8")
@@ -70,6 +83,7 @@ def build_html() -> str:
     sample_src = (WEBAPP_DIR / "sample_data.py").read_text(encoding="utf-8")
 
     mount_config = {
+        "streamlitConfig": streamlit_config(),
         "requirements": [],  # filled in at runtime (local wheel or PyPI fallback)
         "entrypoint": "streamlit_app.py",
         "files": {
