@@ -82,6 +82,12 @@ class Config:
     valid_ranges: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Placeholder / over-range values per indicator flagged by QA, e.g. {"Ecoli": [241960]}.
     sentinel_values: dict[str, list[float]] = field(default_factory=dict)
+    # Which results count as met / not met, e.g.
+    # {"count_statuses": ["Final"], "flow_limited": "count" | "interim" | "exclude"}.
+    # Empty = count every result (no filtering). See stplot.transform.select_results.
+    result_filter: dict[str, Any] = field(default_factory=dict)
+    # Group label for sites with no FMU / zone (e.g. "No FMU"); "" leaves them blank.
+    unassigned_label: str = ""
     theme: ThemeConfig = field(default_factory=ThemeConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
@@ -117,6 +123,8 @@ class Config:
                 str(k): [float(x) for x in (v or [])]
                 for k, v in data.get("sentinel_values", {}).items()
             },
+            result_filter=dict(data.get("result_filter") or {}),
+            unassigned_label=str(data.get("unassigned_label") or ""),
             theme=ThemeConfig.from_dict(data.get("theme", {})),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
@@ -167,6 +175,11 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **base.get("sentinel_values", {}),
             **override.get("sentinel_values", {}),
         },
+        "result_filter": {
+            **(base.get("result_filter") or {}),
+            **(override.get("result_filter") or {}),
+        },
+        "unassigned_label": override.get("unassigned_label", base.get("unassigned_label", "")),
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }

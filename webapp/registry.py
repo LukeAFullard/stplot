@@ -1054,7 +1054,9 @@ IO_REGISTRY: dict[str, str] = {
     "read_results": "Step 2 — Upload CSV / Excel / Parquet results",
     "merge_period_files": "Step 2 — Multi-period file uploader & merger",
     "read_spatial": "Step 2 — Upload GeoJSON / GeoPackage / Shapefile boundary",
-    "read_one_plan_workbook": "Step 2 — One Plan workbook: read all four sheets",
+    "read_one_plan_workbook": "Step 2 — One Plan workbook: read the One Plan sheets",
+    "restore_pass_flags": "Step 2 — Single-file uploads: 1.0 / 0.0 pass flags back to True / False",
+    "label_unassigned_sites": "Step 2 — One Plan workbook: label sites with no FMU (warns)",
 }
 
 TRANSFORM_REGISTRY: dict[str, str] = {
@@ -1095,6 +1097,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "mask_insufficient_results": "Step 3 — Blank results on Insufficient rows (One Plan demo)",
     "audit_status_vocabulary": "Step 3 — Compare status labels across sheets",
     "find_data_issues": "Step 3 — Row-level data checks",
+    "find_discharge_issues": "Step 3 — Discharge sheet checks (statistic vs consent limit)",
     "summarise_data_issues": "Step 3 — Data-issue counts",
     "infer_indicator_directions": "Step 3 — Directions inferred from BelowPasses",
     "disambiguate_labels": "Step 3 — Make shared criterion labels unique",
@@ -1110,6 +1113,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
     "site_order_template": "Step 3 — Display Order tab: download site order template",
     "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
+    "select_results": "Step 4 — Results to include (statuses counted, flow-limited results)",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
@@ -1154,6 +1158,12 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "reorder_index": "Helper used by summarise_by_group (Step 3 group summary).",
         "is_pass_fail_like": "Helper: plots detect boolean pass columns automatically.",
         "pass_fail_labels": "Helper: plots map boolean pass columns to Pass / Fail.",
+        "FLOW_LIMITED_OPTIONS": "Constant: count / interim / exclude choices for FlowOK False.",
+        "counts_results": "Decorator adding count_statuses / flow_limited to plots and tables.",
+        "describe_result_selection": "Helper: the 'Results counted' note under outputs.",
+        "flow_limited_mask": "Helper used by select_results and the flow-limited markers.",
+        "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
+        "result_status": "Helper used by select_results (status after the flow rule).",
     },
     "plots": {
         "FMU_FIGURES": "Constant: figure names drawn by export_one_plan_fmu_figures.",

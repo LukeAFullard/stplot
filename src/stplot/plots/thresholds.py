@@ -24,6 +24,7 @@ from stplot.config import (
 )
 from stplot.theme.mpl import format_log_axis, mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 
 def _resolve_thresholds(
@@ -57,6 +58,7 @@ def classify_band(value: float, thresholds: dict[str, tuple[float, float]]) -> s
     return None
 
 
+@counts_results
 def distance_to_threshold_plot(
     df: pd.DataFrame,
     *,

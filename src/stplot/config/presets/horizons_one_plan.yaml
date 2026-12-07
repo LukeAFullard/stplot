@@ -53,9 +53,22 @@ columns:
   stats_value: "value"
   stats_flag: "sample_flag"
 
+# Which results count towards "% met" in every chart and table. nOK sets the status
+# (Final / Interim / Insufficient, sample numbers only); FlowOK says whether the flow
+# record was sufficient. flow_limited: "count" (keep the status), "interim" (a Final
+# result with FlowOK False is treated as Interim) or "exclude" (left out).
+# Override per call with count_statuses=[...] / flow_limited="...".
+result_filter:
+  count_statuses: ["Final"]
+  flow_limited: "count"
+
+# Label for sites with no FMU / subzone (e.g. coastal beach sites) so they are kept.
+unassigned_label: "No FMU"
+
 # Data-sufficiency vocabulary (nOK). Current outputs use Final / Interim / Insufficient;
 # older outputs and the discharge sheet use OK / Insufficient data. Results whose flow
-# record was insufficient (FlowOK = False) still count as Final when nOK = "Final".
+# record was insufficient (FlowOK = False) keep their nOK status; result_filter
+# above decides how they count.
 status_values:
   final: ["Final", "OK"]
   interim: ["Interim"]

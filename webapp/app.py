@@ -390,6 +390,73 @@ def _save_category_order(cfg: stp.Config, key: str, order: list[str] | None) -> 
     st.session_state["config_dict"] = updated
 
 
+def _render_result_selection(df: pd.DataFrame, cfg: stp.Config) -> None:
+    """Step 4 "Results to include": statuses counted and flow-limited results.
+
+    Saved to ``config_dict["result_filter"]`` so every plot and table (Steps 4-7) and
+    the downloaded config use the same selection.
+    """
+    from stplot.transform.status import DATA_STATUS_LEVELS, FLOW_LIMITED_OPTIONS
+
+    status_col = cfg.columns.get("filter_ok")
+    flow_col = cfg.columns.get("flow_ok")
+    has_status = bool(status_col and status_col in df.columns)
+    has_flow = bool(flow_col and flow_col in df.columns)
+    rf = dict(cfg.result_filter or {})
+    with st.expander("Results to include (statuses counted, flow-limited results)", expanded=False):
+        if not has_status and not has_flow:
+            st.caption(
+                f"The data has no data-status column (`{status_col}`) or flow column "
+                f"(`{flow_col}`), so every result counts."
+            )
+            return
+        st.caption(
+            "Applies to every chart and table (`select_results`, `count_statuses=` / "
+            "`flow_limited=`). The status comes from sample numbers "
+            f"(`{status_col}`); the flow column (`{flow_col}`) says whether the flow record "
+            "was sufficient."
+        )
+        r1, r2 = st.columns(2)
+        current = rf.get("count_statuses") or []
+        statuses = r1.multiselect(
+            "Statuses counted",
+            list(DATA_STATUS_LEVELS),
+            default=[v for v in current if v in DATA_STATUS_LEVELS],
+            disabled=not has_status,
+            help="Empty = count every result. The One Plan preset counts Final only.",
+            key="rf_statuses",
+        )
+        flow_labels = {
+            "count": "Count them (keep their status)",
+            "interim": "Treat Final ones as Interim",
+            "exclude": "Exclude them",
+        }
+        fl_now = str(rf.get("flow_limited") or "count")
+        flow = r2.radio(
+            "Results with an insufficient flow record",
+            list(FLOW_LIMITED_OPTIONS),
+            index=list(FLOW_LIMITED_OPTIONS).index(fl_now) if fl_now in FLOW_LIMITED_OPTIONS else 0,
+            format_func=lambda k: flow_labels[k],
+            disabled=not has_flow,
+            key="rf_flow",
+        )
+        if has_flow:
+            lim_mask = stp.transform.flow_limited_mask(df, config=cfg)
+            n_lim = int(lim_mask.sum())
+            r2.caption(f"{n_lim:,} of {len(df):,} rows have an insufficient flow record.")
+        new = {"count_statuses": list(statuses), "flow_limited": flow}
+        if new != {"count_statuses": list(current), "flow_limited": fl_now}:
+            updated = st.session_state["config_dict"] or _config_to_dict(cfg)
+            updated["result_filter"] = new
+            st.session_state["config_dict"] = updated
+            st.rerun()
+        kept = stp.transform.select_results(df, config=cfg)
+        st.caption(
+            f"Counted: **{stp.transform.describe_result_selection(config=cfg, df=df)}** "
+            f"({len(kept):,} of {len(df):,} rows)."
+        )
+
+
 def _render_order_editor(df: pd.DataFrame, cfg: stp.Config) -> None:
     """Step 3 tab: set the display order of groups, indicators, sites and periods."""
     st.subheader("Display Order (`ordered_levels`)")
@@ -971,7 +1038,9 @@ elif step == "2. Data & Merging":
         if up is not None and st.button("Load Results File", type="primary"):
             try:
                 sheet_val: str | int = int(sheet) if sheet.isdigit() else sheet
-                df = _read_uploaded_table(up, sheet_name=sheet_val)
+                df = stp.io.restore_pass_flags(
+                    _read_uploaded_table(up, sheet_name=sheet_val), config=cfg
+                )
                 st.session_state["raw_df"] = df.copy()
                 st.session_state["work_df"] = df.copy()
                 st.success(f"Loaded {len(df):,} rows × {len(df.columns)} columns from {up.name}")
@@ -996,7 +1065,7 @@ elif step == "2. Data & Merging":
             and st.button("Merge State & Trends", type="primary")
         ):
             try:
-                s_df = _read_uploaded_table(up_state)
+                s_df = stp.io.restore_pass_flags(_read_uploaded_table(up_state), config=cfg)
                 t_df = _read_uploaded_table(up_trend)
                 merged = stp.transform.merge_state_and_trends(
                     s_df,
@@ -1043,9 +1112,11 @@ elif step == "2. Data & Merging":
 
     with st.expander("One Plan workbook: all sheets (`read_one_plan_workbook`)"):
         st.caption(
-            "Horizons State workbooks hold four sheets: **One Plan** (results), **One Plan - "
-            "Discharge** (`discharge_effect_chart`), **NOF** and **Summary Stats - All Sites** "
-            "(`summary_stats_range_plot`, `pivot_summary_stats`). Each file's period is "
+            "Reads the One Plan sheets of Horizons State workbooks: **One Plan** (results), "
+            "**One Plan - Discharge** (`discharge_effect_chart`) and **Summary Stats - All "
+            "Sites** (`summary_stats_range_plot`, `pivot_summary_stats`). The **NOF** sheet "
+            "is for NPS-FM assessments and is not read here. Sites with no FMU are labelled "
+            "from the config's `unassigned_label`. Each file's period is "
             "filled in from its name (e.g. `..._2020_2025.xlsx`); edit it below to set or "
             "override it. Several files are stacked."
         )
@@ -1306,6 +1377,34 @@ elif step == "3. QA & Prep":
                     file_name="data_issues.csv",
                     mime="text/csv",
                 )
+
+        dis_qa = st.session_state.get("discharge_df")
+        if dis_qa is not None:
+            st.subheader("Discharge Sheet Checks (`find_discharge_issues`)")
+            st.caption(
+                "Each discharge's statistic against its consent limit (strictly below "
+                "passes), Insufficient rows with a result and results with no statistic."
+            )
+            if st.button("Check Discharge Sheet"):
+                try:
+                    st.session_state["discharge_issues"] = stp.transform.find_discharge_issues(
+                        dis_qa, config=cfg
+                    )
+                except Exception as exc:
+                    st.error(str(exc))
+            dis_issues = st.session_state.get("discharge_issues")
+            if dis_issues is not None:
+                if dis_issues.empty:
+                    st.success("No discharge issues found.")
+                else:
+                    st.dataframe(stp.transform.summarise_data_issues(dis_issues), width="stretch")
+                    st.dataframe(dis_issues.astype({"Value": str}), width="stretch", height=220)
+                    _download_button(
+                        "Download discharge issues (.csv)",
+                        data=dis_issues.to_csv(index=False),
+                        file_name="discharge_issues.csv",
+                        mime="text/csv",
+                    )
 
         frames = {"Main results": df}
         for key, name in (("discharge_df", "Discharge"), ("stats_df", "Summary stats")):
@@ -1633,6 +1732,9 @@ elif step == "4. Plots & Maps":
             st.session_state["plotly_capture_seq"] += 1
             st.success(f"Added Plotly PNG '{meta['title']}' to Word Report Basket!")
             st.rerun()
+
+    _render_result_selection(df, cfg)
+    cfg = _get_config()
 
     cat_col, plot_col = st.columns([1, 2])
     sel_cat = cat_col.selectbox("Category", categories())

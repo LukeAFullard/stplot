@@ -27,6 +27,7 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import derive_trend_direction_3level
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 
 
 def _normalize_trend_3level(df: pd.DataFrame, trend_col: str, cfg: Config) -> pd.Series:
@@ -44,6 +45,7 @@ def _normalize_trend_3level(df: pd.DataFrame, trend_col: str, cfg: Config) -> pd
     return derived["_trend_3"].astype(str)
 
 
+@counts_results
 def state_trend_butterfly(
     df: pd.DataFrame,
     *,
@@ -311,6 +313,7 @@ def state_trend_butterfly(
     return fig, (ax_state, ax_trend)
 
 
+@counts_results
 def state_trend_lollipop(
     df: pd.DataFrame,
     *,
@@ -562,6 +565,7 @@ def state_trend_lollipop(
     return fig, ax
 
 
+@counts_results
 def state_trend_map(
     sites_df: pd.DataFrame,
     *,
@@ -786,6 +790,7 @@ def state_trend_map(
     return fig, ax
 
 
+@counts_results
 def state_trend_risk_matrix(
     df: pd.DataFrame,
     *,
@@ -1015,6 +1020,7 @@ def state_trend_risk_matrix(
     return fig, ax
 
 
+@counts_results
 def state_trend_heatmap(
     df: pd.DataFrame,
     *,
@@ -1196,6 +1202,7 @@ def state_trend_heatmap(
     return fig, ax
 
 
+@counts_results
 def state_trend_sparktable(
     summary_df: pd.DataFrame,
     timeseries_df: pd.DataFrame,

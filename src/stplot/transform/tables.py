@@ -9,6 +9,7 @@ import pandas as pd
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.transform.columns import validate_columns
 from stplot.transform.qa import _is_ok_mask
+from stplot.transform.status import counts_results
 
 
 def build_network_summary_table(
@@ -209,6 +210,7 @@ def build_indicator_coverage_table(
     return pd.concat([out, pd.DataFrame([tot_row])], ignore_index=True)
 
 
+@counts_results
 def build_exceedance_watchlist_table(
     df: pd.DataFrame,
     *,
@@ -298,6 +300,7 @@ def build_exceedance_watchlist_table(
     return out
 
 
+@counts_results
 def build_site_master_table(
     df: pd.DataFrame,
     *,
@@ -364,6 +367,7 @@ def build_site_master_table(
     return out
 
 
+@counts_results
 def build_grade_change_table(
     df: pd.DataFrame,
     *,
@@ -445,6 +449,7 @@ def build_grade_change_table(
     return pd.DataFrame(rows)
 
 
+@counts_results
 def build_top_movers_table(
     df: pd.DataFrame,
     *,

@@ -24,9 +24,12 @@ from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
     _counts,
     _with_status,
+    counted_label,
+    counted_statuses,
     summarise_compliance_change,
 )
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import describe_result_selection
 
 FMU_FIGURES = ("card", "ranking", "map")
 
@@ -54,6 +57,8 @@ def export_one_plan_fmu_figures(
     file_format: str = "png",
     zip_path: str | Path | None = None,
     card_kwargs: dict[str, Any] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> list[dict[str, Any]]:
     """Export the One Plan FMU figures for every FMU, plus text for the Word report.
@@ -89,6 +94,10 @@ def export_one_plan_fmu_figures(
         file_format: Image format (``"png"``, ``"svg"``, ``"pdf"``).
         zip_path: Also write every image into this ZIP file.
         card_kwargs: Extra keyword arguments for :func:`one_plan_fmu_card`.
+        count_statuses: Statuses counted as met / not met (default
+            ``config.result_filter``, else Final). Used by every figure and sentence.
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for results whose flow
+            record was insufficient (config key ``"flow_ok"``, One Plan ``FlowOK``).
 
     Returns:
         One dict per FMU with ``name``, ``summary`` (a drafted sentence), ``subzones``
@@ -110,6 +119,10 @@ def export_one_plan_fmu_figures(
     r_sub = subzone_col or cfg.columns.get("subzone")
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
+    sel = {"count_statuses": counted, "flow_limited": fl}
+    basis_text = describe_result_selection(counted, fl, cfg, df=df)
+    lbl = counted_label(counted, cfg)
 
     has_per = bool(r_per and r_per in df.columns)
     periods = (
@@ -146,6 +159,7 @@ def export_one_plan_fmu_figures(
             filter_col=filter_col,
             consistent=consistent_sites,
             config=cfg,
+            **sel,
         ).set_index(r_fmu)
 
     entries: list[dict[str, Any]] = []
@@ -157,11 +171,11 @@ def export_one_plan_fmu_figures(
         slug = slugify(name)
         entry: dict[str, Any] = {"name": name}
 
-        w = _with_status(cur, r_res, filter_col, cfg)
+        w = _with_status(cur, r_res, filter_col, cfg, **sel)
         tot = _counts(w.assign(_all="all"), ["_all"]).iloc[0]
         when = f" in {period}" if period else ""
         summary = (
-            f"{int(tot['n_met'])} of {int(tot['n_final'])} Final One Plan results met their "
+            f"{int(tot['n_met'])} of {int(tot['n_counted'])} {lbl} One Plan results met their "
             f"criteria ({_fmt_pct(tot['pct_met'])}) at {cur[r_site].nunique()} sites{when}."
         )
         if change_tab is not None and name in change_tab.index:
@@ -182,10 +196,25 @@ def export_one_plan_fmu_figures(
                     f" Compared {basis}, compliance was {move} since {previous_period} "
                     f"({_fmt_pct(ch['pct_met_previous'])} to {_fmt_pct(ch['pct_met'])})."
                 )
-        if tot["n_interim"] or tot["n_insufficient"]:
+        not_counted = [
+            f"{int(tot[k])} {word}"
+            for k, word in (
+                ("n_interim", "Interim"),
+                ("n_insufficient", "Insufficient"),
+                ("n_excluded", "flow-limited"),
+            )
+            if tot[k]
+        ]
+        if not_counted:
+            joined = (
+                not_counted[0]
+                if len(not_counted) == 1
+                else ", ".join(not_counted[:-1]) + " and " + not_counted[-1]
+            )
+            summary += f" {joined} results are not counted."
+        if tot["n_flow_limited"]:
             summary += (
-                f" {int(tot['n_interim'])} Interim and {int(tot['n_insufficient'])} "
-                "Insufficient results are not counted."
+                f" {int(tot['n_flow_limited'])} of the counted results had insufficient flow data."
             )
         entry["summary"] = summary
 
@@ -206,7 +235,7 @@ def export_one_plan_fmu_figures(
                         "subzone": sz,
                         "site_group": "All sites",
                         "pct_pass": _fmt_pct(r["pct_met"]),
-                        "status": f"{int(r['n_met'])} of {int(r['n_final'])} met"
+                        "status": f"{int(r['n_met'])} of {int(r['n_counted'])} met"
                         + (f"; {int(r['n_interim'])} Interim" if r["n_interim"] else ""),
                     }
                 )
@@ -226,7 +255,7 @@ def export_one_plan_fmu_figures(
                 boundary=boundary,
                 consistent_sites=consistent_sites,
                 config=cfg,
-                **(card_kwargs or {}),
+                **{**sel, **(card_kwargs or {})},
             ),
             "ranking": lambda name=name, cur=cur: criteria_failure_ranking(
                 cur,
@@ -235,6 +264,7 @@ def export_one_plan_fmu_figures(
                 top_n=10,
                 title=f"{name}: criteria most often not met",
                 config=cfg,
+                **sel,
             ),
             "map": lambda name=name, cur=cur: site_compliance_map(
                 cur_all,
@@ -246,18 +276,19 @@ def export_one_plan_fmu_figures(
                 zoom_to_highlight=True,
                 title=f"{name}: criteria met at each site",
                 config=cfg,
+                **sel,
             ),
         }
         captions = {
-            "card": f"{name} FMU One Plan summary{when}. Only Final results are counted"
+            "card": f"{name} FMU One Plan summary{when}. Counted: {basis_text}"
             + (
                 "; the change since the previous period compares the same sites."
                 if consistent_sites
                 else "."
             ),
             "ranking": f"One Plan criteria most often not met in the {name} FMU{when} "
-            "(Final results; Interim shown separately).",
-            "map": f"Criteria met and not met at each {name} FMU site{when} (Final results).",
+            f"({basis_text}; results not counted shown separately).",
+            "map": f"Criteria met and not met at each {name} FMU site{when} ({basis_text}).",
         }
         for key in figures:
             try:

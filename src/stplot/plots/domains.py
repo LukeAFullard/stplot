@@ -24,6 +24,7 @@ from stplot.config import (
 from stplot.theme.colors import contrast_text_color as _contrast_text
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 
 def domain_summary_strip(
@@ -550,6 +551,7 @@ def discharge_impact_card(
     return fig, ax
 
 
+@counts_results
 def lake_health_card(
     attributes_df: pd.DataFrame,
     *,

@@ -19,6 +19,7 @@ from stplot.config import (
 from stplot.theme.plotly import build_plotly_log_axis, build_plotly_template
 from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 from stplot.transform.zones import summarise_by_group
 
 
@@ -215,6 +216,7 @@ def trend_timeseries(
     return fig
 
 
+@counts_results
 def grade_summary_over_time(
     df: pd.DataFrame,
     *,
@@ -317,6 +319,7 @@ def grade_summary_over_time(
     return fig
 
 
+@counts_results
 def state_over_time(
     df: pd.DataFrame,
     *,

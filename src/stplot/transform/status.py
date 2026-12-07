@@ -216,3 +216,230 @@ def audit_status_vocabulary(
     style[norm.isin({"TRUE", "FALSE"})] = "boolean"
     out["Vocabulary"] = style
     return out
+
+
+# ---------------------------------------------------------------------------
+# Result selection: which results count as met / not met
+# ---------------------------------------------------------------------------
+STATUS_EXCLUDED = "Excluded"
+FLOW_LIMITED_OPTIONS = ("count", "interim", "exclude")
+
+
+def _canonical_statuses(values: Any) -> tuple[str, ...]:
+    if isinstance(values, str):
+        values = [values]
+    lookup = {s.lower(): s for s in DATA_STATUS_LEVELS}
+    out = []
+    for v in values:
+        key = str(v).strip().lower()
+        if key not in lookup:
+            raise ValueError(
+                f"count_statuses: unknown status {v!r}; use any of {DATA_STATUS_LEVELS}."
+            )
+        out.append(lookup[key])
+    return tuple(dict.fromkeys(out))
+
+
+def resolve_result_selection(
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[tuple[str, ...] | None, str]:
+    """Resolve which results count: explicit arguments > ``config.result_filter`` > all.
+
+    Args:
+        count_statuses: Statuses counted as met / not met, any of ``"Final"``,
+            ``"Interim"``, ``"Insufficient"``. ``None`` falls back to
+            ``config.result_filter["count_statuses"]``; if that is unset every result counts.
+        flow_limited: What to do with results whose flow record was insufficient
+            (``config.columns["flow_ok"]`` False, e.g. One Plan ``FlowOK``): ``"count"``
+            (keep their status), ``"interim"`` (a Final result becomes Interim) or
+            ``"exclude"`` (left out). Default ``config.result_filter["flow_limited"]`` or
+            ``"count"``.
+
+    Returns:
+        ``(count_statuses or None, flow_limited)``.
+    """
+    cfg = ensure_config(config)
+    rf = cfg.result_filter or {}
+    cs = count_statuses if count_statuses is not None else rf.get("count_statuses")
+    fl = flow_limited if flow_limited is not None else rf.get("flow_limited") or "count"
+    fl = str(fl).strip().lower()
+    if fl not in FLOW_LIMITED_OPTIONS:
+        raise ValueError(f"flow_limited must be one of {FLOW_LIMITED_OPTIONS}, not {fl!r}.")
+    return (_canonical_statuses(cs) if cs else None), fl
+
+
+def flow_limited_mask(
+    df: pd.DataFrame,
+    *,
+    flow_col: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.Series:
+    """True where a result's flow record was insufficient (``flow_col`` is False).
+
+    ``flow_col`` defaults to ``config.columns["flow_ok"]`` (One Plan ``FlowOK``); without
+    that column every row is False.
+    """
+    from stplot.transform.filters import _to_pass_bool
+
+    cfg = ensure_config(config)
+    col = flow_col or cfg.columns.get("flow_ok")
+    if not col or col not in df.columns:
+        return pd.Series(False, index=df.index)
+    return df[col].map(lambda v: _to_pass_bool(v) is False).astype(bool)
+
+
+def result_status(
+    df: pd.DataFrame,
+    *,
+    filter_col: str | None = None,
+    flow_col: str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.Series:
+    """Each row's status after the flow rule: Final / Interim / Insufficient / Excluded.
+
+    The status comes from ``filter_col`` (config key ``"filter_ok"``, e.g. One Plan
+    ``nOK``) via :func:`classify_data_status`; rows are Final when the column is absent.
+    ``flow_limited`` (see :func:`resolve_result_selection`) then downgrades or excludes
+    results with an insufficient flow record.
+    """
+    cfg = ensure_config(config)
+    _, fl = resolve_result_selection(None, flow_limited, cfg)
+    col = filter_col or cfg.columns.get("filter_ok")
+    if col and col in df.columns:
+        status = classify_data_status(df[col], config=cfg).astype(object)
+        status.index = df.index
+    else:
+        status = pd.Series(STATUS_FINAL, index=df.index, dtype=object)
+    limited = flow_limited_mask(df, flow_col=flow_col, config=cfg)
+    if fl == "interim":
+        status = status.where(~(limited & (status == STATUS_FINAL)), STATUS_INTERIM)
+    elif fl == "exclude":
+        status = status.where(~limited, STATUS_EXCLUDED)
+    return status
+
+
+def select_results(
+    df: pd.DataFrame,
+    *,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    filter_col: str | None = None,
+    flow_col: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Keep only the results that count, so every chart and table uses the same set.
+
+    Rows are kept when their status (after the flow rule, see :func:`result_status`) is in
+    ``count_statuses``. Both settings default to ``config.result_filter``; the One Plan
+    preset counts Final results only, and the default (NPS-FM) preset counts everything.
+    The data is returned unchanged when there is nothing to filter on.
+
+    Examples::
+
+        select_results(df, config="horizons_one_plan")              # Final only
+        select_results(df, count_statuses=["Final", "Interim"], config=cfg)
+        select_results(df, flow_limited="exclude", config=cfg)        # drop FlowOK False
+
+    Every general chart and table also takes ``count_statuses=`` / ``flow_limited=``.
+
+    Returns:
+        Filtered copy of ``df`` (or ``df`` itself when nothing is filtered).
+    """
+    cfg = ensure_config(config)
+    cs, fl = resolve_result_selection(count_statuses, flow_limited, cfg)
+    col = filter_col or cfg.columns.get("filter_ok")
+    has_status = bool(col and col in df.columns)
+    has_flow = bool(flow_limited_mask(df, flow_col=flow_col, config=cfg).any())
+    if (cs is None or not has_status) and (fl == "count" or not has_flow):
+        return df
+    status = result_status(df, filter_col=col, flow_col=flow_col, flow_limited=fl, config=cfg)
+    keep = status != STATUS_EXCLUDED
+    if cs is not None and has_status:
+        keep &= status.isin(cs)
+    return df[keep.to_numpy()].copy()
+
+
+def describe_result_selection(
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+    *,
+    df: pd.DataFrame | None = None,
+) -> str:
+    """Short text for captions, e.g. ``"Final results; flow-limited results excluded"``.
+
+    With ``df``, statuses or flow rules that the data cannot apply are left out.
+    """
+    cfg = ensure_config(config)
+    cs, fl = resolve_result_selection(count_statuses, flow_limited, cfg)
+    status_col = cfg.columns.get("filter_ok")
+    if df is not None and not (status_col and status_col in df.columns):
+        cs = None
+    if cs is None:
+        text = "All results"
+    elif len(cs) == 1:
+        text = f"{cs[0]} results"
+    else:
+        text = ", ".join(cs[:-1]) + f" and {cs[-1]} results"
+    has_flow = df is None or bool(flow_limited_mask(df, config=cfg).any())
+    if has_flow and fl == "exclude":
+        text += "; results with an insufficient flow record excluded"
+    elif has_flow and fl == "interim":
+        text += "; Final results with an insufficient flow record treated as Interim"
+    return text
+
+
+def counts_results(func: Any = None, *, default_config: str | None = None) -> Any:
+    """Decorator: give a chart / table ``count_statuses=`` and ``flow_limited=`` and filter
+    its data (first argument) with :func:`select_results` before it counts anything.
+
+    ``default_config`` names the preset used for the selection when the call passes no
+    ``config`` (for functions that themselves default to a preset other than the default).
+    """
+    import functools
+    import inspect
+
+    if func is None:
+        return functools.partial(counts_results, default_config=default_config)
+    sig = inspect.signature(func)
+    params = list(sig.parameters.values())
+    first = params[0].name
+    has_config = "config" in sig.parameters
+    has_filter = "filter_col" in sig.parameters
+
+    @functools.wraps(func)
+    def wrapper(*args: Any, count_statuses: Any = None, flow_limited: Any = None, **kwargs: Any):
+        bound = sig.bind_partial(*args, **kwargs)
+        data = bound.arguments.get(first)
+        if isinstance(data, pd.DataFrame):
+            given = bound.arguments.get("config") if has_config else None
+            cfg = ensure_config(given if given is not None else default_config)
+            if given is not None and has_config:
+                bound.arguments["config"] = cfg  # loaded once
+            bound.arguments[first] = select_results(
+                data,
+                count_statuses=count_statuses,
+                flow_limited=flow_limited,
+                filter_col=bound.arguments.get("filter_col") if has_filter else None,
+                config=cfg,
+            )
+        return func(*bound.args, **bound.kwargs)
+
+    extra = [
+        inspect.Parameter("count_statuses", inspect.Parameter.KEYWORD_ONLY, default=None),
+        inspect.Parameter("flow_limited", inspect.Parameter.KEYWORD_ONLY, default=None),
+    ]
+    if params and params[-1].kind == inspect.Parameter.VAR_KEYWORD:
+        new_params = params[:-1] + extra + params[-1:]
+    else:
+        new_params = params + extra
+    wrapper.__signature__ = sig.replace(parameters=new_params)  # type: ignore[attr-defined]
+    note = (
+        "\n\n    Which results are counted follows ``config.result_filter``; override with "
+        "``count_statuses=`` / ``flow_limited=`` (see :func:`stplot.transform.select_results`)."
+    )
+    wrapper.__doc__ = (func.__doc__ or "").rstrip() + note
+    return wrapper

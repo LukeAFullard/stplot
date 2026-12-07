@@ -26,6 +26,7 @@ from stplot.plots.trends import trend_diverging_bar
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 
 def _hex_to_rgba(hex_color: str, alpha: float = 0.45) -> str:
@@ -245,6 +246,7 @@ def grade_transition_sankey(
     return fig
 
 
+@counts_results
 def fmu_indicator_heatmap(
     df: pd.DataFrame,
     *,

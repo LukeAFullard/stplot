@@ -26,6 +26,7 @@ from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 
 
 def _drop_marker() -> MplPath:
@@ -50,6 +51,7 @@ def _drop_marker() -> MplPath:
     return MplPath(verts, codes)
 
 
+@counts_results
 def fmu_icon_array_card(
     df: pd.DataFrame,
     *,
@@ -229,6 +231,7 @@ def fmu_icon_array_card(
     return fig, axes
 
 
+@counts_results
 def grade_shift_strip(
     df: pd.DataFrame,
     *,

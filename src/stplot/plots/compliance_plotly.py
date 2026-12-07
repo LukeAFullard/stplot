@@ -1,8 +1,9 @@
 """Interactive (Plotly) versions of the One Plan most-failed criteria chart and the site
 compliance map, e.g. for the HTML companion pack.
 
-As in the static versions, only Final results count towards "met" / "not met"; Interim
-results are shown separately and Insufficient results are left out.
+As in the static versions, which results count towards "met" / "not met" follows
+``config.result_filter`` or ``count_statuses=`` / ``flow_limited=`` (Final only when unset);
+results not counted are shown separately.
 """
 
 from __future__ import annotations
@@ -16,7 +17,11 @@ from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.plots.compliance import _colors
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
-from stplot.transform.compliance import summarise_criteria_failures, summarise_site_compliance
+from stplot.transform.compliance import (
+    counted_label,
+    summarise_criteria_failures,
+    summarise_site_compliance,
+)
 
 
 def _import_go() -> Any:
@@ -50,12 +55,16 @@ def criteria_failure_ranking_plotly(
     measure: str = "count",
     title: str | None = None,
     height: int | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> Any:
     """Interactive version of :func:`criteria_failure_ranking`: criteria ranked by how many
-    sites do not meet them (Final results), with Interim failures as a lighter bar.
+    sites do not meet them (counted results, by default Final), with uncounted Interim
+    failures as a lighter bar.
 
-    Hovering a bar shows the counts behind it (not met / Final results, % not met).
+    Hovering a bar shows the counts behind it (not met / counted results, % not met, and
+    how many counted results had an insufficient flow record).
 
     Required columns (config keys): ``attribute_col`` (``"attribute"``), ``result_col``
     (``"state_band"``); ``label_col`` (``"attribute_label"``) and ``filter_col``
@@ -63,8 +72,10 @@ def criteria_failure_ranking_plotly(
 
     Args:
         top_n: Number of criteria to show.
-        measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of Final results).
+        measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of counted results).
         height: Figure height in pixels (default grows with the number of criteria).
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
 
     Returns:
         ``plotly.graph_objects.Figure``.
@@ -79,10 +90,13 @@ def criteria_failure_ranking_plotly(
         label_col=label_col,
         result_col=result_col,
         filter_col=filter_col,
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
         config=cfg,
     )
+    lbl = counted_label(count_statuses, cfg)
     if measure == "percent":
-        table = table[table["n_final"] > 0].sort_values(
+        table = table[table["n_counted"] > 0].sort_values(
             ["pct_failed", "n_failed"], ascending=False, kind="stable"
         )
     table = table[(table["n_failed"] > 0) | (table["n_interim_failed"] > 0)].head(top_n)
@@ -91,7 +105,9 @@ def criteria_failure_ranking_plotly(
     table = table.iloc[::-1].reset_index(drop=True)
     labels = table["Label"].map(lambda v: resolve_label(str(v), cfg)).tolist()
     colors = _colors(cfg)
-    custom = table[["n_failed", "n_final", "pct_failed", "n_interim_failed", "n_interim"]]
+    custom = table[
+        ["n_failed", "n_counted", "pct_failed", "n_interim_failed", "n_interim", "n_flow_limited"]
+    ]
     custom = custom.fillna(0).to_numpy()
 
     fig = go.Figure()
@@ -101,31 +117,33 @@ def criteria_failure_ranking_plotly(
                 y=labels,
                 x=table["n_failed"],
                 orientation="h",
-                name="Final: not met",
+                name=f"{lbl}: not met",
                 marker_color=colors["fail"],
                 text=[f"{int(a)} of {int(b)}" for a, b in custom[:, :2]],
                 textposition="outside",
                 customdata=custom,
                 hovertemplate=(
-                    "<b>%{y}</b><br>Final: %{customdata[0]:.0f} of %{customdata[1]:.0f} "
-                    "not met (%{customdata[2]:.0f}%)<extra></extra>"
+                    f"<b>%{{y}}</b><br>{lbl}: %{{customdata[0]:.0f}} of %{{customdata[1]:.0f}} "
+                    "not met (%{customdata[2]:.0f}%)<br>Insufficient flow data: "
+                    "%{customdata[5]:.0f}<extra></extra>"
                 ),
             )
         )
-        fig.add_trace(
-            go.Bar(
-                y=labels,
-                x=table["n_interim_failed"],
-                orientation="h",
-                name="Interim: not met",
-                marker_color=colors["interim"],
-                customdata=custom,
-                hovertemplate=(
-                    "<b>%{y}</b><br>Interim: %{customdata[3]:.0f} of %{customdata[4]:.0f} "
-                    "not met<extra></extra>"
-                ),
+        if table["n_interim_failed"].any():
+            fig.add_trace(
+                go.Bar(
+                    y=labels,
+                    x=table["n_interim_failed"],
+                    orientation="h",
+                    name="Interim (not counted): not met",
+                    marker_color=colors["interim"],
+                    customdata=custom,
+                    hovertemplate=(
+                        "<b>%{y}</b><br>Interim: %{customdata[3]:.0f} of %{customdata[4]:.0f} "
+                        "not met (not counted)<extra></extra>"
+                    ),
+                )
             )
-        )
         x_max = float(max(table["n_failed"].max(), table["n_interim_failed"].max(), 1))
         xaxis: dict[str, Any] = {
             "title": {"text": "Sites not meeting the criterion"},
@@ -137,7 +155,7 @@ def criteria_failure_ranking_plotly(
                 y=labels,
                 x=table["pct_failed"].fillna(0),
                 orientation="h",
-                name="Final: % not met",
+                name=f"{lbl}: % not met",
                 marker_color=colors["fail"],
                 text=[
                     f"{p:.0f}% of {int(n)}" for p, n in zip(custom[:, 2], custom[:, 1], strict=True)
@@ -145,14 +163,15 @@ def criteria_failure_ranking_plotly(
                 textposition="outside",
                 customdata=custom,
                 hovertemplate=(
-                    "<b>%{y}</b><br>Final: %{customdata[0]:.0f} of %{customdata[1]:.0f} "
-                    "not met (%{customdata[2]:.0f}%)<br>Interim not met: "
-                    "%{customdata[3]:.0f}<extra></extra>"
+                    f"<b>%{{y}}</b><br>{lbl}: %{{customdata[0]:.0f}} of %{{customdata[1]:.0f}} "
+                    "not met (%{customdata[2]:.0f}%)<br>Interim not met (not counted): "
+                    "%{customdata[3]:.0f}<br>Insufficient flow data: "
+                    "%{customdata[5]:.0f}<extra></extra>"
                 ),
             )
         )
         xaxis = {
-            "title": {"text": "% of Final results not meeting the criterion"},
+            "title": {"text": f"% of {lbl} results not meeting the criterion"},
             "range": [0, 115],
         }
     fig.update_layout(
@@ -184,13 +203,16 @@ def site_compliance_map_plotly(
     marker_size: tuple[float, float] = (8.0, 22.0),
     title: str | None = None,
     height: int = 600,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> Any:
     """Interactive version of :func:`site_compliance_map`: one marker per site, coloured
-    from "not met" to "met" by the % of Final criteria met and sized by the number of
-    Final results. Hovering shows the site's counts.
+    from "not met" to "met" by the % of counted criteria met (by default Final results)
+    and sized by the number of counted results. Hovering shows the site's counts,
+    including results with an insufficient flow record.
 
-    Sites with Interim results only are hollow grey circles; sites with no result small
+    Sites with only uncounted Interim results are hollow grey circles; sites with no result small
     grey dots. ``basemap=True`` draws on a web basemap (coordinates converted from
     ``crs`` to WGS84, needs ``pyproj``); ``basemap=False`` plots the projected
     coordinates (offline-safe).
@@ -204,6 +226,8 @@ def site_compliance_map_plotly(
         boundary: Optional outlines (GeoDataFrame, file or GeoJSON dict).
         highlight_sites: Show only these sites in colour; others become grey dots.
         marker_size: Smallest and largest marker size in pixels.
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
 
     Returns:
         ``plotly.graph_objects.Figure``.
@@ -226,8 +250,11 @@ def site_compliance_map_plotly(
         result_col=r_res,
         filter_col=filter_col,
         extra_cols=[r_x, r_y],
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
         config=cfg,
     )
+    lbl = counted_label(count_statuses, cfg)
     sites["_x"] = pd.to_numeric(sites[r_x], errors="coerce")
     sites["_y"] = pd.to_numeric(sites[r_y], errors="coerce")
     n_no_xy = int(sites[["_x", "_y"]].isna().any(axis=1).sum())
@@ -254,27 +281,31 @@ def site_compliance_map_plotly(
 
     def _hover(row: pd.Series) -> str:
         txt = f"<b>{row[r_site]}</b>"
-        if row["n_final"] > 0:
+        if row["n_counted"] > 0:
             txt += (
-                f"<br>Final: {int(row['n_met'])} of {int(row['n_final'])} criteria met "
+                f"<br>{lbl}: {int(row['n_met'])} of {int(row['n_counted'])} criteria met "
                 f"({row['pct_met']:.0f}%)"
             )
+        if row["n_flow_limited"] > 0:
+            txt += f"<br>Insufficient flow data: {int(row['n_flow_limited'])} counted result(s)"
         if row["n_interim"] > 0:
             txt += f"<br>Interim: {int(row['n_interim'])} result(s), not counted"
         if row["n_insufficient"] > 0:
             txt += f"<br>Insufficient data: {int(row['n_insufficient'])}"
-        if not row["n_final"] and not row["n_interim"]:
-            txt += "<br>No Final or Interim result"
+        if row["n_excluded"] > 0:
+            txt += f"<br>Flow-limited, excluded: {int(row['n_excluded'])}"
+        if not row["n_counted"] and not row["n_interim"]:
+            txt += f"<br>No {lbl} or Interim result"
         return txt
 
     sites["_hover"] = sites.apply(_hover, axis=1)
     hl = {str(s) for s in highlight_sites} if highlight_sites is not None else None
     in_hl = sites[r_site].astype(str).isin(hl) if hl is not None else pd.Series(True, sites.index)
-    final = sites[in_hl & (sites["n_final"] > 0)]
-    interim = sites[in_hl & (sites["n_final"] == 0) & (sites["n_interim"] > 0)]
+    final = sites[in_hl & (sites["n_counted"] > 0)]
+    interim = sites[in_hl & (sites["n_counted"] == 0) & (sites["n_interim"] > 0)]
     other = sites[~sites.index.isin(final.index) & ~sites.index.isin(interim.index)]
     lo, hi = marker_size
-    n_max = max(float(final["n_final"].max()) if len(final) else 1.0, 1.0)
+    n_max = max(float(final["n_counted"].max()) if len(final) else 1.0, 1.0)
     common = {"text": None, "hovertemplate": "%{customdata}<extra></extra>"}
 
     fig = go.Figure()
@@ -315,21 +346,21 @@ def site_compliance_map_plotly(
             )
         )
     if len(final):
-        sizes = lo + (hi - lo) * (final["n_final"].astype(float) / n_max) ** 0.5
+        sizes = lo + (hi - lo) * (final["n_counted"].astype(float) / n_max) ** 0.5
         marker = {
             "size": sizes.tolist(),
             "color": final["pct_met"].tolist(),
             "cmin": 0,
             "cmax": 100,
             "colorscale": _met_scale(colors["fail"], colors["pass"]),
-            "colorbar": {"title": {"text": "% criteria<br>met (Final)"}, "ticksuffix": "%"},
+            "colorbar": {"title": {"text": f"% criteria<br>met ({lbl})"}, "ticksuffix": "%"},
         }
         if not basemap:
             marker["line"] = {"color": colors["muted"], "width": 0.6}
         fig.add_trace(
             _trace(
                 final,
-                name="Final results",
+                name=f"{lbl} results",
                 marker=marker,
                 customdata=final["_hover"],
                 **common,

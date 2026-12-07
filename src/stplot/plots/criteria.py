@@ -20,26 +20,20 @@ from matplotlib.lines import Line2D
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.columns import validate_columns
+from stplot.transform.compliance import counted_statuses
 from stplot.transform.filters import _to_pass_bool
 from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import (
-    STATUS_FINAL,
+    STATUS_EXCLUDED,
     STATUS_INSUFFICIENT,
-    STATUS_INTERIM,
-    classify_data_status,
+    flow_limited_mask,
+    result_status,
 )
 
 
 def _pass_fail_colors(cfg: Config) -> tuple[str, str]:
     pal = cfg.palettes.get("state_bands", {})
     return pal.get("Pass", "#2e8b57"), pal.get("Fail", "#d95f59")
-
-
-def _status_series(df: pd.DataFrame, filter_col: str | None, cfg: Config) -> pd.Series:
-    col = filter_col or cfg.columns.get("filter_ok")
-    if col and col in df.columns:
-        return classify_data_status(df[col], config=cfg)
-    return pd.Series(STATUS_FINAL, index=df.index)
 
 
 def criteria_ratio_plot(
@@ -58,6 +52,8 @@ def criteria_ratio_plot(
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Each result as a multiple of its own limit (log scale; values above 1 fail).
@@ -65,8 +61,14 @@ def criteria_ratio_plot(
     The ratio is ``value / limit`` for criteria where lower is better
     (``below_passes`` True) and ``limit / value`` where higher is better (clarity, MCI,
     DO saturation), so "2×" always means twice as far from compliance as the limit
-    allows. Dots are coloured by the reported pass flag (``result_col``), hollow for
-    Interim results; Insufficient results are left out and counted in a note.
+    allows. Dots are coloured by the reported pass flag (``result_col``) and hollow for
+    results that are not counted (by default Interim); Insufficient results are left out
+    and counted in a note unless counted. Results whose flow record was insufficient
+    (config key ``"flow_ok"``, One Plan ``FlowOK`` False) are drawn as squares.
+
+    ``count_statuses`` (default ``config.result_filter``, else Final) and
+    ``flow_limited`` (``"count"`` / ``"interim"`` / ``"exclude"``) set which results
+    count; ``show_interim=False`` hides results that are not counted.
 
     ``mode="site"`` (one attribute): one row per site, sorted. ``mode="criteria"``: one
     row per attribute with a dot per site. ``"auto"`` picks ``"site"`` for one attribute.
@@ -92,12 +94,20 @@ def criteria_ratio_plot(
     r_res = result_col or cfg.columns.get("state_band")
     label_col = cfg.columns.get("attribute_label")
 
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
     work = df.copy()
-    work["_status"] = _status_series(work, filter_col, cfg).to_numpy()
-    n_insufficient = int((work["_status"] == STATUS_INSUFFICIENT).sum())
-    keep = work["_status"] != STATUS_INSUFFICIENT
+    work["_status"] = result_status(
+        work, filter_col=filter_col, flow_limited=fl, config=cfg
+    ).to_numpy()
+    work["_flow"] = flow_limited_mask(work, config=cfg).to_numpy()
+    work["_counted"] = work["_status"].isin(counted)
+    insufficient = (work["_status"] == STATUS_INSUFFICIENT) & ~work["_counted"]
+    excluded = work["_status"] == STATUS_EXCLUDED
+    n_insufficient = int(insufficient.sum())
+    n_excluded = int(excluded.sum())
+    keep = ~insufficient & ~excluded
     if not show_interim:
-        keep &= work["_status"] != STATUS_INTERIM
+        keep &= work["_counted"]
     work = work[keep]
     v = pd.to_numeric(work[r_val], errors="coerce")
     c = pd.to_numeric(work[r_crit], errors="coerce")
@@ -156,6 +166,8 @@ def criteria_ratio_plot(
 
     if n_insufficient:
         note_bits.append(f"{n_insufficient} Insufficient result(s) not shown")
+    if n_excluded:
+        note_bits.append(f"{n_excluded} result(s) with insufficient flow data excluded")
     if n_dropped:
         note_bits.append(f"{n_dropped} without a positive value / limit")
 
@@ -165,31 +177,35 @@ def criteria_ratio_plot(
             fig, ax = plt.subplots(figsize=figsize or (8.5, max(3.2, height)))
         else:
             fig = ax.figure  # type: ignore[assignment]
-        interim = (work["_status"] == STATUS_INTERIM).to_numpy()
-        colors = [
-            pass_c if p is True else fail_c if p is False else cfg.theme.caption_color
-            for p in work["_pass"]
-        ]
-        size = 46 if mode == "site" else 30
-        ax.scatter(
-            work["_ratio"][~interim],
-            y[~interim],
-            c=[col for col, i in zip(colors, interim, strict=False) if not i],
-            s=size,
-            zorder=3,
-            edgecolors="white",
-            linewidths=0.6,
+        interim = (~work["_counted"]).to_numpy()
+        flow = work["_flow"].to_numpy(bool)
+        colors = np.array(
+            [
+                pass_c if p is True else fail_c if p is False else cfg.theme.caption_color
+                for p in work["_pass"]
+            ],
+            dtype=object,
         )
-        if interim.any():
-            ax.scatter(
-                work["_ratio"][interim],
-                y[interim],
-                facecolors="white",
-                edgecolors=[col for col, i in zip(colors, interim, strict=False) if i],
-                s=size,
-                linewidths=1.6,
-                zorder=3,
-            )
+        size = 46 if mode == "site" else 30
+        ratios = work["_ratio"].to_numpy(float)
+        for hollow in (False, True):
+            for is_flow in (False, True):
+                m = (interim == hollow) & (flow == is_flow)
+                if not m.any():
+                    continue
+                style = (
+                    {"facecolors": "white", "edgecolors": list(colors[m]), "linewidths": 1.6}
+                    if hollow
+                    else {"c": list(colors[m]), "edgecolors": "white", "linewidths": 0.6}
+                )
+                ax.scatter(
+                    ratios[m],
+                    y[m],
+                    s=size,
+                    marker="s" if is_flow else "o",
+                    zorder=3,
+                    **style,
+                )
         if mode == "site":
             for yi, r in zip(y, work["_ratio"], strict=False):
                 ax.plot([1, r], [yi, yi], color=cfg.theme.grid_color, lw=1.2, zorder=1)
@@ -225,7 +241,19 @@ def criteria_ratio_plot(
                     ls="",
                     markerfacecolor="white",
                     markeredgecolor=cfg.theme.text_color,
-                    label="Interim (preliminary)",
+                    label="Not counted (e.g. Interim)",
+                    markersize=7,
+                )
+            )
+        if flow.any():
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="s",
+                    ls="",
+                    color=cfg.theme.caption_color,
+                    label="Flow data insufficient",
                     markersize=7,
                 )
             )
@@ -275,6 +303,8 @@ def discharge_effect_chart(
     ncols: int = 2,
     panel_size: tuple[float, float] = (5.6, 0.32),
     title: str | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, np.ndarray]:
     """Upstream → downstream effect of each discharge against its consent limit.
@@ -282,8 +312,11 @@ def discharge_effect_chart(
     One panel per criterion (e.g. ``Percent.Red:CLAR`` clarity reduction, ``AbsDiff:pH``
     pH change). Each discharge gets a bar for its reported statistic and a black tick at
     its own limit; bars are coloured by the reported pass flag, hatched and paler for
-    Interim / Insufficient data. Discharges with a pass/fail but no statistic are listed
-    as "no statistic" rather than drawn as zero.
+    results that are not counted (``count_statuses``, default ``config.result_filter``,
+    else Final). ``flow_limited="exclude"`` drops results with an insufficient flow
+    record (config key ``"flow_ok"``) when that column is present.
+    Discharges with a pass/fail but no statistic are listed as "no statistic" rather
+    than drawn as zero.
 
     Required columns (config keys): ``site_col`` (``"discharge_site"``),
     ``criteria_col`` (``"discharge_criteria"``), ``stat_col`` (``"discharge_stat"``),
@@ -306,8 +339,13 @@ def discharge_effect_chart(
             "discharge_effect_chart: data has several periods "
             f"({sorted(df[period_col].astype(str).unique())[:4]}); filter to one first."
         )
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
     work = df.copy()
-    work["_status"] = _status_series(work, filter_col, cfg).to_numpy()
+    work["_status"] = result_status(
+        work, filter_col=filter_col, flow_limited=fl, config=cfg
+    ).to_numpy()
+    work = work[work["_status"] != STATUS_EXCLUDED]
+    work["_counted"] = work["_status"].isin(counted)
     work["_stat"] = pd.to_numeric(work[r_stat], errors="coerce")
     work["_lim"] = pd.to_numeric(work[r_lim], errors="coerce")
     work["_pass"] = (
@@ -349,7 +387,7 @@ def discharge_effect_chart(
                     if row["_pass"] is False
                     else cfg.theme.caption_color
                 )
-                final = row["_status"] == STATUS_FINAL
+                final = bool(row["_counted"])
                 if pd.notna(row["_stat"]):
                     ax.barh(
                         yi,
@@ -399,7 +437,7 @@ def discharge_effect_chart(
             Line2D([0], [0], color=fail_c, lw=6, label="Fail"),
             Line2D([0], [0], color=cfg.theme.text_color, lw=2, label="Consent limit"),
         ]
-        if (work["_status"] != STATUS_FINAL).any():
+        if (~work["_counted"]).any():
             handles.append(
                 plt.Rectangle(
                     (0, 0),
@@ -408,7 +446,7 @@ def discharge_effect_chart(
                     facecolor="white",
                     edgecolor=cfg.theme.caption_color,
                     hatch="///",
-                    label="Interim / insufficient data",
+                    label="Not counted (Interim / insufficient data)",
                 )
             )
         fig.legend(

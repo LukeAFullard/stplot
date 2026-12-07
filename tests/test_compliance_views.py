@@ -206,9 +206,14 @@ def test_read_one_plan_workbook(bundle, cfg, tmp_path) -> None:
         paths.append(p)
     with pytest.warns(UserWarning, match="Summary Stats"):
         wb = stp.io.read_one_plan_workbook(paths, config=cfg)
-    assert set(wb) == {"state", "discharge", "nof"}
+    # The NOF sheet is for NPS-FM and is not read for One Plan unless asked for.
+    assert set(wb) == {"state", "discharge"}
     assert sorted(wb["state"]["Period"].astype(str).unique()) == ["2015–2020", "2020–2025"]
-    assert len(wb["state"]) == 40 and wb["nof"].empty
+    assert len(wb["state"]) == 40
+    with_nof = stp.io.read_one_plan_workbook(
+        paths, sheets={"nof": "NOF", "summary_stats": "One Plan"}, config=cfg
+    )
+    assert with_nof["nof"].empty
     one = stp.io.read_one_plan_workbook(
         {"P1": paths[0]}, sheets={"summary_stats": "One Plan"}, period_col="Per", config=cfg
     )
@@ -231,7 +236,7 @@ def test_read_one_plan_workbook_manual_periods(bundle, cfg, tmp_path) -> None:
 
     named = write("State_2015_2020.xlsx")
     latest = write("State_latest.xlsx")
-    quiet = {"sheets": {"discharge": "One Plan", "nof": "One Plan", "summary_stats": "One Plan"}}
+    quiet = {"sheets": {"discharge": "One Plan", "summary_stats": "One Plan"}}
 
     # No period in the file name: clear error, then set it manually.
     with pytest.raises(ValueError, match="no period in the file name"):
@@ -269,7 +274,7 @@ def test_read_one_plan_workbook_manual_periods(bundle, cfg, tmp_path) -> None:
 def test_criteria_failure_ranking_plotly(op, cfg, tmp_path) -> None:
     pytest.importorskip("plotly")
     fig = stp.plots.criteria_failure_ranking_plotly(op, top_n=5, config=cfg)
-    assert [t.name for t in fig.data] == ["Final: not met", "Interim: not met"]
+    assert [t.name for t in fig.data] == ["Final: not met", "Interim (not counted): not met"]
     assert len(fig.data[0].y) <= 5
     # the most-failed criterion is drawn at the top (last row)
     table = summarise_criteria_failures(op, config=cfg)

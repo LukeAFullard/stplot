@@ -19,6 +19,7 @@ from stplot.config import (
     resolve_label,
 )
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 #: IPCC likelihood terms from most to least likely (of the stated direction).
 LIKELIHOOD_TERMS: tuple[str, ...] = (
@@ -196,6 +197,7 @@ def _band_order(series: pd.Series, band_order: list[str] | None, cfg: Config) ->
     return [b for b in order if b in present] + sorted(p for p in present if p not in order)
 
 
+@counts_results
 def build_attribute_band_table(
     df: pd.DataFrame,
     *,
@@ -257,6 +259,7 @@ def build_attribute_band_table(
     return pd.DataFrame(rows)
 
 
+@counts_results
 def build_grade_transition_matrix(
     df: pd.DataFrame,
     *,
@@ -313,7 +316,8 @@ def summarise_pass_rate(
     band_col: str | None = None,
     pass_values: list[str] | tuple[str, ...] = ("A", "B"),
     filter_col: str | None = None,
-    count_statuses: list[str] | tuple[str, ...] = ("Final",),
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Per group: number of graded sites, number in ``pass_values`` and the % achieving.
@@ -324,15 +328,19 @@ def summarise_pass_rate(
     so ``pass_values=["Pass"]`` works for them.
 
     When the data-sufficiency column (``filter_col``, key ``"filter_ok"``) is present,
-    only rows whose status is in ``count_statuses`` (default Final only) are counted;
-    Insufficient rows are never counted. Interim rows are reported in ``n_interim``.
+    only rows whose status is in ``count_statuses`` are counted (default
+    ``config.result_filter["count_statuses"]``, else Final only). Uncounted Interim rows
+    are reported in ``n_interim``. ``flow_limited`` (``"count"`` / ``"interim"`` /
+    ``"exclude"``, default ``config.result_filter``) handles results whose flow record
+    was insufficient (key ``"flow_ok"``, One Plan ``FlowOK``).
 
     Returns:
         DataFrame with ``group_col``, ``n``, ``n_pass``, ``pct_pass`` (0–100) and, when
         statuses are known, ``n_interim``.
     """
+    from stplot.transform.compliance import counted_statuses
     from stplot.transform.filters import is_pass_fail_like, pass_fail_labels
-    from stplot.transform.status import STATUS_INTERIM, classify_data_status
+    from stplot.transform.status import STATUS_EXCLUDED, STATUS_INTERIM, result_status
 
     cfg = ensure_config(config)
     r_grp = resolve_column(group_col, cfg, "zone")
@@ -342,15 +350,19 @@ def summarise_pass_rate(
     work = df.copy()
     if is_pass_fail_like(work[r_band]):
         work[r_band] = pass_fail_labels(work[r_band])
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
     status = None
     if r_filter and r_filter in work.columns:
-        status = classify_data_status(work[r_filter], config=cfg)
+        status = result_status(work, filter_col=r_filter, flow_limited=fl, config=cfg)
+        uncounted_interim = (status == STATUS_INTERIM) & ~status.isin(counted)
         interim_n = (
-            work.assign(_interim=(status == STATUS_INTERIM) & work[r_band].notna())
+            work.assign(_interim=uncounted_interim & work[r_band].notna())
             .groupby(r_grp, sort=True)["_interim"]
             .sum()
         )
-        work = work[status.isin(list(count_statuses))]
+        work = work[status.isin(list(counted))]
+    elif fl == "exclude":
+        work = work[result_status(work, flow_limited=fl, config=cfg) != STATUS_EXCLUDED]
     good = {str(v).strip().lower() for v in pass_values}
     work = work.dropna(subset=[r_band])
     work["_pass"] = work[r_band].astype(str).str.strip().str.lower().isin(good)

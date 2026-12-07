@@ -16,9 +16,11 @@ from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.colors import contrast_text_color
 from stplot.theme.mpl import mpl_theme
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 from stplot.transform.summaries import build_grade_transition_matrix, build_monitoring_coverage
 
 
+@counts_results
 def grade_transition_heatmap(
     df: pd.DataFrame,
     *,

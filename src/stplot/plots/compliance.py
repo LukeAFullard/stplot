@@ -1,8 +1,10 @@
 """One Plan compliance views: longitudinal profile, summary-statistics ranges, most-failed
 criteria, site compliance map and the FMU summary card.
 
-All of them count Final results only towards "met" / "failed", show Interim results
-separately (hollow markers or a lighter bar) and leave Insufficient results out.
+Which results count towards "met" / "failed" follows ``config.result_filter`` or the
+``count_statuses=`` / ``flow_limited=`` arguments (Final results only when nothing is set).
+Results not counted are shown separately (hollow markers or a lighter bar) and results
+whose flow record was insufficient (config key ``"flow_ok"``) are flagged.
 """
 
 from __future__ import annotations
@@ -24,14 +26,20 @@ from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
+    _counts,
     _with_status,
+    counted_label,
     summarise_compliance_change,
     summarise_criteria_failures,
     summarise_site_compliance,
 )
 from stplot.transform.filters import _to_pass_bool
 from stplot.transform.ordering import ordered_levels
-from stplot.transform.status import STATUS_FINAL, STATUS_INSUFFICIENT, STATUS_INTERIM
+from stplot.transform.status import (
+    STATUS_EXCLUDED,
+    STATUS_FINAL,
+    STATUS_INSUFFICIENT,
+)
 
 
 def _colors(cfg: Config) -> dict[str, str]:
@@ -91,6 +99,8 @@ def longitudinal_profile_plot(
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Sites along a river, upstream to downstream, with each result as a multiple of its
@@ -98,7 +108,9 @@ def longitudinal_profile_plot(
 
     Sites below a point-source discharge (``status_col`` value in ``impact_values``, One
     Plan ``Status == "Impact"``) get a marker on the x-axis. Dots are coloured by the
-    reported pass flag; Interim results are hollow; Insufficient results are left out.
+    reported pass flag; results not counted (by default Interim) are hollow; Insufficient
+    results are left out unless counted. Results whose flow record was insufficient
+    (config key ``"flow_ok"``, One Plan ``FlowOK`` False) are drawn as squares.
 
     Site order: ``site_order``, then ``config.category_orders`` (``"sites"`` or the site
     column), then the numeric ``config.columns["site_order"]`` column. If none of these
@@ -116,6 +128,8 @@ def longitudinal_profile_plot(
         attributes: Criteria to draw (default: the ``max_attributes`` with most sites).
         impact_values: ``status_col`` values marking sites below a discharge.
         site_order: Explicit upstream-to-downstream site list.
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
         palette: Line colours (default ``config.palettes["criteria_lines"]``): a criterion
             code (or label) maps to its colour; other criteria take the remaining colours
             in turn.
@@ -146,10 +160,16 @@ def longitudinal_profile_plot(
         if work.empty:
             raise ValueError(f"longitudinal_profile_plot: no rows for catchment {catchment!r}.")
     res_col = r_res if r_res and r_res in work.columns else r_val
-    work = _with_status(work, res_col, filter_col, cfg)
+    work = _with_status(
+        work, res_col, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
     if not (r_res and r_res in work.columns):
         work["_pass"] = pd.NA
-    work = work[work["_status"] != STATUS_INSUFFICIENT].copy()
+        work["_counted"] = work["_status"] == STATUS_FINAL
+    keep = (work["_status"] != STATUS_EXCLUDED) & (
+        (work["_status"] != STATUS_INSUFFICIENT) | work["_counted"]
+    )
+    work = work[keep].copy()
     work["_ratio"] = _ratio(work, r_val, r_crit, r_below)
     work = work.dropna(subset=["_ratio"])
     if work.empty:
@@ -215,12 +235,13 @@ def longitudinal_profile_plot(
             for _, row in sub.iterrows():
                 p = row["_pass"]
                 face = colors["pass"] if p is True else colors["fail"] if p is False else line_c
-                interim = row["_status"] == STATUS_INTERIM
+                hollow = not bool(row["_counted"]) and not pd.isna(p)
                 ax.scatter(
                     row["_x"],
                     row["_ratio"],
                     s=46,
-                    facecolor="white" if interim else face,
+                    marker="s" if row["_flow_limited"] else "o",
+                    facecolor="white" if hollow else face,
                     edgecolor=face,
                     linewidth=1.6,
                     zorder=4,
@@ -263,8 +284,16 @@ def longitudinal_profile_plot(
         extra = [
             Line2D([], [], marker="o", ls="", color=colors["pass"], label="Met"),
             Line2D([], [], marker="o", ls="", color=colors["fail"], label="Not met"),
-            Line2D([], [], marker="o", ls="", mfc="white", mec=colors["muted"], label="Interim"),
+            Line2D(
+                [], [], marker="o", ls="", mfc="white", mec=colors["muted"], label="Not counted"
+            ),
         ]
+        if work["_flow_limited"].any():
+            extra.append(
+                Line2D(
+                    [], [], marker="s", ls="", color=colors["muted"], label="Flow data insufficient"
+                )
+            )
         if impact_sites:
             extra.append(
                 Line2D([], [], marker="v", ls="", color=colors["muted"], label="Below discharge")
@@ -471,10 +500,12 @@ def criteria_failure_ranking(
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
-    """Criteria ranked by how many sites fail them (Final results), with Interim
-    failures shown as a separate lighter bar.
+    """Criteria ranked by how many sites fail them (counted results, by default Final),
+    with Interim failures that are not counted shown as a separate lighter bar.
 
     Data come from :func:`stplot.transform.summarise_criteria_failures`.
 
@@ -484,7 +515,9 @@ def criteria_failure_ranking(
 
     Args:
         top_n: Number of criteria to show.
-        measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of Final results).
+        measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of counted results).
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -498,10 +531,13 @@ def criteria_failure_ranking(
         label_col=label_col,
         result_col=result_col,
         filter_col=filter_col,
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
         config=cfg,
     )
+    lbl = counted_label(count_statuses, cfg)
     if measure == "percent":
-        table = table[table["n_final"] > 0].sort_values(
+        table = table[table["n_counted"] > 0].sort_values(
             ["pct_failed", "n_failed"], ascending=False, kind="stable"
         )
     table = table[(table["n_failed"] > 0) | (table["n_interim_failed"] > 0)].head(top_n)
@@ -520,20 +556,23 @@ def criteria_failure_ranking(
         if measure == "count":
             final_v = table["n_failed"].to_numpy(float)
             interim_v = table["n_interim_failed"].to_numpy(float)
-            h = 0.38
-            ax.barh(y + h / 2, final_v, height=h, color=colors["fail"], label="Final: not met")
-            ax.barh(
-                y - h / 2,
-                interim_v,
-                height=h,
-                color=colors["interim"],
-                label="Interim: not met",
-            )
+            show_interim = bool(interim_v.any())
+            h = 0.38 if show_interim else 0.6
+            off = h / 2 if show_interim else 0.0
+            ax.barh(y + off, final_v, height=h, color=colors["fail"], label=f"{lbl}: not met")
+            if show_interim:
+                ax.barh(
+                    y - h / 2,
+                    interim_v,
+                    height=h,
+                    color=colors["interim"],
+                    label="Interim (not counted): not met",
+                )
             for i, row in table.iterrows():
                 ax.text(
                     row["n_failed"],
-                    i + h / 2,
-                    f" {int(row['n_failed'])} of {int(row['n_final'])}",
+                    i + off,
+                    f" {int(row['n_failed'])} of {int(row['n_counted'])}",
                     va="center",
                     fontsize=cfg.theme.caption_size,
                     color=colors["text"],
@@ -541,7 +580,7 @@ def criteria_failure_ranking(
             xlabel = "Sites not meeting the criterion"
         else:
             final_v = table["pct_failed"].fillna(0).to_numpy(float)
-            ax.barh(y, final_v, height=0.6, color=colors["fail"], label="Final: % not met")
+            ax.barh(y, final_v, height=0.6, color=colors["fail"], label=f"{lbl}: % not met")
             for i, row in table.iterrows():
                 extra = (
                     f" (+{int(row['n_interim_failed'])} interim)" if row["n_interim_failed"] else ""
@@ -549,13 +588,13 @@ def criteria_failure_ranking(
                 ax.text(
                     final_v[i],
                     i,
-                    f" {final_v[i]:.0f}% of {int(row['n_final'])}{extra}",
+                    f" {final_v[i]:.0f}% of {int(row['n_counted'])}{extra}",
                     va="center",
                     fontsize=cfg.theme.caption_size,
                     color=colors["text"],
                 )
             ax.set_xlim(0, 115)
-            xlabel = "% of Final results not meeting the criterion"
+            xlabel = f"% of {lbl} results not meeting the criterion"
         ax.set_yticks(y)
         ax.set_yticklabels(table["Label"].map(lambda v: resolve_label(str(v), cfg)))
         ax.margins(x=0.15)
@@ -634,12 +673,17 @@ def site_compliance_map(
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
-    """Map of sites drawn as rings split into criteria met / not met (Final results).
+    """Map of sites drawn as rings split into criteria met / not met (counted results,
+    by default Final; see ``count_statuses`` / ``flow_limited`` and
+    ``config.result_filter``).
 
-    Sites with Interim results only get a grey dashed ring; sites with no Final or Interim
-    result a small grey dot. Coordinates are NZTM (``config.columns["x"]`` / ``["y"]``).
+    Sites with only uncounted Interim results get a grey dashed ring; sites with no
+    counted or Interim result a small grey dot. Coordinates are NZTM
+    (``config.columns["x"]`` / ``["y"]``).
 
     Required columns (config keys): ``site_col`` (``"site_id"``), ``x_col`` (``"x"``),
     ``y_col`` (``"y"``), ``result_col`` (``"state_band"``); ``filter_col``
@@ -654,6 +698,8 @@ def site_compliance_map(
             where they fall inside), e.g. for a per-FMU map.
         ring_size: Ring radius as a fraction of the larger map extent.
         label_sites: Write each site name next to its ring.
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -670,8 +716,11 @@ def site_compliance_map(
         result_col=r_res,
         filter_col=filter_col,
         extra_cols=[r_x, r_y],
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
         config=cfg,
     )
+    lbl = counted_label(count_statuses, cfg)
     sites["_x"] = pd.to_numeric(sites[r_x], errors="coerce")
     sites["_y"] = pd.to_numeric(sites[r_y], errors="coerce")
     n_no_xy = int(sites[["_x", "_y"]].isna().any(axis=1).sum())
@@ -718,7 +767,7 @@ def site_compliance_map(
             if hl is not None and str(row[r_site]) not in hl:
                 ax.plot(x, y, "o", ms=3, color=colors["none"], zorder=2)
                 continue
-            if row["n_final"] > 0:
+            if row["n_counted"] > 0:
                 _ring(
                     ax,
                     x,
@@ -763,8 +812,8 @@ def site_compliance_map(
         for sp in ax.spines.values():
             sp.set_visible(False)
         handles = [
-            Patch(color=colors["pass"], label="Criteria met (Final)"),
-            Patch(color=colors["fail"], label="Criteria not met (Final)"),
+            Patch(color=colors["pass"], label=f"Criteria met ({lbl})"),
+            Patch(color=colors["fail"], label=f"Criteria not met ({lbl})"),
             Line2D(
                 [],
                 [],
@@ -835,10 +884,13 @@ def one_plan_fmu_card(
     consistent_sites: bool = True,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
-    """One-page summary for one FMU: headline % of criteria met (Final results), Interim
-    and Insufficient counts, change since the previous period, the criteria most often
+    """One-page summary for one FMU: headline % of criteria met (counted results, by
+    default Final), the results not counted, how many counted results had an
+    insufficient flow record, change since the previous period, the criteria most often
     not met and a locator map of the FMU's sites.
 
     Required columns (config keys): ``fmu_col`` (``"zone"``), ``site_col``
@@ -855,9 +907,12 @@ def one_plan_fmu_card(
         boundary: Optional FMU / region outlines for the map (needs ``stplot[geo]``).
         top_n: Number of criteria listed as most often not met.
         consistent_sites: Score the change since the previous period on the same
-            site × criterion results only (Final in both periods), so sites joining or
+            site × criterion results only (counted in both periods), so sites joining or
             leaving the network do not show up as a change. The card states the basis.
             See :func:`stplot.transform.summarise_compliance_change`.
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for results whose flow
+            record was insufficient (config key ``"flow_ok"``).
 
     Returns:
         Tuple of ``(fig, ax)`` where ``ax`` is the headline panel.
@@ -896,18 +951,22 @@ def one_plan_fmu_card(
     if cur.empty:
         raise ValueError(f"one_plan_fmu_card: no rows for FMU {fmu!r} in period {period!r}.")
 
-    def _headline(frame: pd.DataFrame) -> dict[str, float]:
-        w = _with_status(frame, r_res, filter_col, cfg)
-        has = w["_pass"].notna()
-        final = (w["_status"] == STATUS_FINAL) & has
-        met = int((final & w["_pass"].map(lambda v: v is True)).sum())
+    sel = {"count_statuses": count_statuses, "flow_limited": flow_limited}
+    lbl = counted_label(count_statuses, cfg)
+
+    def _headline(frame: pd.DataFrame) -> dict[str, Any]:
+        w = _with_status(frame, r_res, filter_col, cfg, **sel)
+        tot = _counts(w.assign(_all="all"), ["_all"]).iloc[0]
+        n = int(tot["n_counted"])
         return {
-            "n_final": int(final.sum()),
-            "n_met": met,
-            "n_interim": int(((w["_status"] == STATUS_INTERIM) & has).sum()),
-            "n_insufficient": int((w["_status"] == STATUS_INSUFFICIENT).sum()),
+            "n_counted": n,
+            "n_met": int(tot["n_met"]),
+            "n_interim": int(tot["n_interim"]),
+            "n_insufficient": int(tot["n_insufficient"]),
+            "n_excluded": int(tot["n_excluded"]),
+            "n_flow_limited": int(tot["n_flow_limited"]),
             "n_sites": int(frame[r_site].nunique()),
-            "pct": 100.0 * met / final.sum() if final.sum() else float("nan"),
+            "pct": 100.0 * int(tot["n_met"]) / n if n else float("nan"),
         }
 
     h = _headline(cur)
@@ -927,6 +986,7 @@ def one_plan_fmu_card(
                 filter_col=filter_col,
                 consistent=consistent_sites,
                 config=cfg,
+                **sel,
             )
             if not tab.empty and pd.notna(tab["change_pts"].iloc[0]):
                 change = tab.iloc[0]
@@ -937,6 +997,7 @@ def one_plan_fmu_card(
         result_col=r_res,
         filter_col=filter_col,
         config=cfg,
+        **sel,
     )
     fails = fails[fails["n_failed"] > 0].head(top_n)
     has_map = bool(r_x and r_y and r_x in df.columns and r_y in df.columns)
@@ -989,19 +1050,35 @@ def one_plan_fmu_card(
         ax_head.text(
             0.0,
             0.22,
-            f"{h['n_met']} of {h['n_final']} Final results at {h['n_sites']} sites",
+            f"{h['n_met']} of {h['n_counted']} {lbl} results at {h['n_sites']} sites",
             fontsize=t.label_size,
             color=colors["text"],
             transform=ax_head.transAxes,
         )
-        ax_head.text(
-            0.0,
-            0.06,
-            f"Not counted: {h['n_interim']} Interim · {h['n_insufficient']} Insufficient",
-            fontsize=t.caption_size,
-            color=colors["muted"],
-            transform=ax_head.transAxes,
-        )
+        not_counted = []
+        if h["n_interim"]:
+            not_counted.append(f"{h['n_interim']} Interim")
+        if h["n_insufficient"]:
+            not_counted.append(f"{h['n_insufficient']} Insufficient")
+        if h["n_excluded"]:
+            not_counted.append(f"{h['n_excluded']} flow-limited")
+        notes = []
+        if not_counted:
+            notes.append("Not counted: " + " · ".join(not_counted))
+        if h["n_flow_limited"]:
+            notes.append(
+                f"{h['n_flow_limited']} of {h['n_counted']} counted results had "
+                "insufficient flow data"
+            )
+        for k, note in enumerate(notes):
+            ax_head.text(
+                0.0,
+                0.08 - 0.12 * k,
+                note,
+                fontsize=t.caption_size,
+                color=colors["muted"],
+                transform=ax_head.transAxes,
+            )
         if change is not None:
             d = float(change["change_pts"])
             arrow = "▲" if d > 0.5 else "▼" if d < -0.5 else "■"
@@ -1055,12 +1132,12 @@ def one_plan_fmu_card(
             ax_top.text(
                 0.0,
                 0.75,
-                "All Final results met their criteria.",
+                f"All {lbl} results met their criteria.",
                 fontsize=t.label_size,
                 color=colors["pass"],
                 transform=ax_top.transAxes,
             )
-        max_n = max(int(fails["n_final"].max()) if not fails.empty else 1, 1)
+        max_n = max(int(fails["n_counted"].max()) if not fails.empty else 1, 1)
         for i, (_, row) in enumerate(fails.iterrows()):
             yy = 0.78 - i * 0.26
             label = resolve_label(str(row["Label"]), cfg)
@@ -1073,7 +1150,7 @@ def one_plan_fmu_card(
                 transform=ax_top.transAxes,
                 va="bottom",
             )
-            frac_total = row["n_final"] / max_n
+            frac_total = row["n_counted"] / max_n
             frac_fail = row["n_failed"] / max_n
             ax_top.add_patch(
                 plt.Rectangle(
@@ -1096,7 +1173,7 @@ def one_plan_fmu_card(
             ax_top.text(
                 0.77,
                 yy - 0.055,
-                f"{int(row['n_failed'])} of {int(row['n_final'])} sites",
+                f"{int(row['n_failed'])} of {int(row['n_counted'])} sites",
                 fontsize=t.caption_size,
                 color=colors["text"],
                 va="center",
@@ -1119,6 +1196,7 @@ def one_plan_fmu_card(
                 title="",
                 ax=ax_map,
                 config=cfg,
+                **sel,
             )
             leg = ax_map.get_legend()
             if leg is not None:

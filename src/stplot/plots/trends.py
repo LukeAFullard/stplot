@@ -17,6 +17,7 @@ from stplot.transform.columns import validate_columns
 from stplot.transform.filters import (
     resolve_trend_direction_column,
 )
+from stplot.transform.status import counts_results
 
 
 def trend_diverging_bar(
@@ -143,6 +144,7 @@ def trend_diverging_bar(
     return fig, ax
 
 
+@counts_results
 def state_trend_quadrant(
     df: pd.DataFrame,
     *,

@@ -149,6 +149,20 @@ Every processing and plotting function accepts an optional `config` (a preset na
 2. User-provided YAML/TOML config or named preset
 3. Built-in `stplot` default (`npsfm_lawa`)
 
+### Which results count (`result_filter`)
+
+Every chart and table that counts results (bars, maps, scorecards, FMU cards, report tables) applies the same selection, so a "% met" is the same everywhere:
+
+```yaml
+result_filter:
+  count_statuses: ["Final"]   # any of Final / Interim / Insufficient; empty = count all
+  flow_limited: "count"       # results with FlowOK False: count | interim | exclude
+```
+
+The status comes from `columns.filter_ok` (One Plan `nOK`, sample numbers only); `columns.flow_ok` (One Plan `FlowOK`) says whether the flow record was sufficient. `flow_limited: interim` treats a Final result with an insufficient flow record as Interim; `exclude` leaves it out. The One Plan preset counts Final results; the default (NPS-FM) preset counts everything. Override per call with `count_statuses=[...]` / `flow_limited="..."`, or filter once with `select_results(df, config=cfg)`. `describe_result_selection(...)` returns caption text such as "Final results; results with an insufficient flow record excluded". The FMU card, ratio and longitudinal plots also show flow-limited results (a note on the card, square markers in the plots). In the web app, set this under Step 4 → "Results to include".
+
+`unassigned_label` (One Plan preset: `"No FMU"`) labels sites with no FMU when a workbook is read, with a warning listing them, so FMU summaries keep them.
+
 ### Display order (`category_orders`)
 
 Bars, rows, facets and periods follow one ordering rule everywhere (`stplot.transform.ordered_levels`):
@@ -202,17 +216,18 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 ### I/O & Multi-Period Loading (`stplot.io`)
 - `read_results(...)` — Load CSV, Excel (`.xlsx`/`.xls`), or Parquet result files.
 - `merge_period_files(...)` — Load and stack multiple historical period files (e.g., One Plan `2015–2020`, `2020–2025`), accepting either an explicit `{period: path}` mapping or auto-extracting periods from filenames.
-- `read_one_plan_workbook(...)` — Read all four sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "NOF", "Summary Stats - All Sites") into a dict of DataFrames. Each file's period is taken from its name unless set or overridden with `periods=` (one label, a list in file order, or `{file name: period}`); `overwrite_period=False` keeps a period column already in the sheets and only fills blanks.
+- `read_one_plan_workbook(...)` — Read the One Plan sheets of one or more Horizons State workbooks ("One Plan", "One Plan - Discharge", "Summary Stats - All Sites") into a dict of DataFrames. The "NOF" sheet is for NPS-FM assessments and is not read (add `sheets={"nof": "NOF"}` to read it). Pass flags read as 1.0 / 0.0 become True / False (`restore_pass_flags(...)`) and sites with no FMU get `unassigned_label` with a warning (`label_unassigned_sites(...)`). Each file's period is taken from its name unless set or overridden with `periods=` (one label, a list in file order, or `{file name: period}`); `overwrite_period=False` keeps a period column already in the sheets and only fills blanks.
 - `read_spatial(...)`, `fetch_json(...)` — Load Shapefiles/GeoPackages/GeoJSON and REST API reference lookups.
 
 ### Pre-Analysis, QA & Summary Tables (`stplot.transform`)
 - `filter_sites(...)` & `split_by_site_group(...)` — Filter or split by `site_type` (`River`/`Lake`/`Beach`/`Estuary`), `status` (`RepSite`/`Impact`), `fmu`, `catchment`, `zone`, `indicator`, `attribute`, `period`, and `valid_only=True`.
 - `split_full_and_preliminary(...)` & `audit_results_data(...)` — Separate full (Final) vs preliminary/insufficient records without silently dropping sites, and run pre-flight QA checks (duplicates on site × indicator × criterion × period, missing coords/FMUs, unmapped indicators, unrecognised status labels, plus the row-level checks below).
 - **Data status** — `classify_data_status(...)` maps every sufficiency vocabulary to **Final / Interim / Insufficient** via the `status_values` config: LAWA `FilterOK` booleans, One Plan `nOK = "Final" / "Interim" / "Insufficient"` and the legacy `"OK" / "Insufficient data"`. Final results are counted; Interim results are shown as preliminary (hollow markers); Insufficient results are never counted as a pass or fail (`mask_insufficient_results(...)` blanks results some files still report for them). Also `add_data_status`, `split_by_data_status`, and `audit_status_vocabulary` to compare the labels used by different sheets.
-- **Row-level QA** — `find_data_issues(...)` / `summarise_data_issues(...)`: reported pass flag vs statistic, limit and inequality; Insufficient rows carrying results; results without a statistic; values outside `valid_ranges` or equal to `sentinel_values` (config); repeated maxima across sites (caps/placeholders); `n_years` longer than the period; `n_months` above `n_samples` and `n_years` above `n_months`; blank indicators; untrimmed text; one display label shared by several criteria. `infer_indicator_directions(...)` reads directions from One Plan `BelowPasses`; `disambiguate_labels(...)` makes shared labels unique.
+- **Result selection** — `select_results(...)`, `result_status(...)`, `flow_limited_mask(...)`, `describe_result_selection(...)` (see "Which results count" above).
+- **Row-level QA** — `find_discharge_issues(...)` runs the same checks on the discharge sheet (statistic strictly below its consent limit). `find_data_issues(...)` / `summarise_data_issues(...)`: reported pass flag vs statistic, limit and inequality; Insufficient rows carrying results; results without a statistic; values outside `valid_ranges` or equal to `sentinel_values` (config); repeated maxima across sites (caps/placeholders); `n_years` longer than the period; `n_months` above `n_samples` and `n_years` above `n_months`; blank indicators; untrimmed text; one display label shared by several criteria. `infer_indicator_directions(...)` reads directions from One Plan `BelowPasses`; `disambiguate_labels(...)` makes shared labels unique.
 - **Network consistency** — `build_site_period_presence(...)` (site × period table) and `filter_consistent_sites(...)` keep sites present in every compared period (also `grade_shift_strip(consistent_sites=True)`).
 - **One Plan discharge & summary sheets** — `discharge_lookup_template(...)` and `link_discharges(...)` attach FMU, coordinates and receiving-water sites to the "One Plan - Discharge" sheet; `pivot_summary_stats(...)` reshapes "Summary Stats - All Sites" to one row per site × analyte with median / mean / p05 / p95.
-- **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: Final results met / not met, Interim and Insufficient counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
+- **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: counted results met / not met per `result_filter`, plus Interim, Insufficient, excluded and flow-limited counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
 - **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)`, `site_order_template(...)`, `apply_site_order(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
 - `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).

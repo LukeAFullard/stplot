@@ -21,7 +21,15 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool, derive_pass_fail
 from stplot.transform.ordering import ordered_levels
-from stplot.transform.status import STATUS_INSUFFICIENT, STATUS_INTERIM, classify_data_status
+from stplot.transform.status import (
+    STATUS_EXCLUDED,
+    STATUS_INSUFFICIENT,
+    STATUS_INTERIM,
+    counts_results,
+    flow_limited_mask,
+    resolve_result_selection,
+    result_status,
+)
 
 
 def _is_boolean_like(series: pd.Series) -> bool:
@@ -59,6 +67,7 @@ def _keep_pass_fail_rows(
     return kept
 
 
+@counts_results(default_config="horizons_one_plan")
 def pass_fail_bar(
     df: pd.DataFrame,
     *,
@@ -256,6 +265,7 @@ def pass_fail_bar(
     return fig, ax
 
 
+@counts_results(default_config="horizons_one_plan")
 def pass_fail_donuts(
     df: pd.DataFrame,
     *,
@@ -484,6 +494,7 @@ def compliance_dot_matrix(
     marker_size: float = 380.0,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot a Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
@@ -494,6 +505,12 @@ def compliance_dot_matrix(
     "Insufficient"``, legacy ``"OK"``, or boolean ``FilterOK``). Insufficient results are
     never shown as a pass or fail: they get a small grey dash. A boolean ``interim_col``
     (True = interim) overrides the classification.
+
+    Results whose flow record was insufficient (config key ``"flow_ok"``, One Plan
+    ``FlowOK`` False) are drawn as squares. ``flow_limited`` (default
+    ``config.result_filter["flow_limited"]``): ``"count"`` keeps their status,
+    ``"interim"`` draws a Final one as Interim and ``"exclude"`` leaves them out. Every
+    status is shown, so ``count_statuses`` does not apply here.
 
     ``result_col`` must hold Pass/Fail (or boolean / ``1``/``0``) values. To plot grade
     letters instead, pass ``pass_values`` (e.g. ``["A", "B"]``): those count as Pass and
@@ -566,9 +583,14 @@ def compliance_dot_matrix(
     has_interim_fail = False
     has_insufficient = False
     status = None
+    work["_stplot_flow"] = flow_limited_mask(work, config=cfg).to_numpy()
     if ok_col and ok_col in work.columns and interim_col is None:
-        status = classify_data_status(work[ok_col], config=cfg)
+        status = result_status(work, filter_col=ok_col, flow_limited=flow_limited, config=cfg)
         work["_stplot_status"] = status.to_numpy()
+        work = work[work["_stplot_status"] != STATUS_EXCLUDED]
+    elif resolve_result_selection(None, flow_limited, cfg)[1] == "exclude":
+        work = work[~work["_stplot_flow"]]
+    has_flow = bool(work["_stplot_flow"].any())
 
     with mpl_theme(cfg):
         if ax is None:
@@ -624,6 +646,7 @@ def compliance_dot_matrix(
                     ind_to_x[i_val],
                     site_to_y[s_val],
                     s=marker_size,
+                    marker="s" if row["_stplot_flow"] else "o",
                     facecolors=cfg.theme.background_color,
                     edgecolors=color,
                     linewidths=2.2,
@@ -634,6 +657,7 @@ def compliance_dot_matrix(
                     ind_to_x[i_val],
                     site_to_y[s_val],
                     s=marker_size,
+                    marker="s" if row["_stplot_flow"] else "o",
                     facecolors=color,
                     edgecolors=color,
                     linewidths=1.0,
@@ -713,6 +737,19 @@ def compliance_dot_matrix(
                 )
             )
 
+        if has_flow:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="s",
+                    color="w",
+                    label="Flow data insufficient",
+                    markerfacecolor=cfg.theme.caption_color,
+                    markeredgecolor=cfg.theme.caption_color,
+                    markersize=11,
+                )
+            )
         if has_insufficient:
             handles.append(
                 Line2D(

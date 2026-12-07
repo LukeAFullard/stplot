@@ -16,7 +16,7 @@ from stplot.config import (
     resolve_indicator_direction,
 )
 from stplot.transform.columns import validate_columns
-from stplot.transform.status import STATUS_FINAL, classify_data_status
+from stplot.transform.status import STATUS_FINAL, classify_data_status, counts_results
 
 _PASS_TOKENS = {"TRUE", "T", "1", "PASS", "PASSED", "YES", "Y", "MEETS", "COMPLIANT"}
 _FAIL_TOKENS = {"FALSE", "F", "0", "FAIL", "FAILED", "NO", "N", "EXCEEDS", "NON-COMPLIANT"}
@@ -378,6 +378,7 @@ def derive_trend_direction_3level(
     return out
 
 
+@counts_results
 def build_fmu_vs_region_table(
     df: pd.DataFrame,
     *,

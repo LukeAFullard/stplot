@@ -384,7 +384,7 @@ def find_data_issues(
 
     # Sample years longer than the reporting window
     if c_years and c_per:
-        span = df[c_per].map(period_span_years)
+        span = pd.to_numeric(df[c_per].astype(object).map(period_span_years), errors="coerce")
         yrs = pd.to_numeric(df[c_years], errors="coerce")
         for idx in df.index[span.notna() & yrs.notna() & (yrs > span)]:
             add(
@@ -483,3 +483,47 @@ __all__ = [
     "period_span_years",
     "summarise_data_issues",
 ]
+
+
+def find_discharge_issues(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    analyte_col: str | None = None,
+    criteria_col: str | None = None,
+    stat_col: str | None = None,
+    limit_col: str | None = None,
+    inequality: str = "<",
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Row-level QA of a point-source discharge sheet (One Plan ``"One Plan - Discharge"``).
+
+    Runs :func:`find_data_issues` with the discharge columns: each discharge's reported
+    statistic (``stat_col``) is compared with its consent limit (``limit_col``) using
+    ``inequality`` (default ``"<"``: the change must be strictly below the limit) and
+    checked against its pass flag, plus the Insufficient-with-result and no-statistic
+    checks.
+
+    Columns resolve from config keys ``discharge_site``, ``discharge_analyte``,
+    ``discharge_criteria``, ``discharge_stat`` and ``discharge_limit``; the pass flag and
+    data status use ``state_band`` and ``filter_ok``.
+
+    Returns:
+        Same layout as :func:`find_data_issues` (``Attribute`` holds the criterion name).
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "discharge_site")
+    r_crit = resolve_column(criteria_col, cfg, "discharge_criteria")
+    r_stat = resolve_column(stat_col, cfg, "discharge_stat")
+    r_lim = resolve_column(limit_col, cfg, "discharge_limit")
+    validate_columns(df, [r_site, r_crit, r_stat, r_lim], context="find_discharge_issues")
+    return find_data_issues(
+        df,
+        site_col=r_site,
+        indicator_col=analyte_col or cfg.columns.get("discharge_analyte"),
+        attribute_col=r_crit,
+        value_col=r_stat,
+        criteria_col=r_lim,
+        inequality=inequality,
+        config=cfg,
+    )

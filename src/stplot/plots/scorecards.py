@@ -28,6 +28,7 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns, validate_unique_keys
 from stplot.transform.filters import as_band_labels
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 
 
 def _default_pass_set() -> set[str]:
@@ -37,6 +38,7 @@ def _default_pass_set() -> set[str]:
 _FLOWER_MAX_PETALS = 36
 
 
+@counts_results
 def ecosystem_flower_plot(
     df: pd.DataFrame,
     *,
@@ -395,6 +397,7 @@ def ecosystem_flower_plot(
     return fig, ax
 
 
+@counts_results
 def water_quality_stripes(
     df: pd.DataFrame,
     *,
@@ -889,6 +892,7 @@ def _pack_beeswarm(values: np.ndarray, radius_y: float, step_x: float, max_x: fl
     return offsets
 
 
+@counts_results
 def beeswarm_nof_plot(
     df: pd.DataFrame,
     *,
@@ -1852,6 +1856,7 @@ def intervention_spotlight_card(
     return fig, ax
 
 
+@counts_results
 def top_bottom_sites_plot(
     df: pd.DataFrame,
     *,

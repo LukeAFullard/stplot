@@ -17,6 +17,7 @@ from stplot.config import (
 from stplot.theme.plotly import build_plotly_template
 from stplot.transform.columns import validate_columns
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 
 
 def _import_plotly() -> tuple[Any, Any]:
@@ -31,6 +32,7 @@ def _import_plotly() -> tuple[Any, Any]:
     return go, make_subplots
 
 
+@counts_results
 def grade_matrix(
     df: pd.DataFrame,
     *,

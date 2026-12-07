@@ -21,6 +21,7 @@ from stplot.transform.filters import (
     as_band_labels,
     resolve_trend_direction_column,
 )
+from stplot.transform.status import counts_results
 
 
 def _import_plotly_go() -> Any:
@@ -34,6 +35,7 @@ def _import_plotly_go() -> Any:
     return go
 
 
+@counts_results
 def state_lollipop(
     df: pd.DataFrame,
     *,

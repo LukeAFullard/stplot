@@ -18,6 +18,7 @@ from stplot.config import (
 from stplot.io.spatial import read_spatial
 from stplot.theme.folium import build_legend_html
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 
 def _to_wgs84(
@@ -43,6 +44,7 @@ def _to_wgs84(
     return pd.Series(lon, index=x.index), pd.Series(lat, index=y.index)
 
 
+@counts_results
 def fmu_state_map(
     df: pd.DataFrame,
     *,
@@ -217,6 +219,7 @@ def fmu_state_map(
     return fmap
 
 
+@counts_results
 def static_fmu_map(
     df: pd.DataFrame,
     *,
@@ -439,6 +442,7 @@ def static_fmu_map(
     return fig, ax
 
 
+@counts_results
 def publication_map(
     fmu_polygons: Any,
     *,
@@ -791,6 +795,7 @@ def _add_offline_polygons(fig: Any, go: Any, gdf: Any) -> None:
         )
 
 
+@counts_results
 def fmu_state_map_plotly(
     df: pd.DataFrame,
     *,
@@ -966,6 +971,7 @@ def fmu_state_map_plotly(
     return fig
 
 
+@counts_results
 def state_trend_map_plotly(
     df: pd.DataFrame,
     *,

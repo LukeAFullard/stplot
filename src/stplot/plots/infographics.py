@@ -32,8 +32,10 @@ from stplot.transform.filters import (
     resolve_trend_direction_column,
 )
 from stplot.transform.ordering import ordered_levels
+from stplot.transform.status import counts_results
 
 
+@counts_results
 def catchment_profile_infographic(
     df: pd.DataFrame,
     *,
@@ -206,6 +208,7 @@ def catchment_profile_infographic(
     return fig, ax
 
 
+@counts_results
 def site_report_card(
     df: pd.DataFrame,
     *,
@@ -402,6 +405,7 @@ def site_report_card(
     return fig, ax
 
 
+@counts_results
 def catchment_report_card(
     state_df: pd.DataFrame,
     *,

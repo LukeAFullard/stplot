@@ -161,7 +161,6 @@ def merge_period_files(
 ONE_PLAN_SHEETS: dict[str, str] = {
     "state": "One Plan",
     "discharge": "One Plan - Discharge",
-    "nof": "NOF",
     "summary_stats": "Summary Stats - All Sites",
 }
 
@@ -178,9 +177,10 @@ def read_one_plan_workbook(
 ) -> dict[str, pd.DataFrame]:
     """Read every sheet of one or more Horizons State workbooks, tagged by period.
 
-    Reads the ``"One Plan"``, ``"One Plan - Discharge"``, ``"NOF"`` and
-    ``"Summary Stats - All Sites"`` sheets; several workbooks are stacked per sheet with
-    :func:`merge_period_files`.
+    Reads the ``"One Plan"``, ``"One Plan - Discharge"`` and ``"Summary Stats - All
+    Sites"`` sheets; several workbooks are stacked per sheet with
+    :func:`merge_period_files`. The workbooks' ``"NOF"`` sheet is for NPS-FM assessments
+    and is not read for One Plan; add ``sheets={"nof": "NOF"}`` to read it as well.
 
     Each workbook's period label comes from, in order:
 
@@ -203,20 +203,26 @@ def read_one_plan_workbook(
         overwrite_period: If True (default), the label replaces any period column already in
             the sheets. If False, existing non-blank values are kept and the label only
             fills blanks or a missing column.
-        sheets: Override sheet names, keyed ``state`` / ``discharge`` / ``nof`` /
-            ``summary_stats`` (see ``ONE_PLAN_SHEETS``).
+        sheets: Override sheet names, keyed ``state`` / ``discharge`` /
+            ``summary_stats`` (see ``ONE_PLAN_SHEETS``); extra keys read extra sheets.
         period_col: Name of the period column added to every sheet (default
             ``config.columns["period"]``; ``"Period"`` in the One Plan preset).
         period_pattern: Regex that finds the period in file names.
         config: Config object, preset name or YAML/TOML path.
 
     Pass flags (``config.columns["state_band"]`` / ``SitePasses``) with blank cells, which
-    pandas reads as 1.0 / 0.0, are returned as True / False with blanks left missing.
+    pandas reads as 1.0 / 0.0, are returned as True / False with blanks left missing
+    (see :func:`restore_pass_flags`).
+
+    Sites with no FMU / subzone (``config.columns["zone"]`` / ``["subzone"]``, e.g.
+    coastal beach sites) are listed in a warning and given ``config.unassigned_label``
+    (``"No FMU"`` in the One Plan preset) so FMU summaries keep them instead of dropping
+    them; with an empty label they stay blank.
 
     Returns:
-        Dict with keys ``state``, ``discharge``, ``nof`` and ``summary_stats``. A sheet that
-        is missing from every workbook is left out (with a warning); an empty sheet (e.g.
-        ``NOF`` when not filled in) is returned as an empty DataFrame.
+        Dict with keys ``state``, ``discharge`` and ``summary_stats``. A sheet that is
+        missing from every workbook is left out (with a warning); an empty sheet is
+        returned as an empty DataFrame.
     """
     import warnings
 
@@ -301,7 +307,7 @@ def read_one_plan_workbook(
                 f"read_one_plan_workbook: sheet {sheet!r} missing for periods {missing}.",
                 stacklevel=2,
             )
-        out[key] = _restore_pass_flags(
+        frame = restore_pass_flags(
             merge_period_files(
                 have,
                 period_col=period_col,
@@ -309,15 +315,104 @@ def read_one_plan_workbook(
                 overwrite_period=overwrite_period,
                 config=cfg,
             ),
-            [cfg.columns.get("state_band"), "SitePasses"],
+            config=cfg,
         )
+        if key == "state":
+            frame = label_unassigned_sites(frame, sheet=sheet, config=cfg)
+        out[key] = frame
     return out
 
 
-def _restore_pass_flags(df: pd.DataFrame, cols: list[str | None]) -> pd.DataFrame:
-    """Turn pass/fail columns that pandas read as 1.0 / 0.0 (True/False cells with some
-    blanks) back into nullable booleans, so they read as pass / fail, not numbers. Blanks
-    stay missing: they are not counted as met or not met."""
+def label_unassigned_sites(
+    df: pd.DataFrame,
+    *,
+    label: str | None = None,
+    zone_cols: list[str] | None = None,
+    site_col: str | None = None,
+    sheet: str | None = None,
+    config: str | Path | Any | None = None,
+) -> pd.DataFrame:
+    """Give rows with a blank zone an explicit label, and warn which sites they are.
+
+    FMU / zone summaries otherwise drop such rows without saying so (in the Horizons
+    workbooks, coastal beach sites have no FMU or subzone).
+
+    Args:
+        df: Results table.
+        label: Label for blank zones (default ``config.unassigned_label``; ``"No FMU"``
+            in the One Plan preset). An empty label only warns.
+        zone_cols: Columns to fill (default the mapped ``zone`` and ``subzone`` columns).
+        site_col: Site column named in the warning (default ``config.columns["site_id"]``).
+        sheet: Sheet name for the warning text.
+
+    Returns:
+        Copy of ``df`` with blank zones labelled (``df`` itself when none are blank).
+    """
+    import warnings
+
+    from stplot.config import ensure_config
+
+    cfg = ensure_config(config)
+    lab = cfg.unassigned_label if label is None else label
+    cols = zone_cols or [cfg.columns.get("zone"), cfg.columns.get("subzone")]
+    cols = [c for c in dict.fromkeys(cols) if c and c in df.columns]
+    if not cols:
+        return df
+    blank = df[cols[0]].isna() | (df[cols[0]].astype(str).str.strip() == "")
+    if blank.any():
+        r_site = site_col or cfg.columns.get("site_id")
+        sites = (
+            sorted(df.loc[blank, r_site].dropna().astype(str).unique())
+            if r_site in df.columns
+            else []
+        )
+        where = f" in {sheet!r}" if sheet else ""
+        shown = ", ".join(sites[:6]) + (" …" if len(sites) > 6 else "")
+        action = f"labelled {lab!r}" if lab else "left blank (dropped by zone summaries)"
+        warnings.warn(
+            f"{len(sites)} site(s) ({int(blank.sum())} rows){where} have no {cols[0]!r}; "
+            f"{action}: {shown}",
+            stacklevel=2,
+        )
+    if not lab:
+        return df
+    out = df.copy()
+    for c in cols:
+        miss = out[c].isna() | (out[c].astype(str).str.strip() == "")
+        if miss.any():
+            if isinstance(out[c].dtype, pd.CategoricalDtype):
+                out[c] = out[c].astype(object)
+            out.loc[miss, c] = lab
+    return out
+
+
+def restore_pass_flags(
+    df: pd.DataFrame,
+    cols: list[str | None] | None = None,
+    *,
+    config: str | Path | Any | None = None,
+) -> pd.DataFrame:
+    """Turn pass/fail columns that pandas read as 1.0 / 0.0 back into True / False.
+
+    Excel / CSV columns of TRUE / FALSE with some blank cells are read by pandas as
+    floats (1.0 / 0.0 / NaN), which plots would treat as numbers. Columns holding only
+    0 and 1 become nullable booleans; blanks stay missing (not counted as met or not
+    met). Other columns are left alone.
+
+    Args:
+        df: Table to fix.
+        cols: Columns to check (default the mapped ``state_band`` column and
+            ``SitePasses``).
+
+    Returns:
+        Copy of ``df`` with the columns converted.
+    """
+    from stplot.config import ensure_config
+
+    if cols is None:
+        cfg = ensure_config(config)
+        cols = [cfg.columns.get("state_band"), "SitePasses"]
+    df = df.copy()
     for col in dict.fromkeys(c for c in cols if c):
         if col not in df.columns:
             continue
@@ -328,3 +423,6 @@ def _restore_pass_flags(df: pd.DataFrame, cols: list[str | None]) -> pd.DataFram
         if vals and vals <= {0, 1}:
             df[col] = s.map({1: True, 0: False}).astype("boolean")
     return df
+
+
+_restore_pass_flags = restore_pass_flags

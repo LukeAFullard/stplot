@@ -32,6 +32,15 @@ columns:
   y: "NZTM.Y"
   crs: "EPSG:2193"
 
+# Which results count in charts and tables. Empty (default) counts every row. Set e.g.
+#   result_filter: {count_statuses: ["Final"], flow_limited: "exclude"}
+# when the data has a data-status column (columns.filter_ok) and / or a flow-sufficiency
+# column (columns.flow_ok). Override per call with count_statuses= / flow_limited=.
+result_filter: {}
+
+# Label given to sites with no zone when reading workbooks (blank keeps them blank).
+unassigned_label: ""
+
 category_orders:
   state_bands:
     - "A"

@@ -1,8 +1,9 @@
 """Pass / fail summaries of One Plan style criteria results (data prep for the
 criteria-ranking chart, the site compliance map and the FMU summary card).
 
-Only Final results count towards "met" / "failed"; Interim results are counted
-separately and Insufficient results are never counted.
+Which results count towards "met" / "failed" follows ``config.result_filter`` (or the
+``count_statuses=`` / ``flow_limited=`` arguments); when nothing is set only Final results
+count. Results not counted are reported separately (Interim, Insufficient, excluded).
 """
 
 from __future__ import annotations
@@ -15,51 +16,92 @@ from stplot.config import Config, ensure_config, resolve_column
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool
 from stplot.transform.status import (
+    STATUS_EXCLUDED,
     STATUS_FINAL,
     STATUS_INSUFFICIENT,
     STATUS_INTERIM,
-    classify_data_status,
+    flow_limited_mask,
+    resolve_result_selection,
+    result_status,
 )
 
 
+def counted_statuses(
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[tuple[str, ...], str]:
+    """Statuses counted as met / not met by the compliance views, and the flow rule.
+
+    Like :func:`~stplot.transform.status.resolve_result_selection`, but falls back to
+    Final results only when nothing is configured.
+    """
+    cs, fl = resolve_result_selection(count_statuses, flow_limited, config)
+    return (cs or (STATUS_FINAL,)), fl
+
+
+def counted_label(
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    config: str | Path | Config | None = None,
+) -> str:
+    """Short legend label for the counted statuses, e.g. ``"Final"`` or ``"Final + Interim"``."""
+    counted, _ = counted_statuses(count_statuses, None, config)
+    return " + ".join(counted)
+
+
 def _with_status(
-    df: pd.DataFrame, result_col: str, filter_col: str | None, cfg: Config
+    df: pd.DataFrame,
+    result_col: str,
+    filter_col: str | None,
+    cfg: Config,
+    *,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
 ) -> pd.DataFrame:
-    """Copy of ``df`` with ``_status`` (Final / Interim / Insufficient) and ``_pass``."""
+    """Copy of ``df`` with ``_status``, ``_pass``, ``_counted`` and ``_flow_limited``.
+
+    ``_status`` is Final / Interim / Insufficient (from ``filter_col``) after the flow rule
+    (which may make it Interim or Excluded). ``_counted`` marks results with a pass flag
+    whose status is counted.
+    """
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
     work = df.copy()
-    r_filter = filter_col or cfg.columns.get("filter_ok")
-    if r_filter and r_filter in work.columns:
-        work["_status"] = classify_data_status(work[r_filter], config=cfg).to_numpy()
-    else:
-        work["_status"] = STATUS_FINAL
-    # Insufficient rows never count, whatever their pass flag says.
+    work["_status"] = result_status(
+        work, filter_col=filter_col, flow_limited=fl, config=cfg
+    ).to_numpy()
+    work["_flow_limited"] = flow_limited_mask(work, config=cfg).to_numpy()
     work["_pass"] = (
         work[result_col]
         .map(_to_pass_bool)
         .astype(object)
-        .where(work["_status"] != STATUS_INSUFFICIENT, pd.NA)
+        .where(work["_status"] != STATUS_EXCLUDED, pd.NA)
     )
+    work["_counted"] = work["_status"].isin(counted) & work["_pass"].notna()
     return work
 
 
 def _counts(work: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     has = work["_pass"].notna()
     passed = work["_pass"].map(lambda v: v is True)
-    final = work["_status"] == STATUS_FINAL
-    interim = work["_status"] == STATUS_INTERIM
+    counted = work["_counted"].astype(bool)
+    status = work["_status"]
+    interim = (status == STATUS_INTERIM) & has & ~counted
     flags = pd.DataFrame(
         {
-            "n_final": final & has,
-            "n_met": final & has & passed,
-            "n_failed": final & has & ~passed,
-            "n_interim": interim & has,
-            "n_interim_failed": interim & has & ~passed,
-            "n_insufficient": work["_status"] == STATUS_INSUFFICIENT,
+            "n_counted": counted,
+            "n_met": counted & passed,
+            "n_failed": counted & ~passed,
+            "n_final": (status == STATUS_FINAL) & has,
+            "n_interim": interim,
+            "n_interim_failed": interim & ~passed,
+            "n_insufficient": (status == STATUS_INSUFFICIENT) & ~counted,
+            "n_excluded": status == STATUS_EXCLUDED,
+            "n_flow_limited": counted & work["_flow_limited"].astype(bool),
         },
         index=work.index,
     ).astype(int)
     out = flags.groupby([work[k] for k in keys], sort=False, dropna=False).sum()
-    out["pct_met"] = (100.0 * out["n_met"] / out["n_final"].where(out["n_final"] > 0)).round(1)
+    out["pct_met"] = (100.0 * out["n_met"] / out["n_counted"].where(out["n_counted"] > 0)).round(1)
     out["pct_failed"] = (100.0 - out["pct_met"]).round(1)
     return out.reset_index()
 
@@ -71,9 +113,11 @@ def summarise_criteria_failures(
     label_col: str | None = None,
     result_col: str | None = None,
     filter_col: str | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
-    """Per criterion: Final results assessed, met and failed, plus Interim counts.
+    """Per criterion: results counted, met and failed, plus the results not counted.
 
     Required columns (config keys): ``attribute_col`` (``"attribute"``) and ``result_col``
     (``"state_band"``: boolean / Pass / Fail). ``label_col`` (``"attribute_label"``) and
@@ -81,16 +125,21 @@ def summarise_criteria_failures(
     criteria gets the criterion code appended so rows stay distinct.
 
     Returns:
-        DataFrame with ``attribute_col``, ``Label``, ``n_final``, ``n_met``, ``n_failed``,
-        ``n_interim``, ``n_interim_failed``, ``n_insufficient``, ``pct_met`` and
-        ``pct_failed`` (of Final results), sorted by ``n_failed`` (most first).
+        DataFrame with ``attribute_col``, ``Label``, ``n_counted``, ``n_met``,
+        ``n_failed``, ``n_final``, ``n_interim``,
+        ``n_interim_failed`` (Interim not counted), ``n_insufficient``, ``n_excluded``
+        (flow rule), ``n_flow_limited`` (counted results with an insufficient flow
+        record), ``pct_met`` and ``pct_failed`` (of counted results), sorted by
+        ``n_failed`` (most first).
     """
     cfg = ensure_config(config)
     r_attr = resolve_column(attribute_col, cfg, "attribute")
     r_res = resolve_column(result_col, cfg, "state_band")
     validate_columns(df, [r_attr, r_res], context="summarise_criteria_failures")
     r_label = label_col or cfg.columns.get("attribute_label")
-    work = _with_status(df, r_res, filter_col, cfg)
+    work = _with_status(
+        df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
     work = work[work[r_attr].notna()]
     out = _counts(work, [r_attr])
     if r_label and r_label in work.columns:
@@ -117,19 +166,29 @@ def summarise_site_compliance(
     result_col: str | None = None,
     filter_col: str | None = None,
     extra_cols: list[str] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
-    """Per site: Final criteria met / failed, Interim and Insufficient counts.
+    """Per site: criteria met / failed among counted results, plus results not counted.
 
     Required columns (config keys): ``site_col`` (``"site_id"``) and ``result_col``
     (``"state_band"``). The first value per site of each column in ``extra_cols``
     (default: the mapped ``x``, ``y``, ``zone`` and ``catchment`` columns when present)
     is carried through, e.g. for mapping.
 
+    ``count_statuses`` (default ``config.result_filter["count_statuses"]``, else
+    ``["Final"]``) sets which statuses count as met / not met; ``flow_limited``
+    (``"count"`` / ``"interim"`` / ``"exclude"``, default ``config.result_filter``) handles
+    results whose flow record was insufficient (config key ``"flow_ok"``, One Plan
+    ``FlowOK``).
+
     Returns:
-        DataFrame with ``site_col``, the extra columns, ``n_final``, ``n_met``,
-        ``n_failed``, ``n_interim``, ``n_interim_failed``, ``n_insufficient``,
-        ``pct_met`` and ``pct_failed``.
+        DataFrame with ``site_col``, the extra columns, ``n_counted``, ``n_met``,
+        ``n_failed``, ``n_final``, ``n_interim``,
+        ``n_interim_failed`` (Interim not counted), ``n_insufficient``, ``n_excluded``
+        (flow rule), ``n_flow_limited`` (counted results with an insufficient flow
+        record), ``pct_met`` and ``pct_failed`` (of counted results).
     """
     cfg = ensure_config(config)
     r_site = resolve_column(site_col, cfg, "site_id")
@@ -138,7 +197,9 @@ def summarise_site_compliance(
     if extra_cols is None:
         extra_cols = [cfg.columns.get(k) for k in ("x", "y", "zone", "catchment")]
     extras = [c for c in dict.fromkeys(extra_cols) if c and c in df.columns and c != r_site]
-    work = _with_status(df, r_res, filter_col, cfg)
+    work = _with_status(
+        df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
     work = work[work[r_site].notna()]
     out = _counts(work, [r_site])
     if extras:
@@ -160,14 +221,22 @@ def summarise_compliance_change(
     result_col: str | None = None,
     filter_col: str | None = None,
     consistent: bool = True,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
-    """Change in % of criteria met (Final results) between two periods, per group.
+    """Change in % of criteria met (counted results) between two periods, per group.
 
     With ``consistent=True`` (default) both periods are scored on the same results only:
-    site × criterion pairs with a Final pass/fail in *both* periods. A change then reflects
+    site × criterion pairs with a counted pass/fail in *both* periods. A change then reflects
     water quality rather than sites or criteria joining or leaving the network. With
-    ``consistent=False`` each period uses all its Final results.
+    ``consistent=False`` each period uses all its counted results.
+
+    ``count_statuses`` (default ``config.result_filter["count_statuses"]``, else
+    ``["Final"]``) sets which statuses count as met / not met; ``flow_limited``
+    (``"count"`` / ``"interim"`` / ``"exclude"``, default ``config.result_filter``) handles
+    results whose flow record was insufficient (config key ``"flow_ok"``, One Plan
+    ``FlowOK``).
 
     Required columns (config keys): ``site_col`` (``"site_id"``), ``attribute_col``
     (``"attribute"``), ``period_col`` (``"period"``), ``result_col`` (``"state_band"``);
@@ -195,11 +264,31 @@ def summarise_compliance_change(
             f"summarise_compliance_change: period(s) {missing} not in {r_per!r} "
             f"(have {sorted(per.unique())[:10]})."
         )
-    work = _with_status(df[per.isin([str(period), str(previous_period)])], r_res, filter_col, cfg)
-    work = work[(work["_status"] == STATUS_FINAL) & work["_pass"].notna()].copy()
+    work = _with_status(
+        df[per.isin([str(period), str(previous_period)])],
+        r_res,
+        filter_col,
+        cfg,
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
+    )
+    work = work[work["_counted"]].copy()
     work["_per"] = work[r_per].astype(str)
     work["_met"] = work["_pass"].map(lambda v: v is True)
-    work["_grp"] = work[r_grp].astype(str) if r_grp else "All"
+    if r_grp:
+        blank = work[r_grp].isna() | (work[r_grp].astype(str).str.strip() == "")
+        fill = cfg.unassigned_label or "Unassigned"
+        if blank.any():
+            import warnings
+
+            warnings.warn(
+                f"summarise_compliance_change: {int(work.loc[blank, r_site].nunique())} "
+                f"site(s) have no {r_grp!r}; grouped as {fill!r}.",
+                stacklevel=2,
+            )
+        work["_grp"] = work[r_grp].astype(object).where(~blank, fill).astype(str)
+    else:
+        work["_grp"] = "All"
     work["_key"] = work[r_site].astype(str) + "\x1f" + work[r_attr].astype(str)
     if consistent:
         both = work.groupby("_key")["_per"].nunique()

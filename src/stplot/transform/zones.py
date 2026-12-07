@@ -12,6 +12,7 @@ from stplot.config import Config, ensure_config, resolve_column
 from stplot.io.spatial import read_spatial
 from stplot.io.tabular import read_results
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 
 
 def assign_zones(
@@ -94,6 +95,7 @@ def assign_zones(
     return out
 
 
+@counts_results
 def summarise_by_group(
     df: pd.DataFrame,
     *,

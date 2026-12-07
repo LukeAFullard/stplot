@@ -59,7 +59,9 @@ Compared with the first outputs, by `find_data_issues` and a row-by-row comparis
 - Label spelling and spacing ("Chlorophyl", "Phosphorous", "Ammoniacal-N (Mean) ") are relabelled by the preset.
 - The four beach sites have no FMU, and Tamaki at Hartridges, Hokowhitu Lagoon and Lake Papaitonga have no coordinates.
 - 32 sites appear in only 1–2 periods; use `filter_consistent_sites` for then-vs-now comparisons.
-- The NOF sheet is empty in all four workbooks.
+- The NOF sheet is for NPS-FM assessments and is not used for One Plan; `read_one_plan_workbook` no longer reads it.
+- The four beach sites now get the label "No FMU" (with a warning) when a workbook is read, so FMU summaries no longer drop them silently.
+- `nOK` reflects sample numbers only. Results with `FlowOK = False` (806 Final results across the four workbooks) can be counted, treated as Interim or excluded with `result_filter.flow_limited`; the FMU card states how many counted results had insufficient flow data.
 
 To flag zero or placeholder values in another dataset, set `allow_zero: false` in `valid_ranges` or list values in `sentinel_values`.
 

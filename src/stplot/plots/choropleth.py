@@ -11,6 +11,7 @@ import pandas as pd
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.theme.colors import contrast_text_color
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import counts_results
 from stplot.transform.summaries import summarise_pass_rate
 
 
@@ -31,6 +32,7 @@ def _as_gdf(boundary: Any, crs: Any, cfg: Config) -> Any:
     return boundary.to_crs(crs)
 
 
+@counts_results
 def fmu_choropleth_map(
     df: pd.DataFrame,
     boundary: Any,

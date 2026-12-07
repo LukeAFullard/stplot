@@ -26,9 +26,11 @@ from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.categories import order_categories
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import as_band_labels
+from stplot.transform.status import counts_results
 from stplot.transform.zones import summarise_by_group
 
 
+@counts_results
 def state_band_bar(
     df: pd.DataFrame,
     *,
@@ -156,6 +158,7 @@ def state_band_bar(
     return fig, ax
 
 
+@counts_results
 def horizontal_proportion_bar(
     df: pd.DataFrame,
     *,
@@ -281,6 +284,7 @@ def horizontal_proportion_bar(
     return fig, ax
 
 
+@counts_results
 def state_distribution_plot(
     df: pd.DataFrame,
     *,
