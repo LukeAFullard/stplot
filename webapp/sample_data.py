@@ -313,6 +313,9 @@ def make_one_plan_example() -> dict[str, object]:
                 140.0,
                 60.0,
             ),
+            # Shares its name with the river criterion, as in the real workbooks; the
+            # reader shows it as "Coastal Ammoniacal-N (Mean)".
+            ("NH4", "Cst.NH4", "Ammoniacal-N (Mean)", True, "<", 0.03, 0.02),
         ],
     }
     for site, stype, fmu, x, y in other_sites:
@@ -335,7 +338,7 @@ def make_one_plan_example() -> dict[str, object]:
                         "nRequired": 30,
                         "NZTM.X": float(x),
                         "NZTM.Y": float(y),
-                        "Status": "RepSite",
+                        "Status": stype,
                         "Site.Order.in.catchment..Report.": 9,
                         "CatName": fmu,
                         "Freshwater.Management.Unit.FMU": fmu,

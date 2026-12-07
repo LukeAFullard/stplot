@@ -112,6 +112,10 @@ palettes:
     Final: "#22303c"
     Interim: "#8fa3b3"
     Insufficient: "#e0e5e9"
+  # River SoE (RepSite) vs Impact sites when charts show them side by side (split_by=).
+  site_status:
+    RepSite: "#22303c"
+    Impact: "#c9822b"
   one_plan_report:
     Pass: "#009ec2"
     Fail: "#263742"
@@ -137,6 +141,10 @@ labels:
   Lake Total Phosphorous: "Lake Total Phosphorus"
   Whangaehu/Turakina: "Whangaehu/Turakina"
   Waiopehu: "Waiopehu"
+  # Site types and site statuses as shown in charts and shared criteria names
+  # ("Coastal Ammoniacal-N (Mean)"). RepSite sites are State of Environment (SoE) sites.
+  Beach: "Coastal"
+  RepSite: "SoE"
 
 # Directions match the BelowPasses flag of each variable's One Plan criteria
 # (BelowPasses = False -> higher is better). Check with infer_indicator_directions().

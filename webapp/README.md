@@ -16,7 +16,9 @@
    charts; and batch export.
 
 **Site types** in the sidebar (River / Lake / Estuary / Beach) limit every chart, table and
-report; each chart can narrow them further. **Settings** holds the columns, map background,
+report; each chart can narrow them further. **River sites** picks SoE (RepSite) and impact
+sites, SoE only or impact only; the pass / fail bar and criteria ranking can show SoE and
+impact side by side, and the one-click report can draw them as one chart or one each. **Settings** holds the columns, map background,
 site types per chart, which direction is better, and colours. Turn on **Show Python
 function names** in the sidebar to see which `stplot` function each button and chart uses.
 The look is set in `webapp/.streamlit/config.toml` (also applied to the browser build).

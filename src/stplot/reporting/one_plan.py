@@ -54,6 +54,7 @@ def build_one_plan_report(
     discharge_df: pd.DataFrame | None = None,
     boundary: Any = None,
     site_types: str | Sequence[str] | None = None,
+    river_sites: str = "separate",
     extra_figures: Sequence[dict[str, Any]] | None = None,
     extra_tables: Sequence[dict[str, Any]] | None = None,
     template: str | Path | None = None,
@@ -69,7 +70,7 @@ def build_one_plan_report(
     Uses the built-in One Plan Word template (:func:`create_one_plan_report_template`)
     unless ``template`` is given. For the reporting ``period`` (default: the latest) it
     draws, region-wide: criteria most often not met, the site compliance map, and pass /
-    fail bars for river SoE sites, river impact sites, lakes, and estuary & beach sites
+    fail bars for river SoE sites, river impact sites, lakes, and estuary & coastal sites
     (each only when the data has those site types; config ``site_type`` /
     ``site_status``), plus the discharge chart when ``discharge_df`` is given. Each FMU
     gets a chapter with its summary card, ranking and map
@@ -85,6 +86,10 @@ def build_one_plan_report(
         discharge_df: One Plan discharge sheet, for the discharge chart.
         boundary: FMU / zone outlines for the maps (GeoDataFrame or file).
         site_types: Limit the whole report to these site types (default: all).
+        river_sites: How river SoE (``site_status`` RepSite) and impact sites are shown:
+            ``"separate"`` (default) draws a chart for each, ``"together"`` draws one
+            chart with SoE and impact bars side by side for each criterion (never
+            combined), ``"soe"`` / ``"impact"`` report only those river sites.
         extra_figures: More figures for the end of the report, each a dict with
             ``title``, ``caption`` and ``path`` (image file) or ``png_bytes``.
         extra_tables: Tables for the end of the report: dicts with ``title``,
@@ -162,20 +167,39 @@ def build_one_plan_report(
         lambda: P.site_compliance_map(cur, boundary=boundary, site_types="all", config=cfg, **sel),
         "Criteria met at each site",
     )
-    groups = [
-        ("pass_fail_bar", ("River",), "repsite", "river State of Environment sites"),
-        ("rivers_impact", ("River",), "impact", "river impact sites"),
-        ("lakes", ("Lake",), None, "lake sites"),
-        ("lakes_coastal", ("Estuary", "Beach", "Coastal"), None, "estuary and beach sites"),
+    if river_sites not in {"separate", "together", "soe", "impact"}:
+        raise ValueError(
+            "build_one_plan_report: river_sites must be 'separate', 'together', 'soe' or "
+            f"'impact', not {river_sites!r}."
+        )
+    soe = "river State of Environment (SoE) sites"
+    groups: list[tuple[str, tuple[str, ...], str | None, str, str | None]] = []
+    if river_sites == "together":
+        groups.append(
+            ("pass_fail_bar", ("River",), None, "river SoE and impact sites", "site_status")
+        )
+    if river_sites in {"separate", "soe"}:
+        groups.append(("pass_fail_bar", ("River",), "repsite", soe, None))
+    if river_sites in {"separate", "impact"}:
+        groups.append(("rivers_impact", ("River",), "impact", "river impact sites", None))
+    groups += [
+        ("lakes", ("Lake",), None, "lake sites", None),
+        ("lakes_coastal", ("Estuary", "Beach", "Coastal"), None, "estuary and coastal sites", None),
     ]
-    for slot, types, status, what in groups:
+    st_col = cfg.columns.get("site_status")
+    for slot, types, status, what, split in groups:
         sub = _site_type_rows(cur, types, cfg, status)
         if sub.empty:
             continue
+        if split and not (st_col and st_col in sub.columns and sub[st_col].nunique() > 1):
+            split, what = None, "river sites"
+        extra = " SoE and impact sites are shown side by side." if split else ""
+        if split:
+            context["rivers_heading"] = "Rivers — SoE and Impact Sites"
         _draw(
             slot,
-            f"Proportion of {what} meeting each One Plan criterion{when}.",
-            lambda sub=sub: P.pass_fail_bar(sub, config=cfg, **sel),
+            f"Proportion of {what} meeting each One Plan criterion{when}.{extra}",
+            lambda sub=sub, split=split: P.pass_fail_bar(sub, split_by=split, config=cfg, **sel),
             f"Criteria met — {what}",
         )
     if discharge_df is not None and not discharge_df.empty:

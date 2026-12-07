@@ -14,9 +14,10 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 
-from stplot.config import Config, ensure_config, resolve_column, resolve_palette
-from stplot.theme.colors import contrast_text_color
+from stplot.config import Config, ensure_config, resolve_column, resolve_label, resolve_palette
+from stplot.theme.colors import category_hatches, contrast_text_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool, derive_pass_fail
@@ -25,6 +26,7 @@ from stplot.transform.status import (
     STATUS_EXCLUDED,
     STATUS_INSUFFICIENT,
     STATUS_INTERIM,
+    _split_levels,
     counts_results,
     flow_limited_mask,
     resolve_result_selection,
@@ -84,6 +86,7 @@ def pass_fail_bar(
     ylabel: str | None = "Proportion of sites",
     legend_title: str | None = "Site result",
     x_rotation: float = 40.0,
+    split_by: str | None = None,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
     config: str | Path | Config | None = None,
@@ -98,6 +101,13 @@ def pass_fail_bar(
         - ``group_col`` (default key: ``"attribute_label"`` if present, else ``"attribute"``)
         - ``result_col`` (default key: ``"state_band"``; boolean columns are automatically
           mapped to ``Pass`` / ``Fail`` via :func:`stplot.transform.derive_pass_fail`)
+
+    Args:
+        split_by: Draw one bar per group side by side for each criterion instead of one
+            combined bar: a config column key (``"site_status"`` splits river SoE
+            (RepSite) from Impact sites) or a column name. Groups follow
+            ``config.category_orders`` and are told apart by hatching; their legend
+            names come from ``config.labels`` (RepSite → "SoE").
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -132,94 +142,110 @@ def pass_fail_bar(
     work = _keep_pass_fail_rows(
         work, cat_col, pass_label, fail_label, source_col=resolved_result, context="pass_fail_bar"
     )
-    counts = pd.crosstab(work[resolved_group], work[cat_col])
-    for col_name in (pass_label, fail_label):
-        if col_name not in counts.columns:
-            counts[col_name] = 0
-    counts = counts[[pass_label, fail_label]]
-
-    totals = counts.sum(axis=1)
-    pcts = counts.div(totals.replace(0, pd.NA), axis=0).mul(100.0).fillna(0.0)
+    if split_by:
+        work["_split"], levels = _split_levels(work, split_by, cfg, context="pass_fail_bar")
+    else:
+        work["_split"], levels = "_all", ["_all"]
+    criteria = sorted(work[resolved_group].dropna().unique().tolist(), key=str)
+    per_level: list[tuple[pd.Series, pd.Series, pd.Series]] = []
+    for level in levels:
+        sub = work[work["_split"] == level]
+        counts = pd.crosstab(sub[resolved_group], sub[cat_col]).reindex(criteria, fill_value=0)
+        for col_name in (pass_label, fail_label):
+            if col_name not in counts.columns:
+                counts[col_name] = 0
+        counts = counts[[pass_label, fail_label]]
+        totals = counts.sum(axis=1)
+        pcts = counts.div(totals.replace(0, pd.NA), axis=0).mul(100.0).fillna(0.0)
+        per_level.append((pcts[pass_label], pcts[fail_label], totals))
 
     resolved_palette = resolve_palette(palette, cfg, "state_bands")
     colors = [
         resolved_palette.get(pass_label, "#2e8b57"),
         resolved_palette.get(fail_label, "#d95f59"),
     ]
+    n_crit, k = len(criteria), len(levels)
+    n_bars = n_crit * k
+    hatches = category_hatches(k)
+    slot = 0.8 / k if k > 1 else 0.72
+    bar_w = slot * (0.92 if k > 1 else 1.0)
+    font = max(cfg.theme.tick_size - 1, 8) if n_bars <= 24 else max(cfg.theme.tick_size - 2, 7)
 
     with mpl_theme(cfg):
         if ax is None:
             # Widen the figure for long criteria lists so bars and n labels stay legible.
-            fig, ax = plt.subplots(figsize=figsize or (max(12.0, 0.45 * len(pcts) + 3), 6.2))
+            width = max(12.0, 0.45 * n_crit * (1 + 0.6 * (k - 1)) + 3)
+            fig, ax = plt.subplots(figsize=figsize or (width, 6.2))
         else:
             fig = ax.figure  # type: ignore[assignment]
 
-        x_positions = range(len(pcts.index))
+        x_positions = range(n_crit)
         # With many bars, "n = 12" labels collide; show just the number.
-        n_fmt = "n = {}" if len(pcts) <= 14 else "{}"
-        pass_vals = pcts[pass_label].to_numpy()
-        fail_vals = pcts[fail_label].to_numpy()
-
-        ax.bar(
-            x_positions,
-            pass_vals,
-            color=colors[0],
-            width=0.72,
-            edgecolor=cfg.theme.background_color,
-            linewidth=0.8,
-            label=pass_label,
-        )
-        ax.bar(
-            x_positions,
-            fail_vals,
-            bottom=pass_vals,
-            color=colors[1],
-            width=0.72,
-            edgecolor=cfg.theme.background_color,
-            linewidth=0.8,
-            label=fail_label,
-        )
-
-        # In-bar percentage labels and top n = XX annotations
-        for idx, (p_val, f_val, n_total) in enumerate(
-            zip(pass_vals, fail_vals, totals.to_numpy(), strict=True)
-        ):
-            if p_val >= min_label_pct:
-                ax.text(
-                    idx,
-                    p_val / 2.0,
-                    f"{p_val:.0f}%",
-                    ha="center",
-                    va="center",
-                    color=contrast_text_color(colors[0]),
-                    fontsize=max(cfg.theme.tick_size - 1, 8),
-                    fontweight="bold",
+        n_fmt = "n = {}" if n_bars <= 14 else "{}"
+        show_pct = n_bars <= 40
+        for j, (pass_s, fail_s, totals) in enumerate(per_level):
+            xs = np.arange(n_crit) + (j - (k - 1) / 2) * slot
+            pass_vals = pass_s.to_numpy(float)
+            fail_vals = fail_s.to_numpy(float)
+            n_vals = totals.to_numpy()
+            has = n_vals > 0
+            for vals, bottom, color, lab in (
+                (pass_vals, None, colors[0], pass_label),
+                (fail_vals, pass_vals, colors[1], fail_label),
+            ):
+                ax.bar(
+                    xs[has],
+                    vals[has],
+                    bottom=None if bottom is None else bottom[has],
+                    color=color,
+                    width=bar_w,
+                    edgecolor=cfg.theme.background_color,
+                    linewidth=0.8,
+                    hatch=hatches[j] or None,
+                    label=lab if j == 0 else None,
                 )
-            if f_val >= min_label_pct:
-                ax.text(
-                    idx,
-                    p_val + f_val / 2.0,
-                    f"{f_val:.0f}%",
-                    ha="center",
-                    va="center",
-                    color=contrast_text_color(colors[1]),
-                    fontsize=max(cfg.theme.tick_size - 1, 8),
-                    fontweight="bold",
-                )
-            if show_n:
-                ax.text(
-                    idx,
-                    102.0,
-                    n_fmt.format(int(n_total)),
-                    ha="center",
-                    va="bottom",
-                    color=cfg.theme.text_color,
-                    fontsize=max(cfg.theme.tick_size - 1, 8),
-                )
+            for idx in range(n_crit):
+                if not has[idx]:
+                    continue
+                p_val, f_val = pass_vals[idx], fail_vals[idx]
+                if show_pct and p_val >= min_label_pct * k:
+                    ax.text(
+                        xs[idx],
+                        p_val / 2.0,
+                        f"{p_val:.0f}%",
+                        ha="center",
+                        va="center",
+                        color=contrast_text_color(colors[0]),
+                        fontsize=font,
+                        fontweight="bold",
+                        rotation=90 if k > 1 else 0,
+                    )
+                if show_pct and f_val >= min_label_pct * k:
+                    ax.text(
+                        xs[idx],
+                        p_val + f_val / 2.0,
+                        f"{f_val:.0f}%",
+                        ha="center",
+                        va="center",
+                        color=contrast_text_color(colors[1]),
+                        fontsize=font,
+                        fontweight="bold",
+                        rotation=90 if k > 1 else 0,
+                    )
+                if show_n:
+                    ax.text(
+                        xs[idx],
+                        102.0,
+                        n_fmt.format(int(n_vals[idx])),
+                        ha="center",
+                        va="bottom",
+                        color=cfg.theme.text_color,
+                        fontsize=font,
+                    )
 
         ax.set_xticks(list(x_positions))
         ax.set_xticklabels(
-            [str(label) for label in pcts.index],
+            [str(label) for label in criteria],
             rotation=x_rotation,
             ha="right" if x_rotation else "center",
         )
@@ -230,11 +256,25 @@ def pass_fail_bar(
         style_axes(ax, title=None, xlabel=xlabel, ylabel=ylabel, config=cfg)
         ax.xaxis.grid(False)
 
+        handles, labels = ax.get_legend_handles_labels()
+        if k > 1:
+            for level, hatch in zip(levels, hatches, strict=True):
+                handles.append(
+                    Patch(
+                        facecolor=cfg.theme.background_color,
+                        edgecolor=cfg.theme.text_color,
+                        hatch=hatch or None,
+                        label=resolve_label(level, cfg),
+                    )
+                )
+                labels.append(resolve_label(level, cfg))
         ax.legend(
+            handles,
+            labels,
             title=legend_title,
             loc="upper center",
             bbox_to_anchor=(0.5, 1.15),
-            ncol=2,
+            ncol=len(handles),
             frameon=False,
             fontsize=cfg.theme.legend_size,
             title_fontsize=cfg.theme.legend_size,

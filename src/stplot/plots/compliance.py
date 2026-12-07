@@ -24,6 +24,7 @@ from matplotlib.patches import Patch, Wedge
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.plots.background import add_map_background
+from stplot.theme.colors import category_hatches
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
@@ -40,6 +41,7 @@ from stplot.transform.status import (
     STATUS_EXCLUDED,
     STATUS_FINAL,
     STATUS_INSUFFICIENT,
+    _split_levels,
     site_type_filter,
 )
 
@@ -506,6 +508,8 @@ def criteria_failure_ranking(
     ax: Axes | None = None,
     count_statuses: list[str] | tuple[str, ...] | str | None = None,
     flow_limited: str | None = None,
+    split_by: str | None = None,
+    palette: dict[str, str] | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Criteria ranked by how many sites fail them (counted results, by default Final),
@@ -522,6 +526,13 @@ def criteria_failure_ranking(
         measure: ``"count"`` (sites not meeting) or ``"percent"`` (% of counted results).
         count_statuses: Statuses counted (default ``config.result_filter``, else Final).
         flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
+        split_by: Show one bar per group for each criterion instead of one combined bar:
+            a config column key (``"site_status"`` splits river SoE (RepSite) from Impact
+            sites) or a column name. Criteria are ranked by the groups' total; Interim
+            failures are given in the bar labels.
+        palette: Group colours for ``split_by`` (default ``config.palettes`` entry named
+            after ``split_by``, e.g. ``"site_status"``; groups without a colour use the
+            fail colour with hatching).
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -529,6 +540,24 @@ def criteria_failure_ranking(
     if measure not in ("count", "percent"):
         raise ValueError("criteria_failure_ranking: measure must be 'count' or 'percent'.")
     cfg = ensure_config(config)
+    if split_by:
+        return _criteria_failure_ranking_split(
+            df,
+            split_by=split_by,
+            palette=palette,
+            attribute_col=attribute_col,
+            label_col=label_col,
+            result_col=result_col,
+            filter_col=filter_col,
+            top_n=top_n,
+            measure=measure,
+            title=title,
+            figsize=figsize,
+            ax=ax,
+            count_statuses=count_statuses,
+            flow_limited=flow_limited,
+            cfg=cfg,
+        )
     table = summarise_criteria_failures(
         df,
         attribute_col=attribute_col,
@@ -603,6 +632,129 @@ def criteria_failure_ranking(
         ax.set_yticklabels(table["Label"].map(lambda v: resolve_label(str(v), cfg)))
         ax.margins(x=0.15)
         ax.legend(loc="lower right", frameon=False)
+        style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
+    return fig, ax
+
+
+def _criteria_failure_ranking_split(
+    df: pd.DataFrame,
+    *,
+    split_by: str,
+    palette: dict[str, str] | None,
+    top_n: int,
+    measure: str,
+    title: str | None,
+    figsize: tuple[float, float] | None,
+    ax: Axes | None,
+    count_statuses: Any,
+    flow_limited: str | None,
+    cfg: Config,
+    **cols: Any,
+) -> tuple[Figure, Axes]:
+    """``criteria_failure_ranking`` with one bar per ``split_by`` group per criterion."""
+    groups, levels = _split_levels(df, split_by, cfg, context="criteria_failure_ranking")
+    tables = []
+    for level in levels:
+        t = summarise_criteria_failures(
+            df[groups == level],
+            count_statuses=count_statuses,
+            flow_limited=flow_limited,
+            config=cfg,
+            **cols,
+        )
+        tables.append(t.set_index("Label")[["n_failed", "n_counted", "n_interim_failed"]])
+    labels = list(dict.fromkeys(lab for t in tables for lab in t.index))
+    tables = [t.reindex(labels, fill_value=0) for t in tables]
+    failed = sum(t["n_failed"] for t in tables)
+    counted = sum(t["n_counted"] for t in tables)
+    interim = sum(t["n_interim_failed"] for t in tables)
+    rank = pd.DataFrame({"failed": failed, "counted": counted, "interim": interim})
+    rank["pct"] = rank["failed"] / rank["counted"].where(rank["counted"] > 0) * 100
+    rank = rank[(rank["failed"] > 0) | (rank["interim"] > 0)]
+    if measure == "percent":
+        rank = rank[rank["counted"] > 0]
+        rank = rank.sort_values(["pct", "failed"], ascending=False, kind="stable")
+    else:
+        rank = rank.sort_values(["failed", "interim"], ascending=False, kind="stable")
+    rank = rank.head(top_n)
+    if rank.empty:
+        raise ValueError("criteria_failure_ranking: no failed criteria to show.")
+    order = rank.index[::-1].tolist()
+    lbl = counted_label(count_statuses, cfg)
+    colors = _colors(cfg)
+    pal = dict(palette) if palette is not None else dict(cfg.palettes.get(split_by, {}))
+    # Groups without a palette colour share the fail colour, so all of them are hatched.
+    hatches = category_hatches(len(levels) + 1)[1:]
+    tables = [t.reindex(order) for t in tables]
+    # Only groups with results for a criterion get a bar there, packed around its centre.
+    has_rows = [(t["n_counted"] > 0) | (t["n_interim_failed"] > 0) for t in tables]
+    present = [[j for j, h in enumerate(has_rows) if h.loc[lab]] for lab in order]
+    n, k = len(order), max(len(p) for p in present)
+    slot = 0.84 / k
+    size = figsize or _figsize(
+        cfg, "criteria_failure_ranking", (8.5, max(3.0, (0.3 + 0.22 * k) * n + 1.3))
+    )
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        y = np.arange(n)
+        pos = np.full((len(levels), n), np.nan)
+        for i, groups_here in enumerate(present):
+            for r, j in enumerate(groups_here):
+                # First group on top within each criterion.
+                pos[j, i] = i + ((len(groups_here) - 1) / 2 - r) * slot
+        for j, (level, t) in enumerate(zip(levels, tables, strict=True)):
+            has = ~np.isnan(pos[j])
+            if not has.any():
+                continue
+            if measure == "count":
+                vals = t["n_failed"].to_numpy(float)
+            else:
+                vals = (
+                    (t["n_failed"] / t["n_counted"].where(t["n_counted"] > 0) * 100)
+                    .fillna(0)
+                    .to_numpy(float)
+                )
+            color = pal.get(level) or pal.get(resolve_label(level, cfg)) or colors["fail"]
+            ax.barh(
+                pos[j][has],
+                vals[has],
+                height=slot * 0.9,
+                color=color,
+                hatch=None if color != colors["fail"] else hatches[j],
+                edgecolor=cfg.theme.background_color,
+                linewidth=0.6,
+                label=resolve_label(level, cfg),
+            )
+            for i, (v, row) in enumerate(zip(vals, t.itertuples(), strict=True)):
+                if not has[i]:
+                    continue
+                extra = f" (+{int(row.n_interim_failed)} interim)" if row.n_interim_failed else ""
+                text = (
+                    f" {int(row.n_failed)} of {int(row.n_counted)}{extra}"
+                    if measure == "count"
+                    else f" {v:.0f}% of {int(row.n_counted)}{extra}"
+                )
+                ax.text(
+                    v,
+                    pos[j, i],
+                    text,
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    color=colors["text"],
+                )
+        if measure == "percent":
+            ax.set_xlim(0, 115)
+            xlabel = f"% of {lbl} results not meeting the criterion"
+        else:
+            xlabel = f"Sites not meeting the criterion ({lbl} results)"
+        ax.set_yticks(y)
+        ax.set_yticklabels([resolve_label(str(v), cfg) for v in order])
+        ax.margins(x=0.18)
+        handles, names = ax.get_legend_handles_labels()
+        ax.legend(handles, names, loc="lower right", frameon=False)
         style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
     return fig, ax
 

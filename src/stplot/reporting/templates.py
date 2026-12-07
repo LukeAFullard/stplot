@@ -353,7 +353,7 @@ def create_one_plan_report_template(
         Compliance Strip, Pass/Fail Donut Grid, optional most-failed criteria
         (``ranking_fig``) and site compliance map (``site_map_fig``), and Key Findings.
       - **Section 1 — Regional One Plan Compliance by Domain**:
-        - 1.1 Rivers — Representative (SoE) Sites
+        - 1.1 Rivers — State of Environment (SoE) Sites (or SoE and Impact Sites)
         - 1.2 Rivers — Impact Sites
         - 1.3 Lakes
         - 1.4 Estuaries
@@ -414,11 +414,20 @@ def create_one_plan_report_template(
     _add_h1(doc, "1. Regional One Plan Compliance — By Environmental Domain", accent_rgb)
     doc.add_paragraph("{{ regional_overview_intro }}")
 
-    _add_h2(doc, "1.1 Rivers — Representative (SoE) Sites", rgb_color)
+    doc.add_paragraph(
+        "{%p if pass_fail_bar_fig or rivers_soe_commentary or rivers_commentary "
+        "or bullet_scorecard_fig or regional_map_fig %}"
+    )
+    _add_h2(
+        doc,
+        "1.1 {{ rivers_heading or 'Rivers — State of Environment (SoE) Sites' }}",
+        rgb_color,
+    )
     doc.add_paragraph("{{ rivers_soe_commentary or rivers_commentary }}")
     _add_opt_fig(doc, "pass_fail_bar_fig", "pass_fail_bar_caption", rgb_color)
     _add_opt_fig(doc, "bullet_scorecard_fig", "bullet_scorecard_caption", rgb_color)
     _add_opt_fig(doc, "regional_map_fig", "regional_map_caption", rgb_color)
+    doc.add_paragraph("{%p endif %}")
 
     doc.add_paragraph("{%p if rivers_impact_commentary or rivers_impact_fig %}")
     _add_h2(doc, "1.2 Rivers — Impact Sites", rgb_color)

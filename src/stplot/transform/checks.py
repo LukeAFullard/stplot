@@ -13,7 +13,7 @@ from typing import Any
 
 import pandas as pd
 
-from stplot.config import Config, ensure_config, resolve_column
+from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool
 from stplot.transform.status import STATUS_INSUFFICIENT, classify_data_status
@@ -86,6 +86,7 @@ def disambiguate_labels(
     context_col: str | None = None,
     out_col: str | None = None,
     position: str = "prefix",
+    context_names: dict[str, str] | None = None,
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Make display labels one-to-one with their codes.
@@ -99,6 +100,10 @@ def disambiguate_labels(
     Phosphorous" and estuary ``Est.DRP`` becomes "Estuary Dissolved Reactive Phosphorous".
     ``position="suffix"`` writes "Dissolved Reactive Phosphorous (Estuary)" instead.
     Codes that still share a label get the code appended: "… [Est.DRP]".
+
+    The context is written with its display name: ``context_names`` first, then
+    ``config.labels`` (the One Plan preset maps site type "Beach" to "Coastal", so a
+    beach ``NH4`` shared with rivers becomes "Coastal Ammoniacal-N (Mean)").
 
     Required columns (config keys): ``label_col`` (``"attribute_label"``), ``key_col``
     (``"attribute"``); ``context_col`` (``"site_type"``) is used when present.
@@ -126,7 +131,9 @@ def disambiguate_labels(
         needs = clean.isin(shared) & (ctx != clean.map(main_ctx))
         if position not in {"prefix", "suffix"}:
             raise ValueError("disambiguate_labels: position must be 'prefix' or 'suffix'.")
-        tagged = ctx + " " + clean if position == "prefix" else clean + " (" + ctx + ")"
+        names = dict(context_names or {})
+        shown = ctx.map(lambda c: names.get(c) or resolve_label(c, cfg))
+        tagged = shown + " " + clean if position == "prefix" else clean + " (" + shown + ")"
         clean = clean.where(~needs, tagged)
         # Codes that still collide within the same context get the code appended.
         still = out.assign(_l=clean).groupby("_l")[r_key].nunique()

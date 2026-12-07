@@ -354,6 +354,36 @@ def test_gallery_and_site_types() -> None:
     assert not _errors(at), _errors(at)
 
 
+def test_river_soe_and_impact_controls() -> None:
+    """River SoE / impact: side by side on a chart, a sidebar choice and a report option."""
+    at = _app("one_plan", "4. Plots & Maps")
+    [s for s in at.selectbox if s.label == "Chart"][0].set_value("pass_fail_bar").run()
+    split = [c for c in at.checkbox if c.label == "Show SoE and impact sites side by side"]
+    assert split, [c.label for c in at.checkbox]
+    split[0].check().run()
+    _button(at, "Generate Plot").click().run()
+    assert not _errors(at), _errors(at)
+    # Sidebar: SoE (RepSite) river sites only; other site types are kept.
+    river = [r for r in at.sidebar.radio if r.label == "River sites"][0]
+    assert river.value == "both"
+    river.set_value("soe").run()
+    assert any("rivers <b>SoE (RepSite) only</b>" in m.value for m in at.markdown)
+    # With impact sites hidden there is nothing to split.
+    assert not [c for c in at.checkbox if c.label == "Show SoE and impact sites side by side"]
+    assert not _errors(at), _errors(at)
+
+
+def test_one_plan_report_rivers_together() -> None:
+    at = _app("one_plan", "6. Word & HTML Report")
+    _radio(at, "River SoE and impact sites").set_value("together").run()
+    _button(at, "Build One Plan report").click().run()
+    assert not _errors(at), _errors(at)
+    pack = at.session_state["one_plan_pack"]
+    names = zipfile.ZipFile(io.BytesIO(pack["zip"])).namelist()
+    assert any(n.endswith("pass_fail_bar.png") for n in names)
+    assert not any(n.endswith("rivers_impact.png") for n in names)
+
+
 def test_one_click_one_plan_report() -> None:
     at = _app("one_plan", "6. Word & HTML Report")
     _button(at, "Build One Plan report").click().run()

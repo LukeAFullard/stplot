@@ -441,6 +441,40 @@ def select_site_types(
     return out
 
 
+def _split_levels(
+    df: pd.DataFrame,
+    split_by: str,
+    cfg: Config,
+    *,
+    context: str,
+    missing_label: str = "Other",
+) -> tuple[pd.Series, list[str]]:
+    """Group values for ``split_by=`` (a config column key such as ``"site_status"`` or a
+    column name) and their display order (``config.category_orders[key]`` first).
+
+    Returns the per-row group as a trimmed string Series (missing values become
+    ``missing_label``) and the ordered distinct groups.
+    """
+    key = split_by if split_by in cfg.columns else None
+    col = cfg.columns[split_by] if key else split_by
+    if key is None:  # a column name: use the order of the config key that maps to it
+        keys = [k for k, v in cfg.columns.items() if v == col and k in cfg.category_orders]
+        key = keys[0] if keys else None
+    if col not in df.columns:
+        raise ValueError(
+            f"{context}: split_by={split_by!r} needs column {col!r}, which is not in the "
+            f"data (columns: {list(df.columns)[:12]})."
+        )
+    groups = df[col].map(lambda v: missing_label if pd.isna(v) else " ".join(str(v).split()))
+    order = cfg.category_orders.get(key or "", None) or cfg.category_orders.get(col, None) or []
+    present = sorted(groups.unique().tolist(), key=str.lower)
+    lower = {p.lower(): p for p in present}
+    head = [lower.pop(str(o).strip().lower()) for o in order if str(o).strip().lower() in lower]
+    rest = [p for p in present if p.lower() in lower and p != missing_label]
+    tail = [missing_label] if missing_label in present and missing_label not in head else []
+    return groups, head + rest + tail
+
+
 def site_type_filter(func: Any = None, *, default_config: str | None = None) -> Any:
     """Decorator: give a chart / table ``site_types=`` and filter its data (first
     argument) with :func:`select_site_types` (default from ``config.chart_site_types``)."""

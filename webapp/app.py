@@ -653,6 +653,9 @@ def _render_context_bar(df: pd.DataFrame, cfg: stp.Config) -> None:
     counted = stp.transform.describe_result_selection(config=cfg, df=df)
     picked = _global_site_types(st.session_state.get("work_df"), cfg)
     types = f" · site types <b>{_html.escape(', '.join(picked))}</b>" if picked else ""
+    river_pick = st.session_state.get("river_sites_global", "both")
+    if river_pick != "both" and len(_river_statuses(st.session_state.get("work_df"), cfg)) > 1:
+        types += f" · rivers <b>{_html.escape(RIVER_SITE_CHOICES[river_pick])}</b>"
     st.markdown(
         f"<div class='stp-context'><b>{len(df):,}</b> results{types} · periods "
         f"{_html.escape(periods)}"
@@ -1227,12 +1230,41 @@ def _global_site_types(df: pd.DataFrame | None, cfg: stp.Config) -> list[str] | 
     return [p for p in picked if p in opts] or None
 
 
+RIVER_SITE_CHOICES = {
+    "both": "SoE and impact",
+    "soe": "SoE (RepSite) only",
+    "impact": "Impact only",
+}
+
+
+def _river_rows(df: pd.DataFrame, cfg: stp.Config) -> pd.Series:
+    """True for river rows (every row when the data has no site-type column)."""
+    col = cfg.columns.get("site_type")
+    if not col or col not in df.columns:
+        return pd.Series(True, index=df.index)
+    return df[col].astype(str).str.strip().str.lower() == "river"
+
+
+def _river_statuses(df: pd.DataFrame | None, cfg: stp.Config) -> list[str]:
+    """Site statuses of river sites (RepSite / Impact), or [] when there is no status."""
+    col = cfg.columns.get("site_status")
+    if df is None or not col or col not in df.columns:
+        return []
+    vals = df.loc[_river_rows(df, cfg), col].dropna().astype(str).str.strip()
+    return sorted(vals.unique().tolist())
+
+
 def _site_filtered(df: pd.DataFrame | None, cfg: stp.Config) -> pd.DataFrame | None:
-    """The data limited to the sidebar's site types (unchanged when all are included)."""
+    """The data limited to the sidebar's site types and river sites (SoE / impact)."""
     picked = _global_site_types(df, cfg)
-    if df is None or picked is None:
+    if df is not None and picked is not None:
+        df = stp.transform.select_site_types(df, picked, config=cfg)
+    river_pick = st.session_state.get("river_sites_global", "both")
+    if df is None or river_pick == "both" or len(_river_statuses(df, cfg)) < 2:
         return df
-    return stp.transform.select_site_types(df, picked, config=cfg)
+    is_impact = df[cfg.columns["site_status"]].astype(str).str.strip().str.lower() == "impact"
+    drop = _river_rows(df, cfg) & (is_impact if river_pick == "soe" else ~is_impact)
+    return df[~drop].copy()
 
 
 with st.sidebar:
@@ -1274,6 +1306,18 @@ with st.sidebar:
                 help=(
                     "Charts, tables and reports use only these site types. Some charts "
                     "have their own default (e.g. river profiles use rivers only)."
+                ),
+            )
+        if len(_river_statuses(work_df, _get_config())) > 1:
+            st.radio(
+                "River sites",
+                list(RIVER_SITE_CHOICES),
+                format_func=RIVER_SITE_CHOICES.get,
+                key="river_sites_global",
+                help=(
+                    "State of Environment (SoE, Status RepSite) and impact sites (below "
+                    "discharges). Charts with a 'side by side' option can show both "
+                    "without combining them."
                 ),
             )
     if st.button("Load demo data", width="stretch", help="Synthetic example data"):
@@ -2245,6 +2289,24 @@ elif step == "4. Plots & Maps":
         else:
             chart_types = None
 
+    # River SoE (RepSite) and impact sites side by side on one chart, never combined.
+    split_status = None
+    import inspect
+
+    plot_fn = getattr(stp.plots, spec.name, None)
+    if (
+        plot_fn is not None
+        and "split_by" in inspect.signature(plot_fn).parameters
+        and len(_river_statuses(plot_df, cfg)) > 1
+        and st.checkbox(
+            "Show SoE and impact sites side by side",
+            value=False,
+            key=f"split_status_{preset_key}_{spec.name}",
+            help="One bar per site status (SoE / Impact / Lake …) for each criterion.",
+        )
+    ):
+        split_status = "site_status"
+
     sc1, sc2 = st.columns(2)
     # One Plan: pick a criterion by its display name (a variable such as E. coli has several
     # criteria: bathing / year round / stock drinking water, river and estuary).
@@ -2340,8 +2402,9 @@ elif step == "4. Plots & Maps":
 
     # Build dynamic parameter form
     kwargs: dict[str, Any] = {}
+    if split_status:
+        kwargs["split_by"] = split_status
     avail_cols = plot_df.columns.tolist()
-    import inspect
 
     fn_params = (
         inspect.signature(getattr(stp.plots, spec.name)).parameters
@@ -3336,11 +3399,23 @@ elif step == "6. Word & HTML Report":
             st.markdown("#### One-click One Plan report")
             st.caption(
                 "Draws every standard One Plan figure (criteria most often not met, site map, "
-                "river / lake / estuary & beach results, discharges, one chapter per FMU) "
+                "river / lake / estuary & coastal results, discharges, one chapter per FMU) "
                 "and writes the Word report, the interactive HTML pack and a ZIP of the "
                 "figures. Uses the site types and results chosen in the sidebar and under "
                 "Check data."
             )
+            river_mode = "separate"
+            if len(_river_statuses(work_df_rep, cfg)) > 1:
+                river_mode = st.radio(
+                    "River SoE and impact sites",
+                    ["separate", "together"],
+                    format_func={
+                        "separate": "A chart for each",
+                        "together": "One chart, side by side",
+                    }.get,
+                    horizontal=True,
+                    key="rep_river_sites",
+                )
             use_basket = st.checkbox(
                 f"Also add the report basket ({n_basket} item(s)) at the end",
                 value=n_basket > 0,
@@ -3361,6 +3436,7 @@ elif step == "6. Word & HTML Report":
                         boundary=st.session_state["boundary_gdf"],
                         extra_figures=st.session_state["report_figures"] if use_basket else None,
                         extra_tables=st.session_state["report_tables"] if use_basket else None,
+                        river_sites=river_mode,
                         progress=lambda m: note.caption(f"{m}…"),
                         config=cfg,
                     )
