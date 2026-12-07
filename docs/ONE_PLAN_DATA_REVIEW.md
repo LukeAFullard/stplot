@@ -31,7 +31,7 @@ issues = stp.transform.find_data_issues(df, config=cfg)
 | Discharge: pass/fail reported with a blank `Stat` | 16 | No paired upstream/downstream samples gave `max() = -Inf`, which counted as a pass. Now `Stat` and `SitePasses` are blank. |
 | Discharge: `n_samples` counted unpaired upstream samples | — | Now counts paired samples only, so `nOK` reflects pairs. |
 | Discharge: QMCI not linked when the MCI site differs from the water-quality site | — | QMCI now links through the `Relevant.*.Site.MCI` columns. |
-| Discharge: pass flag contradicts its own statistic and limit | 7 | 4 are Insufficient rows (never counted). Of the other 3, Sanson 2015–2020 is now Insufficient (its 100 % reduction comes from a downstream clarity reading of 0 m, which is valid). **Two remain in the 7 Dec rerun** and are counted: Woodville STP clarity reduction 2005–2010 (8.7 % against a 30 % limit, reported as not met) and Pongaroa STP temperature change 2020–2025 (11.06 against 3, reported as met). The current script cannot produce these, so check the inputs for these two rows. |
+| Discharge: pass flag contradicts its own statistic and limit | 7 (8 in the 7 Dec rerun) | **Cause found:** `Criteria` is text in R, so `SitePasses = Stat < Criteria` compares strings (`"8.695652" < "30"` is FALSE because `"8"` sorts after `"3"`). All 302 discharge flags match a text comparison, and 295 match a numeric one. The workbooks store every `Criteria` value as text. The `*.change` columns read from the river-criteria workbook are never converted to numbers (the main sheet's `CriteriaValue` is, with `as.numeric`). **Fix:** convert `Criteria` with `as.numeric()` in `CriteriaTable`, and audit any value that does not convert. Two counted results change: Woodville STP clarity 2005–2010 (8.7 % reduction against 30 %) becomes met, and Pongaroa STP temperature 2020–2025 (11.06 against 3) becomes not met. The other mismatches are Insufficient rows. |
 
 ### Rerun results (7 Dec 2026)
 
@@ -42,7 +42,7 @@ Compared with the first outputs, by `find_data_issues` and a row-by-row comparis
 - **2015–2020 and 2020–2025:** 69 statistics changed (65 of them E. coli / enterococci), and periphyton sample counts changed for 34 rows. No pass/fail or status changed, so the two latest periods report the same as before (48.4 % and 48.0 % of Final results met).
 - **FMU change on the same sites** (2010–2015 → 2015–2020) moved by under 1 point (largest: Whangaehu/Turakina +9.1 → +8.2 pts). 2015–2020 → 2020–2025 is unchanged.
 - **Still present:** the 39 beach `n_months` / `n_years` rows and two discharge rows (both in the table above), and the blank site-order column (below).
-- The discharge sheet's `SitePasses` now has blanks, so Excel stores it as 1.0 / 0.0. `read_one_plan_workbook` reads these back as True / False. In earlier versions of the package, these discharge results showed as missing.
+- The discharge sheet's `SitePasses` is now blank for the 16 rows with no paired upstream/downstream samples (`n_samples = 0`, blank `Stat`). The other cells are still True/False, but pandas reads a True/False column with blanks as 1.0 / 0.0. `read_one_plan_workbook` returns True / False and leaves the 16 blanks missing, so they count as neither met nor not met. Package versions up to 0.1.4 read every discharge result as missing.
 
 ### Still to fill in
 

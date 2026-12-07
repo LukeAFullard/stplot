@@ -309,7 +309,7 @@ def test_site_compliance_map_plotly(op, cfg, tmp_path) -> None:
 
 
 def test_numeric_pass_flags_read_as_pass_fail(cfg, tmp_path) -> None:
-    """Excel saves a True/False column with blanks as 1.0 / 0.0 (new discharge sheets)."""
+    """pandas reads True/False cells with some blanks as 1.0 / 0.0 (new discharge sheets)."""
     from stplot.transform.filters import _to_pass_bool
 
     assert [_to_pass_bool(v) for v in (1.0, 0.0, 1, 0, True)] == [True, False, True, False, True]

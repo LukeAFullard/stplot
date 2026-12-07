@@ -29,7 +29,7 @@ def _to_pass_bool(value: object) -> object:
     if isinstance(value, (bool, np.bool_)):
         return bool(value)
     if isinstance(value, (int, float, np.integer, np.floating)):
-        # Excel stores a True/False column with blanks as 1.0 / 0.0.
+        # pandas reads a True/False column with blank cells as 1.0 / 0.0.
         return True if value == 1 else False if value == 0 else pd.NA
     token = str(value).strip().upper()
     if token in _PASS_TOKENS:

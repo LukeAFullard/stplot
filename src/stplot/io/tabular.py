@@ -210,8 +210,8 @@ def read_one_plan_workbook(
         period_pattern: Regex that finds the period in file names.
         config: Config object, preset name or YAML/TOML path.
 
-    Pass flags (``config.columns["state_band"]`` / ``SitePasses``) that Excel stored as
-    1.0 / 0.0 because the column has blanks are read back as True / False.
+    Pass flags (``config.columns["state_band"]`` / ``SitePasses``) with blank cells, which
+    pandas reads as 1.0 / 0.0, are returned as True / False with blanks left missing.
 
     Returns:
         Dict with keys ``state``, ``discharge``, ``nof`` and ``summary_stats``. A sheet that
@@ -315,8 +315,9 @@ def read_one_plan_workbook(
 
 
 def _restore_pass_flags(df: pd.DataFrame, cols: list[str | None]) -> pd.DataFrame:
-    """Turn pass/fail columns that Excel stored as 1.0 / 0.0 (a True/False column with
-    blanks) back into nullable booleans, so they read as pass / fail, not numbers."""
+    """Turn pass/fail columns that pandas read as 1.0 / 0.0 (True/False cells with some
+    blanks) back into nullable booleans, so they read as pass / fail, not numbers. Blanks
+    stay missing: they are not counted as met or not met."""
     for col in dict.fromkeys(c for c in cols if c):
         if col not in df.columns:
             continue
