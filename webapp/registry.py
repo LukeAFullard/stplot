@@ -1118,6 +1118,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
+    "build_one_plan_report": "Report — One-click One Plan report (Word, HTML pack, figures ZIP)",
     "create_npsfm_report_template": "Step 6 — Generate/download NPS-FM Word template",
     "create_one_plan_report_template": "Step 6 — Generate/download One Plan Word template",
     "create_starter_docx_template": "Step 6 — Generate/download minimal starter Word template",

@@ -93,7 +93,7 @@ def test_site_compliance_map(op, cfg, tmp_path) -> None:
 
 def test_longitudinal_profile(op, cfg, tmp_path) -> None:
     cat = op["CatName"].value_counts().index[0]
-    sub = op[op["CatName"] == cat]
+    sub = op[(op["CatName"] == cat) & (op["SiteType"] == "River")]
     order = sorted(sub["Site.Name"].unique(), reverse=True)
     fig, ax = stp.plots.longitudinal_profile_plot(sub, catchment=cat, site_order=order, config=cfg)
     assert [t.get_text() for t in ax.get_xticklabels()] == order
@@ -124,7 +124,7 @@ def test_longitudinal_profile_line_colours(op, cfg) -> None:
     from matplotlib.colors import to_hex
 
     cat = op["CatName"].value_counts().index[0]
-    sub = op[op["CatName"] == cat]
+    sub = op[(op["CatName"] == cat) & (op["SiteType"] == "River")]
     fig, ax = stp.plots.longitudinal_profile_plot(sub, catchment=cat, max_attributes=2, config=cfg)
     lines = [ln for ln in ax.get_lines() if not ln.get_label().startswith("_")]
     theme = list(cfg.palettes["criteria_lines"].values())

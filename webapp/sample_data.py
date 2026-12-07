@@ -285,6 +285,72 @@ def make_one_plan_example() -> dict[str, object]:
                             "Period": period,
                         }
                     )
+    # A few lake, estuary and beach sites with their own criteria. Estuary DRP shares the
+    # river DRP display name, as in the real workbooks (made unique on load).
+    other_sites = [
+        ("Lake Horowhenua at Hokio", "Lake", "Horowhenua", 1788000, 5496000),
+        ("Lake Papaitonga at Outlet", "Lake", "Horowhenua", 1786000, 5490500),
+        ("Manawatu Estuary at Foxton", "Estuary", "Manawatu", 1792500, 5520500),
+        ("Himatangi Beach at Surf Beach", "Beach", "Manawatu", 1796000, 5527000),
+    ]
+    other_criteria = {
+        "Lake": [
+            ("TP", "Lk.TP.Average", "Lake Total Phosphorous", True, "<", 0.02, 0.025),
+            ("TN", "Lk.TN.Average", "Lake Total Nitrogen", True, "<", 0.34, 0.6),
+            ("CLAR", "Lk.Clar", "Lake Clarity", False, ">=", 2.8, 1.5),
+        ],
+        "Estuary": [
+            ("DRP", "Est.DRP", "Dissolved Reactive Phosphorous", True, "<", 0.015, 0.02),
+            ("Ecoli", "Est.Ecoli.Bathing", "E. coli (Bathing)", True, "<", 260.0, 180.0),
+        ],
+        "Beach": [
+            (
+                "Entci",
+                "Cst.Enterococci.Bathing",
+                "Coastal Enterococci (Bathing)",
+                True,
+                "<",
+                140.0,
+                60.0,
+            ),
+        ],
+    }
+    for site, stype, fmu, x, y in other_sites:
+        for p_idx, period in enumerate(periods):
+            for var, crit, nice, below, ineq, limit, typical in other_criteria[stype]:
+                shift = rng.normal(0, 0.35) - 0.1 * p_idx
+                value = round(typical * float(np.exp(shift if below else -shift)), 4)
+                passes = value < limit if ineq == "<" else value >= limit
+                rows.append(
+                    {
+                        "Site.Name": site,
+                        "VarName": var,
+                        "SiteType": stype,
+                        "CriteriaName": crit,
+                        "Nice_CriteriaName": nice,
+                        "Type": "Median",
+                        "BelowPasses": below,
+                        "Inequality": ineq,
+                        "Season": "Summer" if "Bath" in crit else "All",
+                        "nRequired": 30,
+                        "NZTM.X": float(x),
+                        "NZTM.Y": float(y),
+                        "Status": "RepSite",
+                        "Site.Order.in.catchment..Report.": 9,
+                        "CatName": fmu,
+                        "Freshwater.Management.Unit.FMU": fmu,
+                        "Water.management.subzone.One.Plan": f"{fmu} coastal",
+                        "CriteriaValue": limit,
+                        "nOK": "Final",
+                        "n_samples": 58,
+                        "n_months": 58,
+                        "n_years": 5,
+                        "SitePasses": bool(passes),
+                        "TestStat": value,
+                        "FlowOK": True,
+                        "Period": period,
+                    }
+                )
     df = pd.DataFrame(rows)
     # Deliberate QA cases found in real result files (E. coli at the MPN upper limit is
     # accepted for One Plan; Fils above 100 % is an error).

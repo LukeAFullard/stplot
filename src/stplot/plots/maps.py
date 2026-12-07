@@ -379,6 +379,8 @@ def static_fmu_map(
         ax.set_aspect("equal")
         ax.autoscale_view()
         add_map_background(ax, background=background, crs=resolved_crs, config=cfg)
+        ax.set_xlabel("")
+        ax.set_ylabel("")
         ax.set_xticks([])
         ax.set_yticks([])
         for spine in ax.spines.values():

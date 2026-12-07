@@ -81,6 +81,8 @@ def build_html() -> str:
     app_src = (WEBAPP_DIR / "app.py").read_text(encoding="utf-8")
     registry_src = (WEBAPP_DIR / "registry.py").read_text(encoding="utf-8")
     sample_src = (WEBAPP_DIR / "sample_data.py").read_text(encoding="utf-8")
+    thumbs_path = WEBAPP_DIR / "gallery_thumbs.py"
+    thumbs_src = thumbs_path.read_text(encoding="utf-8") if thumbs_path.exists() else ""
 
     mount_config = {
         "streamlitConfig": streamlit_config(),
@@ -89,6 +91,7 @@ def build_html() -> str:
         "files": {
             "registry.py": registry_src,
             "sample_data.py": sample_src,
+            **({"gallery_thumbs.py": thumbs_src} if thumbs_src else {}),
             "streamlit_app.py": app_src,
         },
     }

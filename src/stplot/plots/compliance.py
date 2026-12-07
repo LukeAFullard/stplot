@@ -817,6 +817,8 @@ def site_compliance_map(
         ax.set_ylim(miny - pad, maxy + pad)
         ax.set_aspect("equal")
         add_map_background(ax, background=background, config=cfg)
+        ax.set_xlabel("")  # geopandas labels projected axes "Easting [metre]"
+        ax.set_ylabel("")
         ax.set_xticks([])
         ax.set_yticks([])
         for sp in ax.spines.values():
