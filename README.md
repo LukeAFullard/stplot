@@ -100,9 +100,10 @@ Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](e
 
 `stplot` includes a single-file, serverless browser application in [webapp/index.html](webapp/index.html) powered by [`stlite`](https://stlite.net/) (Streamlit on Pyodide/WebAssembly) running `stplot[all]` entirely client-side:
 
-- Upload CSV / Excel / Parquet results, separate State + Trend files, multiple historical period files, custom YAML/TOML configs, and spatial boundaries.
-- Run pre-flight QA, filtering, zone joins & overrides, generate **any** plot/infographic/map, capture interactive Plotly charts as 2× PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
-- Includes one-click synthetic demo data & configs for both `npsfm_lawa` and `horizons_one_plan`.
+- Four steps — **Load → Check → Explore → Report** — for either a **One Plan compliance** or an **NPS-FM state & trends** assessment (chosen in the sidebar; sets columns, recommended charts, wording and report template).
+- Loads One Plan workbooks, CSV / Excel / Parquet results, separate State + Trend files, several period files, custom YAML/TOML configs and spatial boundaries.
+- Checks run automatically on load; generate **any** plot/infographic/map (recommended ones first), capture interactive Plotly charts as PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
+- Synthetic demo data for both assessments; "Show Python function names" reveals the `stplot` call behind each control.
 
 Run locally with:
 ```bash

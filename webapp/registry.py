@@ -1113,7 +1113,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "ordered_levels": "Step 3 — Display Order tab (groups, indicators, sites, periods)",
     "site_order_template": "Step 3 — Display Order tab: download site order template",
     "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
-    "select_results": "Step 4 — Results to include (statuses counted, flow-limited results)",
+    "select_results": "Check data — Results to include in % met (statuses, flow-limited results)",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
@@ -1170,6 +1170,41 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "slugify": "Internal filename sanitization helper used automatically on downloads.",
     },
 }
+
+
+RECOMMENDED_CATEGORY = "Recommended"
+# Charts offered first for each assessment (preset), most useful first.
+RECOMMENDED: dict[str, list[str]] = {
+    "horizons_one_plan": [
+        "one_plan_fmu_card",
+        "criteria_failure_ranking",
+        "site_compliance_map",
+        "compliance_dot_matrix",
+        "longitudinal_profile_plot",
+        "criteria_ratio_plot",
+        "pass_fail_bar",
+        "site_compliance_map_plotly",
+        "discharge_effect_chart",
+        "summary_stats_range_plot",
+    ],
+    "npsfm_lawa": [
+        "state_band_bar",
+        "fmu_state_map",
+        "trend_diverging_bar",
+        "state_trend_quadrant",
+        "state_trend_heatmap",
+        "grade_matrix",
+        "grade_summary_over_time",
+        "state_lollipop",
+        "ecosystem_flower_plot",
+        "catchment_report_card",
+    ],
+}
+
+
+def recommended_specs(preset: str) -> list[PlotSpec]:
+    """PlotSpecs recommended for ``preset`` (empty for unknown presets)."""
+    return [PLOT_SPECS[n] for n in RECOMMENDED.get(preset, []) if n in PLOT_SPECS]
 
 
 def categories() -> list[str]:

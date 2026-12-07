@@ -27,7 +27,18 @@ if str(WEBAPP_DIR) not in sys.path:
 
 import registry  # noqa: E402
 
-DEMOS = {"npsfm": "NPS-FM Demo", "one_plan": "One Plan Demo"}
+# Demo -> assessment chosen in the sidebar before "Load demo data".
+DEMOS = {"npsfm": "NPS-FM state & trends", "one_plan": "One Plan compliance"}
+# Old step names (kept as test vocabulary) -> (sidebar page, section).
+PAGES = {
+    "2. Data & Merging": ("1. Load data", None),
+    "3. QA & Prep": ("2. Check data", None),
+    "4. Plots & Maps": ("3. Explore", "Charts & maps"),
+    "5. Summary Tables": ("3. Explore", "Tables"),
+    "6. Word & HTML Report": ("4. Report", "Word & HTML report"),
+    "7. Batch Export (ZIP)": ("4. Report", "Batch export (ZIP)"),
+    "1. Config": ("Settings", None),
+}
 
 # Plots that legitimately refuse a demo's data with a clear message.
 EXPECTED_REFUSALS = {
@@ -37,13 +48,27 @@ EXPECTED_REFUSALS = {
 }
 
 
+def _radio(at: AppTest, label: str):
+    matches = [r for r in at.radio if r.label == label]
+    assert matches, f"No radio {label!r}; have {[r.label for r in at.radio]}"
+    return matches[0]
+
+
+def _goto(at: AppTest, step: str) -> None:
+    page, section = PAGES[step]
+    _radio(at, "Steps").set_value(page).run()
+    if section is not None:
+        _radio(at, "Section").set_value(section).run()
+    assert not at.exception, [e.value for e in at.exception]
+
+
 def _app(demo: str, step: str) -> AppTest:
     at = AppTest.from_file(str(WEBAPP_DIR / "app.py"), default_timeout=240)
     at.run()
-    [b for b in at.sidebar.button if b.label == DEMOS[demo]][0].click().run()
+    _radio(at, "Assessment").set_value(DEMOS[demo]).run()
+    [b for b in at.sidebar.button if b.label == "Load demo data"][0].click().run()
     assert not at.exception, [e.value for e in at.exception]
-    at.sidebar.radio[0].set_value(step).run()
-    assert not at.exception, [e.value for e in at.exception]
+    _goto(at, step)
     return at
 
 
@@ -65,8 +90,8 @@ def test_every_plot_template_renders_or_explains(demo: str) -> None:
     rendered = 0
     for cat in registry.categories():
         for spec in registry.specs_by_category(cat):
-            at.selectbox[0].set_value(cat).run()
-            [s for s in at.selectbox if s.label == "Plot template"][0].set_value(spec.name).run()
+            [s for s in at.selectbox if s.label == "Chart group"][0].set_value(cat).run()
+            [s for s in at.selectbox if s.label == "Chart"][0].set_value(spec.name).run()
             gen = _button(at, "Generate Plot")
             if gen.disabled:
                 assert at.warning, f"{spec.name} disabled without an explanation"
@@ -87,21 +112,21 @@ def test_every_plot_template_renders_or_explains(demo: str) -> None:
 def test_word_report_basket_round_trip() -> None:
     """Generate a plot, add it to the basket (outside the Generate click), build the .docx."""
     at = _app("npsfm", "4. Plots & Maps")
-    _button(at, "Generate Plot").click().run()  # default: state_band_bar
+    _button(at, "Generate Plot").click().run()  # default: first recommended (state_band_bar)
     assert not _errors(at)
     # This button used to be nested inside `if st.button("Generate Plot")` and never fired.
     _button(at, "➕ Add to Word Report Basket").click().run()
     assert len(at.session_state["report_figures"]) == 1
     # Output persists across reruns instead of vanishing on the next interaction.
-    assert any(s.label == "Plot template" for s in at.selectbox)
+    assert any(s.label == "Chart" for s in at.selectbox)
 
-    at.sidebar.radio[0].set_value("5. Summary Tables").run()
+    _goto(at, "5. Summary Tables")
     _button(at, "Build Table").click().run()
     assert not _errors(at)
     _button(at, "➕ Add Table to Word Report Basket").click().run()
     assert len(at.session_state["report_tables"]) == 1
 
-    at.sidebar.radio[0].set_value("6. Word & HTML Report").run()
+    _goto(at, "6. Word & HTML Report")
     _button(at, "📄 Generate Word (.docx) Report").click().run()
     assert not _errors(at), _errors(at)
     assert any("Word report generated" in str(s.value) for s in at.success)
@@ -119,7 +144,7 @@ def test_removing_basket_figure_keeps_other_captions() -> None:
     assert len({f["id"] for f in figs}) == 2
     figs[1]["caption"] = "Second figure caption"
 
-    at.sidebar.radio[0].set_value("6. Word & HTML Report").run()
+    _goto(at, "6. Word & HTML Report")
     first_id = figs[0]["id"]
     [b for b in at.button if b.key == f"rm_fig_{first_id}"][0].click().run()
     remaining = at.session_state["report_figures"]
@@ -148,8 +173,8 @@ def test_summary_tables_build(demo: str) -> None:
 def test_qa_and_prep_buttons() -> None:
     at = _app("one_plan", "3. QA & Prep")
     for label in (
-        "Run Pre-Flight QA Audit (`audit_results_data`)",
-        "Validate Mapped Columns (`validate_columns`)",
+        "Run column & coverage audit",
+        "Validate Mapped Columns",
         "Derive One Plan Pass/Fail",
         "Split Full vs Preliminary Records",
     ):
@@ -211,14 +236,18 @@ def test_one_plan_qa_tools_and_tables() -> None:
     """One Plan demo: status split, data checks, sheet vocabularies, presence, new tables."""
     at = _app("one_plan", "3. QA & Prep")
     assert at.session_state["discharge_df"] is not None
+    # Checks run automatically when the page opens.
+    issues = at.session_state["health_cache"]["issues"]
+    assert "out_of_range" in set(issues["Issue"])
+    assert at.session_state["health_cache"]["discharge"] is not None
+    assert any("Value outside the plausible range" in e.label for e in at.expander)
     for label in (
-        "Find Data Issues",
         "Compare Status Labels Across Sheets",
-        "Infer Directions from Criteria (`infer_indicator_directions`)",
-        "Site × Period Presence (`build_site_period_presence`)",
-        "Make Labels Unique (`disambiguate_labels`)",
-        "Add DataStatus Column (`add_data_status`)",
-        "Blank Results on Insufficient Rows (`mask_insufficient_results`)",
+        "Infer Directions from Criteria",
+        "Site × Period Presence",
+        "Make Labels Unique",
+        "Add DataStatus Column",
+        "Blank Results on Insufficient Rows",
         "Apply Consistent-Site Filter",
     ):
         _button(at, label).click().run()
@@ -226,10 +255,8 @@ def test_one_plan_qa_tools_and_tables() -> None:
         if label == "Compare Status Labels Across Sheets":
             # Demo discharge sheet uses OK / Insufficient data, main sheet Final / Interim.
             assert any("different data-status vocabularies" in str(w.value) for w in at.warning)
-    issues = at.session_state["data_issues"]
-    assert "out_of_range" in set(issues["Issue"])
 
-    at.sidebar.radio[0].set_value("5. Summary Tables").run()
+    _goto(at, "5. Summary Tables")
     for choice in ("build_site_period_presence", "find_data_issues", "pivot_summary_stats"):
         [s for s in at.selectbox if s.label == "Table generator"][0].set_value(choice).run()
         _button(at, "Build Table").click().run()
@@ -275,3 +302,32 @@ def test_text_and_annotations_panel() -> None:
     assert not _errors(at), _errors(at)
     snippet = at.session_state["last_output"]["snippet"]
     assert "add_reference_line" in snippet and "add_source_note" in snippet
+
+
+def test_assessment_mode_sets_defaults() -> None:
+    """One Plan mode: workbook loader first, One Plan charts recommended, One Plan report."""
+    at = _app("one_plan", "2. Data & Merging")
+    assert at.session_state["preset_name"] == "horizons_one_plan"
+    load = _radio(at, "What are you loading?")
+    assert load.options[0] == "One Plan workbook(s)" and load.value == "One Plan workbook(s)"
+    _goto(at, "4. Plots & Maps")
+    assert [s for s in at.selectbox if s.label == "Chart group"][0].value == "Recommended"
+    assert [s for s in at.selectbox if s.label == "Chart"][0].value == "one_plan_fmu_card"
+    _goto(at, "6. Word & HTML Report")
+    assert _radio(at, "Word template source").value == "Built-in Horizons One Plan Report Template"
+    # Switching assessment swaps the settings and the defaults.
+    _radio(at, "Assessment").set_value(DEMOS["npsfm"]).run()
+    assert at.session_state["preset_name"] == "npsfm_lawa"
+    assert _radio(at, "Word template source").value == "Built-in NPS-FM Report Template"
+    assert not _errors(at), _errors(at)
+
+
+def test_function_names_only_shown_on_request() -> None:
+    at = _app("one_plan", "3. QA & Prep")
+    labels = [b.label for b in at.button]
+    assert "Validate Mapped Columns" in labels
+    assert not any("`" in lab for lab in labels), labels
+    [t for t in at.sidebar.toggle if t.label == "Show Python function names"][0].set_value(
+        True
+    ).run()
+    assert "Validate Mapped Columns (`validate_columns`)" in [b.label for b in at.button]
