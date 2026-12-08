@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +175,10 @@ def read_one_plan_workbook(
     period_col: str | None = None,
     period_pattern: str = r"(\d{4})\s*[-–_]\s*(\d{4})",
     unique_labels: bool = True,
+    fmu_boundary: Any = None,
+    fmu_name_col: str | None = None,
+    fmu_nearest_m: float | None = None,
+    fmu_site_types: str | list[str] | tuple[str, ...] | None = None,
     config: str | Path | Any | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Read every sheet of one or more Horizons State workbooks, tagged by period.
@@ -214,6 +219,18 @@ def read_one_plan_workbook(
             in front, e.g. estuary ``Est.DRP`` becomes "Estuary Dissolved Reactive
             Phosphorous" while river ``DRP`` keeps its name (see
             :func:`stplot.transform.disambiguate_labels`). Default True.
+        fmu_boundary: FMU polygons (GeoDataFrame, shapefile / GeoPackage / GeoJSON path,
+            URL or ``config.spatial_sources`` key such as ``"horizons_fmu"``). When given,
+            every sheet with site coordinates gets its FMU (``config.columns["zone"]``)
+            from the polygon each site falls in, replacing the names in the workbook (the
+            workbook's names are kept in ``"<FMU column> (workbook)"``). Sites without
+            coordinates or outside every polygon keep the workbook name. Needs
+            ``stplot[geo]``. See :func:`stplot.transform.assign_zones_spatial`.
+        fmu_name_col: Polygon attribute with the FMU name (default
+            ``config.columns["boundary_name"]``, else guessed).
+        fmu_nearest_m: Also match sites up to this many metres outside a polygon.
+        fmu_site_types: Only re-assign these site types (e.g. ``["River", "Lake",
+            "Estuary"]`` to leave beach sites with no FMU). Default: all.
         config: Config object, preset name or YAML/TOML path.
 
     Pass flags (``config.columns["state_band"]`` / ``SitePasses``) with blank cells, which
@@ -323,6 +340,16 @@ def read_one_plan_workbook(
             ),
             config=cfg,
         )
+        if fmu_boundary is not None:
+            frame = _match_fmus(
+                frame,
+                fmu_boundary,
+                name_col=fmu_name_col,
+                nearest_m=fmu_nearest_m,
+                site_types=fmu_site_types,
+                sheet=sheet,
+                cfg=cfg,
+            )
         if key == "state":
             frame = label_unassigned_sites(frame, sheet=sheet, config=cfg)
             lab, attr = cfg.columns.get("attribute_label"), cfg.columns.get("attribute")
@@ -332,6 +359,47 @@ def read_one_plan_workbook(
                 frame = disambiguate_labels(frame, config=cfg)
         out[key] = frame
     return out
+
+
+def _match_fmus(
+    frame: pd.DataFrame,
+    boundary: Any,
+    *,
+    name_col: str | None,
+    nearest_m: float | None,
+    site_types: Any,
+    sheet: str,
+    cfg: Any,
+) -> pd.DataFrame:
+    """FMU names from polygons for a sheet with site coordinates (workbook names kept)."""
+    from stplot.transform.zones import assign_zones_spatial
+
+    zone = cfg.columns.get("zone")
+    x, y = cfg.columns.get("x"), cfg.columns.get("y")
+    if not zone or zone not in frame.columns:
+        return frame
+    if x not in frame.columns or y not in frame.columns:
+        warnings.warn(
+            f"read_one_plan_workbook: {sheet!r} has no site coordinates ({x!r}, {y!r}); "
+            "its FMU names were not matched to fmu_boundary.",
+            stacklevel=3,
+        )
+        return frame
+    type_col = cfg.columns.get("site_type")
+    if site_types is not None and type_col not in frame.columns:
+        site_types = None
+    return assign_zones_spatial(
+        frame,
+        boundary,
+        polygon_zone_col=name_col,
+        nearest_max_distance=nearest_m,
+        site_types=site_types,
+        keep_existing=True,
+        original_col=f"{zone} (workbook)",
+        zone_col=zone,
+        unmatched=cfg.unassigned_label or "Unassigned",
+        config=cfg,
+    )
 
 
 def label_unassigned_sites(

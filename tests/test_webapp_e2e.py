@@ -384,6 +384,39 @@ def test_one_plan_report_rivers_together() -> None:
     assert not any(n.endswith("rivers_impact.png") for n in names)
 
 
+def test_match_sites_to_fmu_boundary() -> None:
+    """Load data → Match sites to these FMUs: preview the changes, then use the names."""
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import box
+
+    at = _app("one_plan", "2. Data & Merging")
+    df = at.session_state["work_df"]
+    x_mid = df["NZTM.X"].median()
+    x0, x1 = df["NZTM.X"].min() - 1e4, df["NZTM.X"].max() + 1e4
+    y0, y1 = df["NZTM.Y"].min() - 1e4, df["NZTM.Y"].max() + 1e4
+    at.session_state["boundary_gdf"] = gpd.GeoDataFrame(
+        {"Id": [1, 2], "Name": ["West FMU", "East FMU"]},
+        geometry=[box(x0, y0, x_mid, y1), box(x_mid, y0, x1, y1)],
+        crs="EPSG:2193",
+    )
+    at.run()
+    assert [s for s in at.selectbox if s.label == "Name field in the boundary"][0].value == "Name"
+    types = [m for m in at.multiselect if m.label == "Site types to match"][0]
+    assert "Beach" not in types.value
+    _button(at, "Preview FMU matches").click().run()
+    assert not _errors(at), _errors(at)
+    assert any("sites change name" in m.value for m in at.markdown)
+    _button(at, "Use these FMU names").click().run()
+    assert not _errors(at), _errors(at)
+    out = at.session_state["work_df"]
+    fmu = "Freshwater.Management.Unit.FMU"
+    assert f"{fmu} (file)" in out.columns
+    rivers = out[out["SiteType"] == "River"]
+    assert set(rivers[fmu]) == {"West FMU", "East FMU"}
+    beach = out[out["SiteType"] == "Beach"]
+    assert (beach[fmu] == beach[f"{fmu} (file)"]).all()  # beach sites are left alone
+
+
 def test_one_click_one_plan_report() -> None:
     at = _app("one_plan", "6. Word & HTML Report")
     _button(at, "Build One Plan report").click().run()

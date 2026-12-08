@@ -189,6 +189,32 @@ from the `site_status` palette). `build_one_plan_report(..., river_sites=...)` t
 `"impact"`. Display names come from `labels` (One Plan preset: `RepSite: "SoE"`,
 `Beach: "Coastal"`).
 
+### Current FMU names from a boundary layer
+When the FMU names in a results file are out of date (e.g. "East Coast" for what is now
+Puketoi ki Tai), take them from an FMU boundary layer (shapefile, GeoPackage, GeoJSON, web
+service or a `spatial_sources` key) by where each site is:
+
+```python
+data = stp.io.read_one_plan_workbook(
+    files,
+    fmu_boundary="FMU_boundaries.shp",          # or "horizons_fmu"
+    fmu_site_types=["River", "Lake", "Estuary"],  # leave beach sites with no FMU
+    config="horizons_one_plan",
+)
+# Or on any table:
+out = stp.transform.assign_zones_spatial(
+    df, "FMU_boundaries.shp", keep_existing=True, original_col="FMU (file)", match_col="How"
+)
+stp.transform.summarise_zone_changes(out, before_col="FMU (file)", match_col="How")
+```
+The polygon name field is `columns.boundary_name` (One Plan preset: `"Name"`, as in the
+Horizons FMU layer) or guessed (`guess_zone_name_column`). Sites without coordinates keep
+their name, translated where every matched site with that name moved to one FMU (e.g.
+"Manawatu" → "Manawatū"); `nearest_max_distance=` / `fmu_nearest_m=` also matches sites just
+outside a polygon. The reader keeps the workbook names in `"<FMU column> (workbook)"`. In the
+web app: Load data → Map outlines → load the layer → **Match sites to these FMUs** (preview,
+before / after table and CSV, then use the names).
+
 ### Map background (`theme.map_background`)
 Static maps (`site_compliance_map`, the FMU card locator, `static_fmu_map`,
 `publication_map`, `state_trend_map`, `fmu_choropleth_map`) draw land, sea, the coastline and
@@ -264,7 +290,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: counted results met / not met per `result_filter`, plus Interim, Insufficient, excluded and flow-limited counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
 - **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)`, `site_order_template(...)`, `apply_site_order(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
-- `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping and per-site manual overrides).
+- `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping, per-site manual overrides, `site_types=` to leave some site types alone, `keep_existing=`, `original_col=` and `match_col=`). `guess_zone_name_column(...)` finds the polygon name field; `summarise_zone_changes(...)` lists each site's zone before and after.
 - `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
 - **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`, `build_attribute_band_table(...)` (FMU × attribute A–E counts and % A/B), `build_trend_likelihood_table(...)` (indicator × IPCC likelihood counts, % improving / degrading), `build_grade_transition_matrix(...)`, `build_monitoring_coverage(...)`, `summarise_pass_rate(...)`, `normalize_trend_likelihood(...)`.
 

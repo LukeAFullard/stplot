@@ -1069,6 +1069,8 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "assign_zones": "Step 3 — Assign zones via lookup table upload",
     "assign_zones_spatial": "Step 3 — Assign zones via spatial boundary join",
     "override_site_zones": "Step 3 — Per-site manual zone override editor",
+    "guess_zone_name_column": "Load data → Match sites to these FMUs: default name field",
+    "summarise_zone_changes": "Load data → Match sites to these FMUs: before / after table",
     "derive_pass_fail": "Step 3 — Derive One Plan Pass/Fail/Insufficient labels",
     "derive_trend_direction_3level": "Step 3 — Derive 3-level Improving/Indeterminate/Degrading",
     "pair_upstream_downstream": "Step 3 — Pair long-format u/s & d/s records",

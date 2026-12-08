@@ -217,11 +217,73 @@ def override_site_zones(
     return out
 
 
+# Attribute names that usually hold a zone / FMU name, in priority order (case-insensitive).
+_ZONE_NAME_HINTS = (
+    "fmu",
+    "fmu_name",
+    "fmuname",
+    "name",
+    "zone",
+    "zone_name",
+    "subzone",
+    "subzone_name",
+    "label",
+)
+
+
+def guess_zone_name_column(polygons: Any, config: str | Path | Config | None = None) -> str:
+    """Return the polygon attribute that most likely holds the zone / FMU name.
+
+    Order: ``config.columns["boundary_name"]`` when the polygons have it, then a column
+    called ``FMU`` / ``Name`` / ``Zone`` / ... (any case), then the first text column
+    whose name contains "fmu", "zone" or "name", then the first text column with one
+    distinct value per polygon.
+
+    Raises:
+        ValueError: If the polygons have no text attribute.
+    """
+    cfg = ensure_config(config)
+    geom = getattr(polygons, "_geometry_column_name", None) or "geometry"
+    cols = [c for c in polygons.columns if c not in (geom, "geometry")]
+    text = [
+        c
+        for c in cols
+        if pd.api.types.is_object_dtype(polygons[c]) or pd.api.types.is_string_dtype(polygons[c])
+    ]
+    configured = cfg.columns.get("boundary_name")
+    if configured and configured in cols:
+        return configured
+    lower = {str(c).lower(): c for c in text}
+    for hint in _ZONE_NAME_HINTS:
+        if hint in lower:
+            return lower[hint]
+    for c in text:
+        if any(h in str(c).lower() for h in ("fmu", "zone", "name")):
+            return c
+    for c in text:
+        if polygons[c].nunique() == len(polygons):
+            return c
+    if text:
+        return text[0]
+    raise ValueError(
+        "guess_zone_name_column: the polygons have no text attribute to use as the zone "
+        f"name (columns: {cols}). Pass polygon_zone_col=."
+    )
+
+
+MATCH_INSIDE = "inside"
+MATCH_NEAREST = "nearest"
+MATCH_OVERRIDE = "override"
+MATCH_NO_COORDS = "no coordinates"
+MATCH_OUTSIDE = "outside"
+MATCH_SKIPPED = "not matched (site type)"
+
+
 def assign_zones_spatial(
     df: pd.DataFrame,
     polygons: Any,
     *,
-    polygon_zone_col: str,
+    polygon_zone_col: str | None = None,
     x_col: str | None = None,
     y_col: str | None = None,
     crs: str | int | None = None,
@@ -230,21 +292,33 @@ def assign_zones_spatial(
     predicate: str = "intersects",
     nearest_max_distance: float | None = None,
     manual_overrides: dict[str, str] | pd.DataFrame | str | Path | None = None,
+    site_types: str | list[str] | tuple[str, ...] | None = None,
+    keep_existing: bool = False,
+    original_col: str | None = None,
+    match_col: str | None = None,
     unmatched: str = "Unassigned",
     on_missing: Literal["keep", "warn", "raise"] = "keep",
     config: str | Path | Config | None = None,
 ) -> pd.DataFrame:
     """Assign sites in ``df`` to management zones/FMUs via spatial join against polygons.
 
-    Supports optional nearest-polygon snapping (``nearest_max_distance``, in CRS units
-    such as metres in ``EPSG:2193``) for coastal/boundary-edge sites, plus optional
-    ``manual_overrides`` for sites whose coordinates fall in the wrong polygon.
+    Use it to give every site the zone / FMU name from a supplied boundary layer
+    (shapefile, GeoPackage, GeoJSON or web service), e.g. to replace old FMU names in a
+    results file with the current ones. Supports optional nearest-polygon snapping
+    (``nearest_max_distance``, in CRS units such as metres in ``EPSG:2193``) for
+    coastal/boundary-edge sites, plus optional ``manual_overrides`` for sites whose
+    coordinates fall in the wrong polygon.
+
+    Required columns (config keys): ``x_col`` (``"x"``), ``y_col`` (``"y"``); writes
+    ``zone_col`` (``"zone"``). ``site_type`` is used with ``site_types``.
 
     Args:
         df: Results DataFrame with coordinate columns (not mutated).
         polygons: ``GeoDataFrame``, local vector file path, REST GeoJSON URL, or named key
             in ``config.spatial_sources`` (e.g., ``"horizons_fmu"``).
-        polygon_zone_col: Attribute column in ``polygons`` containing the zone/FMU name.
+        polygon_zone_col: Attribute column in ``polygons`` containing the zone/FMU name
+            (default: ``config.columns["boundary_name"]``, else guessed with
+            :func:`guess_zone_name_column`).
         x_col: Easting/longitude column in ``df`` (defaults to ``config.columns["x"]``).
         y_col: Northing/latitude column in ``df`` (defaults to ``config.columns["y"]``).
         crs: CRS of ``x_col``/``y_col`` (defaults to ``config.columns["crs"]`` or ``"EPSG:2193"``).
@@ -255,13 +329,24 @@ def assign_zones_spatial(
             ``EPSG:2193``) to snap unmatched points to the nearest polygon.
         manual_overrides: Optional manual site-to-zone overrides applied after the spatial
             join (see :func:`override_site_zones`).
+        site_types: Only match rows of these site types (``config.columns["site_type"]``);
+            other rows keep their current ``zone_col`` value (e.g. leave beach sites
+            with "No FMU"). Default: every row.
+        keep_existing: Rows that cannot be matched (no coordinates, outside every
+            polygon) keep their current ``zone_col`` value instead of ``unmatched``. Where
+            every matched site with that value moved to one polygon name (an old name for
+            the same FMU, e.g. "Manawatu" -> "Manawatū"), the new name is used.
+        original_col: Also keep the previous ``zone_col`` values in this column.
+        match_col: Also write how each row was matched to this column: ``"inside"``,
+            ``"nearest"``, ``"override"``, ``"no coordinates"``, ``"outside"`` or
+            ``"not matched (site type)"``.
         unmatched: Label assigned to remaining unmatched sites when ``on_missing`` is
             ``"keep"`` or ``"warn"``.
         on_missing: Behavior for unmatched sites: ``"keep"``, ``"warn"``, or ``"raise"``.
         config: Optional Config object, preset name, or path to YAML/TOML config.
 
     Returns:
-        Copy of ``df`` with ``zone_col`` populated.
+        Copy of ``df`` with ``zone_col`` populated (plus ``original_col`` / ``match_col``).
     """
     if on_missing not in {"keep", "warn", "raise"}:
         raise ValueError(
@@ -290,25 +375,47 @@ def assign_zones_spatial(
         if getattr(polygons, "crs", None) is not None
         else polygons.set_crs(resolved_crs)
     )
+    if polygon_zone_col is None:
+        polygon_zone_col = guess_zone_name_column(poly_gdf, cfg)
     validate_columns(poly_gdf, [polygon_zone_col], context="assign_zones_spatial(polygons)")
 
     out = df.copy()
-    valid_coords = out[resolved_x].notna() & out[resolved_y].notna()
+    previous = out[resolved_zone].copy() if resolved_zone in out.columns else None
+    if original_col:
+        out[original_col] = previous if previous is not None else pd.NA
+
+    eligible = pd.Series(True, index=out.index)
+    if site_types is not None:
+        wanted = [site_types] if isinstance(site_types, str) else list(site_types)
+        keys = {str(w).strip().lower() for w in wanted if str(w).strip()}
+        type_col = cfg.columns.get("site_type", "")
+        if keys and "all" not in keys:
+            if type_col not in out.columns:
+                raise ValueError(
+                    f"assign_zones_spatial: site_types={wanted} needs a site-type column; "
+                    f"{type_col!r} is not in the data."
+                )
+            eligible = out[type_col].astype(str).str.strip().str.lower().isin(keys)
+
+    x_num = pd.to_numeric(out[resolved_x], errors="coerce")
+    y_num = pd.to_numeric(out[resolved_y], errors="coerce")
+    valid_coords = x_num.notna() & y_num.notna() & eligible
     assigned = pd.Series(pd.NA, index=out.index, dtype="object")
+    method = pd.Series(MATCH_OUTSIDE, index=out.index, dtype="object")
+    method[eligible & ~valid_coords] = MATCH_NO_COORDS
+    method[~eligible] = MATCH_SKIPPED
 
     if valid_coords.any():
         pts = gpd.GeoDataFrame(
             {"_row_id": out.index[valid_coords]},
-            geometry=gpd.points_from_xy(
-                out.loc[valid_coords, resolved_x],
-                out.loc[valid_coords, resolved_y],
-            ),
+            geometry=gpd.points_from_xy(x_num[valid_coords], y_num[valid_coords]),
             crs=resolved_crs,
         )
         poly_subset = poly_gdf[[polygon_zone_col, "geometry"]].copy()
         joined = gpd.sjoin(pts, poly_subset, how="left", predicate=predicate)
         joined = joined.drop_duplicates(subset=["_row_id"], keep="first")
         assigned.loc[joined["_row_id"].to_numpy()] = joined[polygon_zone_col].to_numpy()
+        method[assigned.notna()] = MATCH_INSIDE
 
         # Optional nearest-polygon fallback for points slightly outside boundaries
         if nearest_max_distance is not None:
@@ -323,12 +430,18 @@ def assign_zones_spatial(
                     max_distance=nearest_max_distance,
                 )
                 nearest = nearest.drop_duplicates(subset=["_row_id"], keep="first")
-                assigned.loc[nearest["_row_id"].to_numpy()] = nearest[polygon_zone_col].to_numpy()
+                nearest = nearest[nearest[polygon_zone_col].notna()]
+                ids = nearest["_row_id"].to_numpy()
+                assigned.loc[ids] = nearest[polygon_zone_col].to_numpy()
+                method.loc[ids] = MATCH_NEAREST
 
+    if previous is not None:
+        assigned[~eligible] = previous[~eligible]
     out[resolved_zone] = assigned
 
     # Apply manual site overrides before checking remaining unmatched rows
     if manual_overrides is not None:
+        before = out[resolved_zone].copy()
         out = override_site_zones(
             out,
             manual_overrides,
@@ -336,8 +449,23 @@ def assign_zones_spatial(
             zone_col=resolved_zone,
             config=cfg,
         )
+        now = out[resolved_zone]
+        changed = now.notna() & (before.isna() | (now.astype(str) != before.astype(str)))
+        method[changed] = MATCH_OVERRIDE
 
-    missing_mask = out[resolved_zone].isna()
+    missing_mask = out[resolved_zone].isna() & eligible
+    if keep_existing and previous is not None:
+        fill = missing_mask & previous.notna()
+        # Old names that the matched sites all moved to one new name (e.g. "Horowhenua"
+        # -> "Waiopehu") are translated; names that split between zones are kept.
+        matched = method.isin([MATCH_INSIDE, MATCH_NEAREST]) & previous.notna()
+        pairs = pd.DataFrame(
+            {"old": previous[matched].astype(str), "new": out.loc[matched, resolved_zone]}
+        )
+        targets = pairs.groupby("old")["new"].agg(lambda v: set(v.astype(str)))
+        rename = {old: next(iter(new)) for old, new in targets.items() if len(new) == 1}
+        out.loc[fill, resolved_zone] = previous[fill].map(lambda v: rename.get(str(v), v))
+        missing_mask &= ~fill
     if missing_mask.any():
         resolved_site = site_col if site_col is not None else cfg.columns.get("site_id")
         if resolved_site and resolved_site in out.columns:
@@ -356,4 +484,53 @@ def assign_zones_spatial(
             warnings.warn(msg, UserWarning, stacklevel=2)
         out.loc[missing_mask, resolved_zone] = unmatched
 
+    if match_col:
+        out[match_col] = method
     return out
+
+
+def summarise_zone_changes(
+    df: pd.DataFrame,
+    *,
+    before_col: str,
+    after_col: str | None = None,
+    site_col: str | None = None,
+    match_col: str | None = None,
+    changed_only: bool = False,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """One row per site: its zone / FMU before and after re-assignment.
+
+    Pairs with :func:`assign_zones_spatial` (``original_col=`` / ``match_col=``) to check
+    and record which sites moved (e.g. old FMU names replaced from a boundary layer).
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``after_col``
+    (``"zone"``) and ``before_col``; ``match_col`` is used when given.
+
+    Returns:
+        DataFrame with the site, ``Before``, ``After``, ``Changed`` (bool), ``How``
+        (when ``match_col`` is given) and ``Rows``, sorted by ``After`` then site.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_after = resolve_column(after_col, cfg, "zone")
+    need = [r_site, before_col, r_after] + ([match_col] if match_col else [])
+    validate_columns(df, need, context="summarise_zone_changes")
+    agg: dict[str, Any] = {
+        "Before": (before_col, "first"),
+        "After": (r_after, "first"),
+        "Rows": (r_after, "size"),
+    }
+    if match_col:
+        agg["How"] = (match_col, "first")
+    table = df.groupby(r_site, dropna=False).agg(**agg).reset_index()
+
+    def _txt(v: Any) -> str:
+        return "" if pd.isna(v) else " ".join(str(v).split())
+
+    table["Changed"] = table["Before"].map(_txt) != table["After"].map(_txt)
+    cols = [r_site, "Before", "After", "Changed"] + (["How"] if match_col else []) + ["Rows"]
+    table = table[cols].sort_values(["After", r_site], key=lambda s: s.astype(str).str.lower())
+    if changed_only:
+        table = table[table["Changed"]]
+    return table.reset_index(drop=True)

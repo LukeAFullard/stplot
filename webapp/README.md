@@ -6,7 +6,9 @@
 1. **Choose the assessment** in the sidebar: *One Plan compliance* or *NPS-FM state & trends*.
    This sets the column names, recommended charts, wording and report template.
 2. **Load data**: One Plan workbooks (all sheets, periods from file names), a single results
-   file, separate state and trend files, or several period files.
+   file, separate state and trend files, or several period files. Load an FMU boundary
+   layer under Map outlines and use **Match sites to these FMUs** to replace old FMU names
+   with the layer's names (preview and download the before / after table first).
 3. **Check data**: checks run automatically and list anything to review (with the rows);
    choose which results count towards % met. Optional data-preparation tools sit below.
 4. **Explore**: charts and maps, picked from a gallery with previews ("Recommended" lists the

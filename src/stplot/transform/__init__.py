@@ -83,8 +83,10 @@ from stplot.transform.tables import (
 from stplot.transform.zones import (
     assign_zones,
     assign_zones_spatial,
+    guess_zone_name_column,
     override_site_zones,
     summarise_by_group,
+    summarise_zone_changes,
 )
 
 __all__ = [
@@ -139,6 +141,7 @@ __all__ = [
     "apply_display_labels",
     "assign_zones",
     "assign_zones_spatial",
+    "guess_zone_name_column",
     "audit_results_data",
     "build_data_sufficiency_table",
     "build_exceedance_watchlist_table",
@@ -155,6 +158,7 @@ __all__ = [
     "merge_state_and_trends",
     "order_categories",
     "override_site_zones",
+    "summarise_zone_changes",
     "pair_upstream_downstream",
     "select_top_bottom_sites",
     "split_by_site_group",

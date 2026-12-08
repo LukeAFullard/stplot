@@ -1230,6 +1230,131 @@ def _global_site_types(df: pd.DataFrame | None, cfg: stp.Config) -> list[str] | 
     return [p for p in picked if p in opts] or None
 
 
+def _render_fmu_matching(cfg: stp.Config) -> None:
+    """Load data → Map outlines: give sites the FMU / zone names of the loaded polygons."""
+    work = st.session_state.get("work_df")
+    gdf = st.session_state["boundary_gdf"]
+    x_c, y_c = cfg.columns.get("x"), cfg.columns.get("y")
+    if work is None or x_c not in work.columns or y_c not in work.columns:
+        return
+    with st.container(border=True):
+        st.markdown("#### Match sites to these FMUs")
+        st.caption(
+            "Gives every site the name of the polygon it falls in, e.g. to replace old FMU "
+            "names in the results with the current ones. The names from your file are "
+            "kept in a '(file)' column. Sites without coordinates keep their name (renamed "
+            "when every matched site with that name moved to one FMU)."
+        )
+        text_cols = [
+            c
+            for c in gdf.columns
+            if c != "geometry"
+            and (pd.api.types.is_object_dtype(gdf[c]) or pd.api.types.is_string_dtype(gdf[c]))
+        ]
+        if not text_cols:
+            st.warning("The boundary layer has no text field to take names from.")
+            return
+        guess = stp.transform.guess_zone_name_column(gdf, cfg)
+        f1, f2, f3 = st.columns(3)
+        name_col = f1.selectbox(
+            "Name field in the boundary",
+            text_cols,
+            index=text_cols.index(guess) if guess in text_cols else 0,
+            help="Polygon attribute holding the FMU / zone name.",
+        )
+        targets = [
+            c for c in dict.fromkeys([cfg.columns.get("zone"), cfg.columns.get("subzone")]) if c
+        ]
+        target = f2.selectbox(
+            "Column to fill",
+            targets,
+            help="The FMU column, or the subzone column when the polygons are subzones.",
+        )
+        snap_m = f3.number_input(
+            "Also match sites this far outside (m)",
+            min_value=0,
+            max_value=50000,
+            value=0,
+            step=250,
+            help="Sites just outside every polygon (e.g. at the coast) take the nearest one.",
+        )
+        type_opts = _site_type_options(work, cfg)
+        types = None
+        if len(type_opts) > 1:
+            types = st.multiselect(
+                "Site types to match",
+                type_opts,
+                default=[t for t in type_opts if t.lower() != "beach"] or type_opts,
+                help=(
+                    "Other site types keep their current name (One Plan beach sites have no FMU)."
+                ),
+            )
+        names = sorted(gdf[name_col].dropna().astype(str).unique())
+        st.caption(f"{len(names)} names in the boundary: " + ", ".join(names[:20]))
+        orig = f"{target} (file)"
+        if st.button("Preview FMU matches"):
+            try:
+                matched = stp.transform.assign_zones_spatial(
+                    work,
+                    gdf,
+                    polygon_zone_col=name_col,
+                    zone_col=target,
+                    nearest_max_distance=float(snap_m) or None,
+                    site_types=types or None,
+                    keep_existing=True,
+                    original_col=None if orig in work.columns else orig,
+                    match_col="_how",
+                    unmatched=cfg.unassigned_label or "Unassigned",
+                    config=cfg,
+                )
+                st.session_state["fmu_match"] = {"df": matched, "orig": orig, "target": target}
+            except Exception as exc:
+                st.session_state.pop("fmu_match", None)
+                st.error(f"Could not match sites: {exc}")
+        res = st.session_state.get("fmu_match")
+        if not res or res["target"] != target:
+            return
+        matched = res["df"]
+        changes = stp.transform.summarise_zone_changes(
+            matched, before_col=res["orig"], after_col=target, match_col="_how", config=cfg
+        )
+        n_changed = int(changes["Changed"].sum())
+        st.markdown(f"**{n_changed} of {len(changes)} sites change name.**")
+        st.dataframe(
+            pd.crosstab(
+                changes["Before"].fillna("(blank)"),
+                changes["After"].fillna("(blank)"),
+                rownames=["In your file"],
+                colnames=["From the boundary"],
+            ),
+            width="stretch",
+        )
+        unmatched = changes[changes["How"].isin(["no coordinates", "outside"])]
+        if not unmatched.empty:
+            st.warning(
+                f"{len(unmatched)} site(s) could not be placed in a polygon: "
+                + ", ".join(unmatched.iloc[:, 0].astype(str).head(10))
+            )
+        with st.expander("Sites and their FMU"):
+            st.dataframe(changes, width="stretch", hide_index=True)
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("Use these FMU names", type="primary"):
+                st.session_state["work_df"] = matched.drop(columns="_how")
+                st.session_state.pop("fmu_match", None)
+                st.session_state["flash"] = (
+                    f"FMU names updated from the boundary ({n_changed} sites changed)."
+                )
+                st.rerun()
+        _download_button(
+            "Download site → FMU table (CSV)",
+            data=changes.to_csv(index=False),
+            file_name="site_fmu_matches.csv",
+            mime="text/csv",
+            container=b2,
+        )
+
+
 RIVER_SITE_CHOICES = {
     "both": "SoE and impact",
     "soe": "SoE (RepSite) only",
@@ -1793,6 +1918,9 @@ elif step == "2. Data & Merging":
             except Exception as exc:
                 st.error(f"Spatial read failed: {exc}")
 
+    if st.session_state["boundary_gdf"] is not None:
+        _render_fmu_matching(cfg)
+
     st.subheader("Optional extra files")
     ac2, ac3, ac4 = st.columns(3)
     with ac2:
@@ -2075,6 +2203,8 @@ elif step == "3. QA & Prep":
                             df,
                             st.session_state["boundary_gdf"],
                             nearest_max_distance=5000.0 if snap else None,
+                            keep_existing=True,
+                            unmatched=cfg.unassigned_label or "Unassigned",
                             config=cfg,
                         )
                         st.success("Assigned zones via spatial join.")

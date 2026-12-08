@@ -25,6 +25,9 @@ columns:
   zone: "Freshwater.Management.Unit.FMU"
   fmu: "Freshwater.Management.Unit.FMU"
   subzone: "Water.management.subzone.One.Plan"
+  # FMU name attribute in FMU boundary layers (assign_zones_spatial; the Horizons
+  # FMU_20210122 layer uses "Name").
+  boundary_name: "Name"
   catchment: "CatName"
   x: "NZTM.X"
   y: "NZTM.Y"
