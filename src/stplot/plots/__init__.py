@@ -16,13 +16,18 @@ from stplot.plots.compliance import (
     longitudinal_profile_plot,
     one_plan_fmu_card,
     site_compliance_map,
+    site_network_map,
     summary_stats_range_plot,
 )
 from stplot.plots.compliance_plotly import (
     criteria_failure_ranking_plotly,
     site_compliance_map_plotly,
 )
-from stplot.plots.criteria import criteria_ratio_plot, discharge_effect_chart
+from stplot.plots.criteria import (
+    criteria_ratio_plot,
+    discharge_effect_chart,
+    discharge_pair_matrix,
+)
 from stplot.plots.domains import (
     discharge_impact_card,
     domain_summary_strip,
@@ -107,6 +112,7 @@ __all__ = [
     "longitudinal_profile_plot",
     "one_plan_fmu_card",
     "site_compliance_map",
+    "site_network_map",
     "summary_stats_range_plot",
     "add_callout",
     "add_reference_band",
@@ -115,6 +121,7 @@ __all__ = [
     "relabel",
     "criteria_ratio_plot",
     "discharge_effect_chart",
+    "discharge_pair_matrix",
     "fmu_choropleth_map",
     "small_multiple_maps",
     "fmu_icon_array_card",

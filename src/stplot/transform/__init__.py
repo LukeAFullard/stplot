@@ -42,12 +42,19 @@ from stplot.transform.ordering import (
     reorder_index,
     site_order_template,
 )
-from stplot.transform.pairing import pair_upstream_downstream
+from stplot.transform.pairing import (
+    PAIR_EFFECTS,
+    find_discharge_site_pairs,
+    pair_discharge_sites,
+    pair_upstream_downstream,
+)
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
 from stplot.transform.status import (
     DATA_STATUS_LEVELS,
     FLOW_LIMITED_OPTIONS,
+    WATER_BODIES,
     add_data_status,
+    assign_water_body,
     audit_status_vocabulary,
     classify_data_status,
     counts_results,
@@ -114,6 +121,8 @@ __all__ = [
     "result_status",
     "select_results",
     "select_site_types",
+    "WATER_BODIES",
+    "assign_water_body",
     "site_type_filter",
     "audit_status_vocabulary",
     "classify_data_status",
@@ -159,6 +168,9 @@ __all__ = [
     "order_categories",
     "override_site_zones",
     "summarise_zone_changes",
+    "PAIR_EFFECTS",
+    "find_discharge_site_pairs",
+    "pair_discharge_sites",
     "pair_upstream_downstream",
     "select_top_bottom_sites",
     "split_by_site_group",

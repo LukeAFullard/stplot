@@ -214,7 +214,8 @@ def make_one_plan_example() -> dict[str, object]:
     Insufficient, ``FlowOK``, ``BelowPasses``, ``CriteriaValue`` / ``TestStat``, several
     criteria per variable), plus the "One Plan - Discharge" and "Summary Stats" sheets. A
     few deliberate QA problems are included (an over-range E. coli value, a filamentous
-    cover above 100 %, a site missing from the first period).
+    cover above 100 %, a site missing from the first period). Two rivers have sites above
+    and below a wastewater treatment plant (``... at u/s ... STP`` / ``... at d/s ... STP``).
     """
     rng = np.random.default_rng(101)
     fmus = [
@@ -228,6 +229,9 @@ def make_one_plan_example() -> dict[str, object]:
     for f_idx, (fmu, subzone, cx, cy) in enumerate(fmus):
         for s_idx in range(4):
             site = f"{fmu} at Site {s_idx + 1}"
+            if s_idx >= 2 and fmu in {"Manawatu", "Rangitikei"}:
+                # Sites above (SoE) and below (impact) a wastewater treatment plant.
+                site = f"{fmu} at {'u/s' if s_idx == 2 else 'd/s'} {fmu} STP"
             status = "Impact" if s_idx == 3 else "RepSite"
             x = cx + rng.uniform(-9000, 9000)
             y = cy + rng.uniform(-9000, 9000)

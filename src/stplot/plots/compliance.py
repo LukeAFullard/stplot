@@ -1018,6 +1018,146 @@ def site_compliance_map(
     return fig, ax
 
 
+def site_network_map(
+    df: pd.DataFrame,
+    *,
+    category_col: str | None = None,
+    site_col: str | None = None,
+    x_col: str | None = None,
+    y_col: str | None = None,
+    boundary: Any = None,
+    background: str | Path | None = None,
+    palette: dict[str, str] | None = None,
+    marker_size: float = 34.0,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Map of the monitoring network: one dot per site, coloured by its category
+    (by default the water body: River SoE, River impact, Lake, Estuary, Coastal).
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``x_col`` (``"x"``),
+    ``y_col`` (``"y"``) in NZTM. ``category_col`` defaults to the water-body column
+    (``config.columns["water_body"]``), added with
+    :func:`stplot.transform.assign_water_body` when missing.
+
+    Args:
+        boundary: Optional FMU / region outlines (GeoDataFrame or file; needs
+            ``stplot[geo]``).
+        background: ``"nz"``, ``"none"`` or a polygon file (default
+            ``config.theme.map_background``).
+        palette: Category → colour (default ``config.palettes`` entry for the category
+            key, e.g. ``"water_body"``, else the theme's colour cycle).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    from stplot.transform.status import assign_water_body
+
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_x = resolve_column(x_col, cfg, "x")
+    r_y = resolve_column(y_col, cfg, "y")
+    validate_columns(df, [r_site, r_x, r_y], context="site_network_map")
+    key = None
+    if category_col is None:
+        key = "water_body"
+        category_col = cfg.columns.get("water_body") or "Water body"
+        if category_col not in df.columns:
+            df = assign_water_body(df, out_col=category_col, config=cfg)
+    else:
+        validate_columns(df, [category_col], context="site_network_map")
+        keys = [k for k, v in cfg.columns.items() if v == category_col]
+        key = keys[0] if keys else category_col
+    sites = df.drop_duplicates(subset=[r_site])[[r_site, r_x, r_y, category_col]].copy()
+    sites["_x"] = pd.to_numeric(sites[r_x], errors="coerce")
+    sites["_y"] = pd.to_numeric(sites[r_y], errors="coerce")
+    n_no_xy = int(sites[["_x", "_y"]].isna().any(axis=1).sum())
+    sites = sites.dropna(subset=["_x", "_y"])
+    if sites.empty:
+        raise ValueError("site_network_map: no sites with coordinates.")
+    sites["_cat"] = sites[category_col].map(lambda v: "Unknown" if pd.isna(v) else str(v))
+    levels = ordered_levels(sites["_cat"], col=category_col, kind=key, default="sorted", config=cfg)
+    gdf = _load_boundary(boundary, cfg)
+    colors = _colors(cfg)
+    t = cfg.theme
+    size = figsize or _figsize(cfg, "site_network_map", (7.5, 8.5))
+    with mpl_theme(cfg):
+        cycle = plt.rcParams["axes.prop_cycle"].by_key().get("color", ["#22303c"])
+        pal = dict(palette) if palette is not None else dict(cfg.palettes.get(key or "", {}))
+        for i, lvl in enumerate(levels):
+            pal.setdefault(lvl, cycle[i % len(cycle)])
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        if gdf is not None:
+            gdf.plot(ax=ax, facecolor="none", edgecolor=colors["muted"], linewidth=0.8, zorder=1)
+            minx, miny, maxx, maxy = gdf.total_bounds
+            minx, maxx = min(minx, sites["_x"].min()), max(maxx, sites["_x"].max())
+            miny, maxy = min(miny, sites["_y"].min()), max(maxy, sites["_y"].max())
+        else:
+            minx, maxx = sites["_x"].min(), sites["_x"].max()
+            miny, maxy = sites["_y"].min(), sites["_y"].max()
+        pad = 0.04 * max(maxx - minx, maxy - miny, 1.0)
+        handles = []
+        for lvl in levels:
+            sub = sites[sites["_cat"] == lvl]
+            ax.scatter(
+                sub["_x"],
+                sub["_y"],
+                s=marker_size,
+                color=pal[lvl],
+                edgecolor=t.background_color,
+                linewidth=0.6,
+                zorder=3,
+            )
+            handles.append(
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    ls="",
+                    color=pal[lvl],
+                    ms=7,
+                    label=f"{resolve_label(lvl, cfg)} ({len(sub)})",
+                )
+            )
+        ax.set_xlim(minx - pad, maxx + pad)
+        ax.set_ylim(miny - pad, maxy + pad)
+        ax.set_aspect("equal")
+        add_map_background(ax, background=background, config=cfg)
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for sp in ax.spines.values():
+            sp.set_visible(False)
+        ax.legend(
+            handles=handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.0),
+            ncol=min(len(handles), 3),
+            frameon=False,
+            fontsize=t.legend_size,
+        )
+        style_axes(ax, title="Monitoring sites" if title is None else title, config=cfg)
+        ax.grid(False)
+        if n_no_xy:
+            ax.text(
+                0.99,
+                0.01,
+                f"{n_no_xy} site(s) without coordinates not shown",
+                transform=ax.transAxes,
+                ha="right",
+                va="bottom",
+                fontsize=t.caption_size,
+                color=colors["muted"],
+            )
+    return fig, ax
+
+
 # ---------------------------------------------------------------------------
 # FMU summary card
 # ---------------------------------------------------------------------------

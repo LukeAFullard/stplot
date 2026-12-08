@@ -152,3 +152,212 @@ def pair_upstream_downstream(
     )
 
     return us_renamed.merge(ds_renamed, on=join_keys, how="outer")
+
+
+# "River at u/s Name" / "River at ds Name": the role word straight after "at".
+_ROLE_SITE = re.compile(
+    r"^\s*(?P<river>.+?)\s+at\s+(?P<role>u/s|us|upstream|d/s|ds|downstream)\b\.?\s*(?P<label>.+?)\s*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _discharge_key(label: str) -> str:
+    """Name of the discharge for matching: case, punctuation and the word STP ignored."""
+    words = re.sub(r"[^a-z0-9]+", " ", label.lower()).split()
+    return " ".join(w for w in words if w not in {"stp", "the"})
+
+
+def find_discharge_site_pairs(
+    sites: pd.Series | list[str],
+) -> pd.DataFrame:
+    """Pair sites above and below the same discharge from their names.
+
+    Recognises ``"<river> at u/s <discharge>"`` / ``"<river> at d/s <discharge>"`` (also
+    ``us`` / ``ds`` / ``upstream`` / ``downstream``), e.g. "Manawatu at u/s PNCC STP" and
+    "Manawatu at d/s PNCC STP". Discharge names are compared ignoring case, punctuation
+    and the word "STP" ("Riverlands STP" = "Riverlands"); when several sites share a
+    discharge name, the river name decides. Sites without a partner are left out.
+
+    Returns:
+        DataFrame with ``Discharge``, ``River``, ``UpstreamSite`` and ``DownstreamSite``.
+    """
+    rows = []
+    for name in pd.unique(pd.Series(list(sites), dtype=object).dropna().astype(str)):
+        m = _ROLE_SITE.match(name)
+        if not m:
+            continue
+        role = "up" if m["role"].lower() in {"u/s", "us", "upstream"} else "down"
+        rows.append(
+            {
+                "site": name,
+                "role": role,
+                "river": " ".join(m["river"].split()),
+                "label": " ".join(m["label"].split()),
+                "key": _discharge_key(m["label"]),
+            }
+        )
+    out_cols = ["Discharge", "River", "UpstreamSite", "DownstreamSite"]
+    if not rows:
+        return pd.DataFrame(columns=out_cols)
+    parsed = pd.DataFrame(rows)
+    pairs = []
+    for _, grp in parsed.groupby("key", sort=False):
+        ups, downs = grp[grp.role == "up"], grp[grp.role == "down"]
+        if ups.empty or downs.empty:
+            continue
+        if len(ups) == 1 and len(downs) == 1:
+            matches = [(ups.iloc[0], downs.iloc[0])]
+        else:  # several rivers share the discharge name: pair within a river
+            matches = [
+                (u, d)
+                for _, u in ups.iterrows()
+                for _, d in downs.iterrows()
+                if u["river"].lower() == d["river"].lower()
+            ]
+        for u, d in matches:
+            label = d["label"] if len(d["label"]) >= len(u["label"]) else u["label"]
+            pairs.append(
+                {
+                    "Discharge": label,
+                    "River": d["river"],
+                    "UpstreamSite": u["site"],
+                    "DownstreamSite": d["site"],
+                }
+            )
+    return pd.DataFrame(pairs, columns=out_cols)
+
+
+PAIR_EFFECTS = (
+    "Not met below only",
+    "Not met above and below",
+    "Not met above only",
+    "Met above and below",
+    "Not compared",
+)
+
+
+def pair_discharge_sites(
+    df: pd.DataFrame,
+    *,
+    pairs: pd.DataFrame | None = None,
+    site_col: str | None = None,
+    attribute_col: str | None = None,
+    label_col: str | None = None,
+    value_col: str | None = None,
+    criteria_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Results above and below each discharge, side by side for every criterion.
+
+    One Plan state results include sites upstream and downstream of wastewater
+    treatment plants and industrial discharges ("Manawatu at u/s PNCC STP" /
+    "... d/s PNCC STP"). This pairs them (from their names with
+    :func:`find_discharge_site_pairs`, or from ``pairs`` with ``UpstreamSite`` /
+    ``DownstreamSite`` and optional ``Discharge`` columns) and lines up each criterion
+    measured at both. Filter to one period first.
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``attribute_col``
+    (``"attribute"``), ``result_col`` (``"state_band"``); ``label_col``
+    (``"attribute_label"``), ``value_col`` (``"state_value"``), ``criteria_col``
+    (``"criteria_value"``) and ``filter_col`` (``"filter_ok"``) are used when present.
+
+    Returns:
+        One row per discharge × criterion: ``Discharge``, ``River``, ``UpstreamSite``,
+        ``DownstreamSite``, ``Criterion`` (code), ``Label``, ``UpstreamValue``,
+        ``DownstreamValue``, ``Limit``, ``Upstream`` / ``Downstream`` ("Met",
+        "Not met", "Not counted" or "No result") and ``Effect`` (one of
+        :data:`PAIR_EFFECTS`).
+    """
+    from stplot.transform.compliance import _with_status
+
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_attr = resolve_column(attribute_col, cfg, "attribute")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_site, r_attr, r_res], context="pair_discharge_sites")
+    r_lab = label_col or cfg.columns.get("attribute_label")
+    r_val = value_col or cfg.columns.get("state_value")
+    r_crit = criteria_col or cfg.columns.get("criteria_value")
+    per = cfg.columns.get("period")
+    if per in df.columns and df[per].nunique() > 1:
+        raise ValueError(
+            "pair_discharge_sites: the data has several periods; filter to one period first."
+        )
+    if pairs is None:
+        pairs = find_discharge_site_pairs(df[r_site])
+    else:
+        validate_columns(pairs, ["UpstreamSite", "DownstreamSite"], context="pairs")
+        pairs = pairs.copy()
+        if "Discharge" not in pairs.columns:
+            pairs["Discharge"] = pairs["DownstreamSite"]
+        if "River" not in pairs.columns:
+            pairs["River"] = ""
+    cols = [
+        "Discharge",
+        "River",
+        "UpstreamSite",
+        "DownstreamSite",
+        "Criterion",
+        "Label",
+        "UpstreamValue",
+        "DownstreamValue",
+        "Limit",
+        "Upstream",
+        "Downstream",
+        "Effect",
+    ]
+    if pairs.empty:
+        return pd.DataFrame(columns=cols)
+
+    work = _with_status(
+        df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
+
+    def _side(row: pd.Series) -> str:
+        if row["_pass"] is pd.NA or pd.isna(row["_pass"]):
+            return "No result"
+        if not row["_counted"]:
+            return "Not counted"
+        return "Met" if row["_pass"] is True else "Not met"
+
+    work["_side"] = work.apply(_side, axis=1)
+    keep = [r_site, r_attr, "_side"]
+    extra = {}
+    for col, name in ((r_lab, "Label"), (r_val, "Value"), (r_crit, "Limit")):
+        if col and col in work.columns:
+            keep.append(col)
+            extra[col] = name
+    side = work[keep].rename(columns={r_attr: "Criterion", **extra})
+    side = side.drop_duplicates([r_site, "Criterion"])
+    up = side.rename(
+        columns={r_site: "UpstreamSite", "_side": "Upstream", "Value": "UpstreamValue"}
+    ).drop(columns=[c for c in ("Limit",) if c in side.columns])
+    down = side.rename(
+        columns={r_site: "DownstreamSite", "_side": "Downstream", "Value": "DownstreamValue"}
+    )
+    if "Label" in up.columns:
+        up = up.drop(columns="Label")
+    out = pairs.merge(down, on="DownstreamSite", how="inner").merge(
+        up, on=["UpstreamSite", "Criterion"], how="left"
+    )
+    out["Upstream"] = out["Upstream"].fillna("No result")
+    if "Label" not in out.columns:
+        out["Label"] = out["Criterion"]
+    out["Label"] = out["Label"].fillna(out["Criterion"]).map(lambda v: " ".join(str(v).split()))
+    for c in ("UpstreamValue", "DownstreamValue", "Limit"):
+        if c not in out.columns:
+            out[c] = pd.NA
+
+    def _effect(u: str, d: str) -> str:
+        if u not in {"Met", "Not met"} or d not in {"Met", "Not met"}:
+            return "Not compared"
+        if d == "Not met":
+            return "Not met above and below" if u == "Not met" else "Not met below only"
+        return "Not met above only" if u == "Not met" else "Met above and below"
+
+    out["Effect"] = [_effect(u, d) for u, d in zip(out["Upstream"], out["Downstream"], strict=True)]
+    return out[cols].reset_index(drop=True)

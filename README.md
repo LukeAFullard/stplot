@@ -185,9 +185,35 @@ sites carry their site type. To show both on one chart without combining them, p
 `split_by="site_status"` (or any column) to `pass_fail_bar` (bars side by side for each
 criterion, told apart by hatching) or `criteria_failure_ranking` (one bar per group, colours
 from the `site_status` palette). `build_one_plan_report(..., river_sites=...)` takes
-`"separate"` (a chart each, the default), `"together"` (one side-by-side chart), `"soe"` or
-`"impact"`. Display names come from `labels` (One Plan preset: `RepSite: "SoE"`,
-`Beach: "Coastal"`).
+`"separate"` (SoE and impact sites side by side on the river charts and in their own
+sub-section within each FMU, the default), `"together"` (one site matrix per FMU), `"soe"`
+or `"impact"`. Display names come from `labels` (One Plan preset: `RepSite: "SoE"`,
+`Beach: "Coastal"`). `stplot.transform.assign_water_body(df)` adds a "Water body" column
+(River SoE / River impact / Lake / Estuary / Coastal) used by the report's tables and the
+`site_network_map`.
+
+### One Plan report layout
+`build_one_plan_report(df, out_dir, discharge_df=..., boundary=...)` fills the One Plan
+Word template (`create_one_plan_report_template`): headings with a bracketed note of what to
+write wherever text goes (pass `abstract=`, `executive_summary=` or
+`text={"methods_network": ..., "conclusions": ...}` to fill them), and these figures and
+tables for the reporting period (previous period for change):
+
+| Section | Figures and tables |
+|---|---|
+| Executive summary | Key findings; headline table by water body (sites, results counted, % met, change) |
+| 1 Methods | Text only (network, targets, data and periods, sufficiency, FMUs, limitations) |
+| 2 Data summary | Sites / criteria / results with Final, Interim, Insufficient by water body; sites by FMU; sites by period; network map; data-status bars |
+| 3 Regional results | Criteria met by water body; the same by period; criteria most often not met; site compliance map |
+| 4 Lakes, 5 Estuaries, 6 Coastal | Region-wide (not by FMU): criteria met; site × criterion matrix; change by period |
+| 7 Rivers | SoE and impact side by side: criteria met; by FMU; criteria most often not met; SoE change by period. Then per FMU: card, criteria met, ranking, map, and site × criterion matrices for SoE and for impact sites (at most `max_sites_per_figure` sites each) |
+| 8 Above and below discharges | Sites named "… at u/s X STP" / "… at d/s X STP" paired (`find_discharge_site_pairs`, `pair_discharge_sites`): matrix (`discharge_pair_matrix`) and summary table; discharge consent chart from the discharge sheet |
+| 9 Conclusions, References | Text only |
+| Appendices A–F | Sites; criteria and limits; every result (`appendix_results=False` to leave out); paired above / below results; discharge results; data checks |
+
+Tables go inside the template sections: any DataFrame under a context key ending in
+`_table` is written where the template has `{{ key }}` alone in a paragraph
+(`render_docx_report`, `add_report_table`).
 
 ### Current FMU names from a boundary layer
 When the FMU names in a results file are out of date (e.g. "East Coast" for what is now
@@ -287,6 +313,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - **Row-level QA** — `find_discharge_issues(...)` runs the same checks on the discharge sheet (statistic strictly below its consent limit). `find_data_issues(...)` / `summarise_data_issues(...)`: reported pass flag vs statistic, limit and inequality; Insufficient rows carrying results; results without a statistic; values outside `valid_ranges` or equal to `sentinel_values` (config); repeated maxima across sites (caps/placeholders); `n_years` longer than the period; `n_months` above `n_samples` and `n_years` above `n_months`; blank indicators; untrimmed text; one display label shared by several criteria. `infer_indicator_directions(...)` reads directions from One Plan `BelowPasses`; `disambiguate_labels(...)` makes shared labels unique.
 - **Network consistency** — `build_site_period_presence(...)` (site × period table) and `filter_consistent_sites(...)` keep sites present in every compared period (also `grade_shift_strip(consistent_sites=True)`).
 - **One Plan discharge & summary sheets** — `discharge_lookup_template(...)` and `link_discharges(...)` attach FMU, coordinates and receiving-water sites to the "One Plan - Discharge" sheet; `pivot_summary_stats(...)` reshapes "Summary Stats - All Sites" to one row per site × analyte with median / mean / p05 / p95.
+- **Sites above and below discharges** — `find_discharge_site_pairs(site_names)` pairs "River at u/s X STP" with "River at d/s X STP" (also `us` / `ds` / `upstream` / `downstream`); `pair_discharge_sites(df)` gives each criterion's result above and below with its effect (`PAIR_EFFECTS`: not met below only, not met above and below, not met above only, met above and below, not compared). One period at a time.
 - **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: counted results met / not met per `result_filter`, plus Interim, Insufficient, excluded and flow-limited counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
 - **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)`, `site_order_template(...)`, `apply_site_order(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
@@ -298,19 +325,19 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - **State & Compliance**: `state_band_bar`, `pass_fail_bar`, `pass_fail_donuts`, `compliance_dot_matrix`, `horizontal_proportion_bar`, `state_distribution_plot`, `state_lollipop`, `top_bottom_sites_plot`, `style_summary_table`, `distance_to_threshold_plot` (values against band edges and the bottom line), `monitoring_coverage_heatmap` (site × indicator Full / Preliminary / Missing), `criteria_ratio_plot` (each result as a multiple of its own site-specific limit; suits One Plan where limits vary by site), `criteria_failure_ranking` (criteria most often not met; Final results, Interim shown separately; interactive version `criteria_failure_ranking_plotly`), `longitudinal_profile_plot` (sites upstream to downstream, each result ÷ its limit, sites below discharges marked; line colours from the `criteria_lines` palette, or `palette={criterion: colour}`). Boolean pass columns (One Plan `SitePasses`) are shown as Pass / Fail by every band-based template.
 - **Trends & Time Series**: `trend_diverging_bar`, `trend_lollipop`, `trend_timeseries`, `barbell_plot`, `multi_node_barbell`, `slopegraph`, `grade_matrix`, `grade_summary_over_time`, `state_over_time`, `state_over_time_comparison`, `trend_forest_plot` (Sen slope with confidence interval per site), `trend_likelihood_bar` (full 9-level IPCC diverging bar), `grade_transition_heatmap` (static from→to matrix).
 - **Combined State + Trend**: `state_trend_quadrant`, `state_trend_butterfly`, `state_trend_lollipop`, `state_trend_map`, `state_trend_risk_matrix`, `state_trend_heatmap`, `state_trend_sparktable`.
-- **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`, `discharge_effect_chart` (One Plan discharge sheet: change per discharge against its own consent limit), `summary_stats_range_plot` (Summary Stats sheet: p05 – p95 and median per site, with the limit).
-- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`, `fmu_choropleth_map` (FMU polygons filled by % of sites in A/B or passing), `small_multiple_maps` (one mini map per indicator, shared legend and extent), `site_compliance_map` (each site as a ring of criteria met / not met, NZTM coordinates), `site_compliance_map_plotly` (interactive: sites coloured by % met and sized by results assessed, hover for counts; `basemap=False` for offline use).
+- **Discharges (Upstream / Downstream)**: `upstream_downstream_comparison`, `upstream_downstream_timeseries`, `discharge_impact_card`, `discharge_effect_chart` (One Plan discharge sheet: change per discharge against its own consent limit), `discharge_pair_matrix` (river sites above ▲ and below ▼ each discharge, paired from their names, per criterion), `summary_stats_range_plot` (Summary Stats sheet: p05 – p95 and median per site, with the limit).
+- **Maps**: `fmu_state_map` (`folium`, automatic `EPSG:2193` → WGS84 reprojection), `static_fmu_map` (`geopandas`), `publication_map`, `fmu_choropleth_map` (FMU polygons filled by % of sites in A/B or passing), `small_multiple_maps` (one mini map per indicator, shared legend and extent), `site_compliance_map` (each site as a ring of criteria met / not met, NZTM coordinates), `site_network_map` (monitoring sites coloured by water body), `site_compliance_map_plotly` (interactive: sites coloured by % met and sized by results assessed, hover for counts; `basemap=False` for offline use).
 - **Scorecards, Infographics & Multi-Domain Cards**: `ecosystem_flower_plot`, `water_quality_stripes`, `bullet_scorecard`, `beeswarm_nof_plot`, `rank_bump_chart`, `swim_season_calendar`, `intervention_spotlight_card`, `catchment_profile_infographic`, `site_report_card`, `catchment_report_card`, `waffle_infographic`, `target_gauge_strip`, `regional_infographic_poster`, `kpi_summary_cards`, `grade_transition_sankey`, `fmu_indicator_heatmap`, `fmu_factsheet_panel`, `domain_summary_strip`, `lake_health_card`, `estuary_coastal_card`, `fmu_icon_array_card` ("12 of 16 sites" pictogram), `grade_shift_strip` (then-vs-now band bars per FMU with net-change arrows), `one_plan_fmu_card` (one page per FMU: % of criteria met, Interim / Insufficient counts, change since the previous period, top failing criteria, locator map).
 - **Small Multiples**: `small_multiples(df, "state_band_bar", facet_col="npID", ncols=3)` repeats any `ax=`-aware template once per indicator / FMU, with one shared legend.
 - **Readable Labels & Accessibility**: axis and legend titles go through `stplot.config.column_display_label` (config `labels` → role label such as "FMU" / "State Band" → cleaned column name). `stplot.theme.contrast_text_color` / `contrast_ratio` pick WCAG-compliant text on coloured fills, and `state_band_bar(hatch=True)` adds a redundant hatch encoding per band.
 - **Clean Log Axes & Export**: `log_scale=True` support with human-readable tick formatting (`format_log_axis`, `build_plotly_log_axis`), plus `save_figure(...)` and `batch_export_by_group(...)`.
 
 ### Word & HTML Report Assembly (`stplot.reporting`)
-- `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates split by environmental domain at both Regional and FMU/WMS levels (`Rivers SoE/Impact`, `Lakes`, `Estuaries`, `Coastal`, `Discharges`), with dynamic `{%p for fmu in fmus %}` loops and Appendices.
-- `render_docx_report(...)` & `add_styled_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, and color-coded tables.
+- `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates. The One Plan template follows the report layout above (abstract, executive summary, methods, data summary, regional, lakes, estuaries, coastal, rivers by FMU with SoE / impact sub-sections, above / below discharges, conclusions, appendices A–F).
+- `render_docx_report(...)`, `add_styled_table(...)` & `add_report_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, tables inside template sections (`*_table` keys) and color-coded tables at the end.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
 - `export_excel_report_pack(...)` — Multi-sheet Excel workbook: a README sheet (title, notes, config summary) then one formatted sheet per table (requires `stplot[excel]`).
-- `build_one_plan_report(df, out_dir, ...)` — One call for a One Plan report: draws the standard figures (criteria most often not met, site map, river SoE / impact (`river_sites="separate"`, `"together"` side by side, `"soe"` or `"impact"`), lake, estuary & coastal results, discharges, one chapter per FMU), drafts key findings, and writes the Word report, the HTML companion and a ZIP of the figures.
+- `build_one_plan_report(df, out_dir, ...)` — One call for a One Plan report (see "One Plan report layout"): draws every figure and table, drafts key findings, and writes the Word report, the HTML companion and a ZIP of the figures; returns the tables too.
 - `build_html_companion(...)` — Build a self-contained, tabbed interactive HTML Companion Pack bundling `folium` maps, `plotly` charts, base64-inlined PNGs, QA tables, and separated Preliminary results.
 
 ---

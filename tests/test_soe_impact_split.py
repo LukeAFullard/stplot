@@ -177,22 +177,28 @@ def test_report_river_sites_modes(df, cfg, tmp_path) -> None:
     pytest.importorskip("docxtpl")
     import docx
 
-    res = stp.reporting.build_one_plan_report(
-        df, tmp_path / "t", html=False, figures_zip=False, river_sites="together", config=cfg
-    )
-    names = {p.name for p in res["figures"]}
-    assert "pass_fail_bar.png" in names and "rivers_impact.png" not in names
-    text = "\n".join(p.text for p in docx.Document(res["docx"]).paragraphs)
-    assert "Rivers — SoE and Impact Sites" in text
-    assert "shown side by side" in text
+    def _run(mode: str) -> tuple[dict, str]:
+        res = stp.reporting.build_one_plan_report(
+            df, tmp_path / mode, html=False, figures_zip=False, river_sites=mode, config=cfg
+        )
+        text = "\n".join(p.text for p in docx.Document(res["docx"]).paragraphs)
+        return res, text
 
-    res = stp.reporting.build_one_plan_report(
-        df, tmp_path / "i", html=False, figures_zip=False, river_sites="impact", config=cfg
-    )
-    names = {p.name for p in res["figures"]}
-    assert "rivers_impact.png" in names and "pass_fail_bar.png" not in names
-    text = "\n".join(p.text for p in docx.Document(res["docx"]).paragraphs)
+    res, text = _run("separate")
+    assert "shown side by side" in text
+    assert "State of Environment (SoE) Sites" in text and "Impact Sites" in text
+    assert any(e.get("soe_figs") for e in res["fmus"])
+    assert not any(e.get("site_figs") for e in res["fmus"])
+
+    res, text = _run("together")
+    assert "shown side by side" in text
+    assert any(e.get("site_figs") for e in res["fmus"])
     assert "State of Environment (SoE) Sites" not in text
+
+    res, text = _run("impact")
+    assert "State of Environment (SoE) Sites" not in text
+    assert "river impact sites" in text
+    assert set(res["tables"]["network"]["Water body"]) & {"River SoE"} == set()
 
     with pytest.raises(ValueError, match="river_sites"):
         stp.reporting.build_one_plan_report(df, tmp_path / "x", river_sites="mixed", config=cfg)

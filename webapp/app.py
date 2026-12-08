@@ -427,6 +427,23 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             return f"`{spec.name}` needs site coordinates (config keys `x` / `y`)."
         if spec.name == "one_plan_fmu_card" and cfg.columns.get("zone") not in cols:
             return "`one_plan_fmu_card` needs an FMU column (config key `zone`)."
+    if spec.name == "site_network_map" and not {cfg.columns.get("x"), cfg.columns.get("y")} <= cols:
+        return "`site_network_map` needs site coordinates (config keys `x` / `y`)."
+    if spec.name == "discharge_pair_matrix":
+        site_c = cfg.columns.get("site_id")
+        pairs = (
+            stp.transform.find_discharge_site_pairs(plot_df[site_c].dropna().astype(str).unique())
+            if site_c in cols
+            else pd.DataFrame()
+        )
+        if pairs.empty:
+            return (
+                "`discharge_pair_matrix` needs river sites named above and below a discharge "
+                "(e.g. `Oroua at u/s Feilding STP` / `Oroua at d/s Feilding STP`)."
+            )
+        per_c = cfg.columns.get("period")
+        if per_c in cols and plot_df[per_c].nunique() > 1:
+            return "`discharge_pair_matrix` shows one period: pick a period above."
     if spec.name == "criteria_ratio_plot":
         need = [cfg.columns.get(k) for k in ("state_value", "criteria_value", "attribute")]
         if not all(c in cols for c in need):
@@ -1160,7 +1177,12 @@ COLUMN_KEY_LABELS = {
 }
 
 # Charts that summarise all criteria at each site (default to every criterion).
-ALL_CRITERIA_SPECS = {"site_compliance_map", "site_compliance_map_plotly"}
+ALL_CRITERIA_SPECS = {
+    "site_compliance_map",
+    "site_compliance_map_plotly",
+    "site_network_map",
+    "discharge_pair_matrix",
+}
 
 
 def _thumbnail(name: str) -> bytes | None:
@@ -3515,6 +3537,16 @@ elif step == "6. Word & HTML Report":
         placeholder="A few sentences summarising the main findings.",
         height=90,
     )
+    rep_abstract = (
+        st.text_area(
+            "Abstract (One Plan report)",
+            value="",
+            placeholder="Optional. Left as a placeholder in the Word report when empty.",
+            height=70,
+        )
+        if _is_one_plan()
+        else ""
+    )
 
     work_df_rep = _site_filtered(st.session_state.get("work_df"), cfg)
     n_basket = len(st.session_state["report_figures"]) + len(st.session_state["report_tables"])
@@ -3528,11 +3560,13 @@ elif step == "6. Word & HTML Report":
         with st.container(border=True):
             st.markdown("#### One-click One Plan report")
             st.caption(
-                "Draws every standard One Plan figure (criteria most often not met, site map, "
-                "river / lake / estuary & coastal results, discharges, one chapter per FMU) "
-                "and writes the Word report, the interactive HTML pack and a ZIP of the "
-                "figures. Uses the site types and results chosen in the sidebar and under "
-                "Check data."
+                "Writes the Word report with headings and placeholders for your text, filled "
+                "with every standard figure and table: data summary, regional results, "
+                "lakes, estuaries and coastal sites (region-wide), rivers by FMU (SoE and "
+                "impact sites), sites above and below discharges, and appendices of sites, "
+                "criteria, results and data checks. Also writes the interactive HTML pack and "
+                "a ZIP of the figures. Uses the site types and results chosen in the sidebar "
+                "and under Check data."
             )
             river_mode = "separate"
             if len(_river_statuses(work_df_rep, cfg)) > 1:
@@ -3540,12 +3574,16 @@ elif step == "6. Word & HTML Report":
                     "River SoE and impact sites",
                     ["separate", "together"],
                     format_func={
-                        "separate": "A chart for each",
-                        "together": "One chart, side by side",
+                        "separate": "Own sub-section in each FMU",
+                        "together": "Together in each FMU",
                     }.get,
                     horizontal=True,
                     key="rep_river_sites",
+                    help="River charts always show SoE and impact sites side by side.",
                 )
+            rep_all_results = st.checkbox(
+                "List every result in Appendix C", value=True, key="rep_all_results"
+            )
             use_basket = st.checkbox(
                 f"Also add the report basket ({n_basket} item(s)) at the end",
                 value=n_basket > 0,
@@ -3562,6 +3600,8 @@ elif step == "6. Word & HTML Report":
                         region=rep_region,
                         author=rep_author,
                         executive_summary=rep_summary,
+                        abstract=rep_abstract,
+                        appendix_results=rep_all_results,
                         discharge_df=st.session_state.get("discharge_df"),
                         boundary=st.session_state["boundary_gdf"],
                         extra_figures=st.session_state["report_figures"] if use_basket else None,
@@ -3576,6 +3616,7 @@ elif step == "6. Word & HTML Report":
                         "html": res_q["html"].read_bytes() if res_q["html"] else None,
                         "zip": res_q["zip"].read_bytes() if res_q["zip"] else None,
                         "n_figures": len(res_q["figures"]),
+                        "n_tables": len(res_q["tables"]),
                         "findings": res_q["key_findings"],
                     }
                 except Exception as exc:
@@ -3585,7 +3626,10 @@ elif step == "6. Word & HTML Report":
                         st.code(traceback.format_exc())
             pack = st.session_state.get("one_plan_pack")
             if pack:
-                st.success(f"Report built with {pack['n_figures']} figures.")
+                st.success(
+                    f"Report built with {pack['n_figures']} figures and "
+                    f"{pack.get('n_tables', 0)} tables."
+                )
                 for line in pack["findings"]:
                     st.markdown(f"- {line}")
                 slug = stp.plots.slugify(rep_title)

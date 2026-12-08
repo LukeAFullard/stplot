@@ -43,6 +43,8 @@ def built(bundle, cfg, tmp_path_factory) -> dict:
         author="Science team",
         discharge_df=bundle["discharge_df"],
         extra_tables=[{"title": "Extra", "caption": "An extra table.", "df": df.head(3)}],
+        abstract="A short abstract.",
+        text={"conclusions": "Water quality is mixed."},
         progress=msgs.append,
         config=cfg,
     )
@@ -56,7 +58,8 @@ def test_outputs_written(built) -> None:
     assert "ranking.png" in names and "site_map.png" in names
     assert any(n.startswith("fmu/") for n in names)
     assert len(names) == len(built["figures"])
-    assert built["msgs"][0] == "Drawing regional figures"
+    assert built["msgs"][0] == "Summarising the data"
+    assert "Drawing regional figures" in built["msgs"]
 
 
 def test_word_report_text(built) -> None:
@@ -71,15 +74,70 @@ def test_word_report_text(built) -> None:
     for line in built["key_findings"]:
         assert line in text
     assert "Summary tables" in text
+    assert "A short abstract." in text and "Water quality is mixed." in text
+    assert "[Methods: overview" in text  # text not given stays a placeholder
+    assert "stplot-table" not in text
+    assert "Table 1:" in text and "Appendix A: Monitoring Sites" in text
 
 
 def test_site_groups_and_findings(built) -> None:
     figs = {p.name for p in built["figures"]}
     # The demo has river RepSite + Impact, lake, estuary and beach sites and discharges.
-    assert {"pass_fail_bar.png", "rivers_impact.png", "lakes.png", "lakes_coastal.png"} <= figs
-    assert "discharge_card.png" in figs
+    for name in (
+        "network_map.png",
+        "data_status.png",
+        "domain_overview.png",
+        "ranking.png",
+        "site_map.png",
+        "lakes.png",
+        "lakes_matrix.png",
+        "estuaries.png",
+        "coastal.png",
+        "rivers.png",
+        "rivers_fmu.png",
+        "rivers_ranking.png",
+        "discharge_card.png",
+    ):
+        assert name in figs, name
     assert built["key_findings"][0].endswith("(2020-2025).")
     assert any("FMU had the highest" in f for f in built["key_findings"])
+    # Each FMU chapter: criteria met, plus SoE / impact site matrices.
+    entry = next(e for e in built["fmus"] if e.get("impact_figs"))
+    assert entry["bar_fig"].exists() and entry["soe_figs"][0]["image_fig"].exists()
+
+
+def test_tables(built) -> None:
+    t = built["tables"]
+    for key in ("headline", "network", "sites_by_fmu", "appendix_sites", "appendix_results"):
+        assert key in t and not t[key].empty, key
+    assert t["headline"]["Water body"].iloc[-1] == "All sites"
+    bodies = set(t["network"]["Water body"])
+    assert {"River SoE", "River impact", "Lake", "Estuary", "Coastal"} <= bodies
+    net = t["network"].set_index("Water body")
+    assert (net[["Final", "Interim", "Insufficient"]].sum(axis=1) <= net["Results"]).all()
+    assert t["sites_by_fmu"]["FMU"].iloc[-1] == "Total"
+    assert set(t["appendix_results"]["Result"]) <= {
+        "Met",
+        "Not met",
+        "No result",
+        "Met (not counted)",
+        "Not met (not counted)",
+    }
+
+
+def test_appendix_results_optional(bundle, cfg, tmp_path) -> None:
+    res = stp.reporting.build_one_plan_report(
+        bundle["state_df"],
+        tmp_path,
+        appendix_results=False,
+        max_sites_per_figure=2,
+        html=False,
+        figures_zip=False,
+        config=cfg,
+    )
+    assert "appendix_results" not in res["tables"]
+    parts = [e for e in res["fmus"] if len(e.get("soe_figs", [])) > 1]
+    assert parts and "(part 1 of" in parts[0]["soe_figs"][0]["caption"]
 
 
 def test_site_types_and_period(bundle, cfg, tmp_path) -> None:
@@ -93,7 +151,7 @@ def test_site_types_and_period(bundle, cfg, tmp_path) -> None:
         config=cfg,
     )
     figs = {p.name for p in res["figures"]}
-    assert "lakes.png" not in figs and "lakes_coastal.png" not in figs
+    assert "lakes.png" not in figs and "coastal.png" not in figs and "rivers.png" in figs
     assert res["html"] is None and res["zip"] is None
     assert "(2015-2020)" in res["key_findings"][0]
     with pytest.raises(ValueError, match="no results for period"):

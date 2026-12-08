@@ -980,6 +980,33 @@ PLOT_SPECS: dict[str, PlotSpec] = {
         ),
         extra_params={"label_sites": False},
     ),
+    "site_network_map": PlotSpec(
+        name="site_network_map",
+        label="Monitoring Network Map (Sites by Water Body)",
+        category="Maps",
+        backend="matplotlib",
+        description=(
+            "One dot per site coloured by water body (River SoE, River impact, Lake, Estuary,"
+            " Coastal) on NZTM coordinates; optional FMU boundary."
+        ),
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("x_col", "x", "X (easting) column", optional=False),
+            ColumnParam("y_col", "y", "Y (northing) column", optional=False),
+        ),
+    ),
+    "discharge_pair_matrix": PlotSpec(
+        name="discharge_pair_matrix",
+        label="Above vs Below Discharges (Site Pairs)",
+        category="Discharges",
+        backend="matplotlib",
+        description=(
+            "River sites paired upstream (u/s) and downstream (d/s) of each discharge from"
+            " their names: ▲ above and ▼ below for each criterion, shaded where a criterion"
+            " met above is not met below. One period at a time."
+        ),
+        extra_params={"max_criteria": 12},
+    ),
     "criteria_failure_ranking_plotly": PlotSpec(
         name="criteria_failure_ranking_plotly",
         label="Criteria Most Often Not Met (Interactive)",
@@ -1117,6 +1144,9 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
     "select_site_types": "Sidebar — Site types (River / Lake / Estuary / Beach) for charts",
     "select_results": "Check data — Results to include in % met (statuses, flow-limited results)",
+    "assign_water_body": "Report — River SoE / River impact / Lake / Estuary / Coastal groups",
+    "find_discharge_site_pairs": "Report & Discharges — Sites above / below each discharge",
+    "pair_discharge_sites": "Report — Above / below discharge table and appendix D",
 }
 
 REPORTING_REGISTRY: dict[str, str] = {
@@ -1130,6 +1160,7 @@ REPORTING_REGISTRY: dict[str, str] = {
     "CaptionTracker": "Step 6 — Sequential Figure/Table caption numbering",
     "generate_figure_caption": "Step 4 & 6 — Auto-generate data-driven figure captions",
     "export_excel_report_pack": "Step 5 — Download every basket table as a multi-sheet Excel pack",
+    "add_report_table": "Report — Tables inside the One Plan report sections and appendices",
 }
 
 PLOT_HELPERS_REGISTRY: dict[str, str] = {
@@ -1169,6 +1200,8 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
         "result_status": "Helper used by select_results (status after the flow rule).",
         "site_type_filter": "Decorator adding site_types= to the One Plan plots and tables.",
+        "WATER_BODIES": "Constant: water-body names written by assign_water_body.",
+        "PAIR_EFFECTS": "Constant: above / below outcome names of pair_discharge_sites.",
     },
     "plots": {
         "FMU_FIGURES": "Constant: figure names drawn by export_one_plan_fmu_figures.",
@@ -1192,6 +1225,7 @@ RECOMMENDED: dict[str, list[str]] = {
         "pass_fail_bar",
         "site_compliance_map_plotly",
         "discharge_effect_chart",
+        "discharge_pair_matrix",
         "summary_stats_range_plot",
     ],
     "npsfm_lawa": [

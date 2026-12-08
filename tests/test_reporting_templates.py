@@ -219,88 +219,81 @@ def test_one_plan_report_template_end_to_end(tmp_path: Path) -> None:
     tbl = build_fmu_vs_region_table(
         op_df, fmu="Manawatū", category_col="PassFail", order=["Pass", "Fail"]
     )
-
+    figs = {
+        f"{k}_fig": dummy_png
+        for k in (
+            "network_map",
+            "data_status",
+            "domain_overview",
+            "ranking",
+            "lakes",
+            "lakes_matrix",
+            "rivers",
+            "stp_matrix",
+        )
+    }
     out_docx = render_docx_report(
         tpl_path,
         tmp_path / "one_plan_report.docx",
         context={
             "report_title": "Horizons One Plan Compliance Report",
-            "subtitle": "Schedule E Water Quality Target Assessment",
             "region_name": "Manawatū-Whanganui",
             "reporting_period": "2021–2025",
-            "domains_covered": "Rivers (RepSite/Impact), Lakes, Estuaries, Coastal, Discharges",
             "author": "Freshwater Science & Policy",
-            "executive_summary": "Regional One Plan compliance reached 71% across all valid sites.",
-            "key_findings": [
-                "Representative (SoE) sites met targets at 76% of site-attributes.",
-                "Impact sites downstream of discharges met targets at 54%.",
-            ],
-            "regional_overview_intro": "Compliance results across all Schedule E domains.",
-            "rivers_commentary": "Nitrate and ammoniacal-N show >85% compliance; E. coli lags.",
-            "lakes_coastal_commentary": "Coastal bathing beaches achieved 84% compliance.",
-            "discharges_commentary": "Consented discharges show steady compliance gains.",
-            "fmu_section_intro": "FMU and Water Management Subzone (WMS) breakdowns follow.",
-            "data_sufficiency_notes": (
-                "92% of site-attributes had nOK='OK'; 8% insufficient flow/data."
-            ),
-            "kpi_caption": "Figure 1: Regional compliance KPIs.",
-            "domain_strip_caption": "Figure 2: Multi-domain compliance strip.",
-            "donuts_caption": "Figure 3: Attribute Pass/Fail donuts.",
-            "pass_fail_bar_caption": "Figure 4: Pass/Fail stacked bar.",
-            "bullet_scorecard_caption": "Figure 5: Bullet scorecard vs targets.",
-            "regional_map_caption": "Figure 6: Regional compliance map.",
-            "lakes_coastal_caption": "Figure 7: Lakes & coastal compliance.",
-            "discharge_card_caption": "Figure 8: Discharge compliance card.",
+            "abstract": "This report assesses One Plan targets.",
+            "key_findings": ["Representative (SoE) sites met targets at 76%."],
+            "methods_network": "Sites were chosen to represent each subzone.",
+            "headline_table": pd.DataFrame({"Water body": ["Lake"], "Sites": [3]}),
+            "headline_caption": "Table 1: Headline results.",
+            "network_table": {"df": tbl, "caption": "Inline caption"},
+            "lakes_caption": "Figure 5: Lakes.",
             "fmus": [
                 {
                     "name": "Manawatū",
-                    "summary": "Manawatū FMU compliance across 14 subzones.",
-                    "overview_fig": dummy_png,
-                    "overview_caption": "Manawatū Pass/Fail Heatmap.",
-                    "domain_notes": "Upper Manawatū passes DRP; lower Ōroua fails E. coli.",
-                    "subzones": [
-                        {
-                            "subzone": "Mana_1a (Upper Manawatū)",
-                            "site_group": "RepSite (SoE)",
-                            "pct_pass": "84%",
-                            "status": "Pass",
-                        },
-                        {
-                            "subzone": "Mana_11a (Lower Ōroua)",
-                            "site_group": "Impact",
-                            "pct_pass": "52%",
-                            "status": "Fail",
-                        },
-                    ],
+                    "summary": "Manawatū FMU compliance summary.",
+                    "card_fig": dummy_png,
+                    "card_caption": "Card.",
+                    "soe_figs": [{"image_fig": dummy_png, "caption": "SoE matrix."}],
                 }
             ],
+            "appendix_qa_table": pd.DataFrame({"Issue": ["x"], "Rows": [2]}),
+            **figs,
         },
-        figures={
-            "kpi_fig": dummy_png,
-            "domain_strip_fig": dummy_png,
-            "donuts_fig": dummy_png,
-            "pass_fail_bar_fig": dummy_png,
-            "bullet_scorecard_fig": dummy_png,
-            "regional_map_fig": dummy_png,
-            "lakes_coastal_fig": dummy_png,
-            "discharge_card_fig": dummy_png,
-        },
-        tables=[
-            {
-                "df": tbl,
-                "caption": "Table A1: Manawatū vs Whole Region One Plan Compliance",
-                "palette_key": "one_plan_report",
-            }
-        ],
         config="horizons_one_plan",
     )
 
     assert out_docx.exists() and out_docx.stat().st_size > 10_000
     doc = Document(str(out_docx))
     full_text = "\n".join(p.text for p in doc.paragraphs)
-    assert "Manawatū FMU" in full_text
-    assert "Representative (SoE) sites met targets" in full_text
-    assert len(doc.inline_shapes) >= 8
+    for heading in (
+        "Abstract",
+        "Executive Summary",
+        "1. Methods",
+        "2. Data Summary",
+        "3. Regional Results",
+        "4. Lakes",
+        "5. Estuaries",
+        "6. Coastal and Beach Sites",
+        "7. Rivers",
+        "7.1 Manawatū FMU",
+        "7.1.1 State of Environment (SoE) Sites",
+        "8. Above and Below Discharges",
+        "9. Conclusions",
+        "Appendix A: Monitoring Sites",
+        "Appendix F: Data Checks",
+    ):
+        assert heading in full_text, heading
+    # Text given fills its slot; text not given leaves a bracketed note.
+    assert "This report assesses One Plan targets." in full_text
+    assert "Sites were chosen to represent each subzone." in full_text
+    assert "[One Plan Schedule E targets" in full_text
+    assert "Representative (SoE) sites met targets at 76%." in full_text
+    # No SoE / impact sub-section without content; tables replace their markers.
+    assert "7.1.2 Impact Sites" not in full_text
+    assert "stplot-table" not in full_text
+    assert "Table 1: Headline results." in full_text and "Inline caption" in full_text
+    assert len(doc.tables) >= 5  # cover tables + 3 placed tables
+    assert len(doc.inline_shapes) == len(figs) + 2
 
     # Keep unused-import lint clean by referencing imported helpers in a quick sanity check
     assert all(

@@ -123,6 +123,87 @@ def add_styled_table(
     return word_table
 
 
+def add_report_table(
+    doc: Any,
+    table: pd.DataFrame,
+    *,
+    caption: str | None = None,
+    header_hex: str = "#1b365d",
+    font_size: float = 8.5,
+    index: bool = False,
+) -> Any:
+    """Append a plain report table (shaded header row, small text) to a Word document.
+
+    Lighter than :func:`add_styled_table` (no per-cell colours), so long appendix tables
+    stay quick to write.
+
+    Args:
+        doc: ``python-docx`` Document to add to.
+        table: Rows to write; missing values are left blank, floats get up to 3 decimals.
+        caption: Optional bold caption paragraph above the table.
+        header_hex: Header row fill colour.
+        font_size: Body text size in points.
+        index: Also write the DataFrame index as the first column.
+
+    Returns:
+        The created ``python-docx`` ``Table``.
+    """
+    import contextlib
+
+    _, xml_helpers, _, rgb_color = _import_docx()
+    from docx.shared import Pt
+
+    data = table.reset_index() if index else table
+    if caption:
+        run = doc.add_paragraph().add_run(caption)
+        run.bold = True
+        run.font.size = Pt(9.5)
+
+    def _txt(v: Any) -> str:
+        if v is None or (not isinstance(v, str) and pd.isna(v)):
+            return ""
+        if isinstance(v, float):
+            return f"{v:,.3f}".rstrip("0").rstrip(".") if abs(v) < 1e6 else f"{v:,.0f}"
+        return str(v)
+
+    word_table = doc.add_table(rows=1, cols=len(data.columns))
+    with contextlib.suppress(Exception):  # style missing from a custom template
+        word_table.style = "Table Grid"
+    r, g, b = _contrast_rgb(header_hex)
+    for cell, name in zip(word_table.rows[0].cells, data.columns, strict=True):
+        cell.text = str(name)
+        _set_cell_shading(cell, header_hex, xml_helpers)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.size = Pt(font_size)
+            run.font.color.rgb = rgb_color(r, g, b)
+    for values in data.itertuples(index=False, name=None):
+        cells = word_table.add_row().cells
+        for cell, v in zip(cells, values, strict=True):
+            cell.text = _txt(v)
+            for run in cell.paragraphs[0].runs:
+                run.font.size = Pt(font_size)
+    return word_table
+
+
+def _place_tables(document_cls: Any, path: Path, pending: dict[str, dict[str, Any]]) -> None:
+    """Swap each table marker paragraph in the saved report for its table."""
+    doc = document_cls(str(path))
+    for para in list(doc.paragraphs):
+        spec = pending.get(para.text.strip())
+        if spec is None:
+            continue
+        table = add_report_table(doc, spec["df"], index=spec.get("index", False))
+        para._p.addnext(table._tbl)
+        if spec.get("caption"):
+            cap = doc.add_paragraph()
+            run = cap.add_run(str(spec["caption"]))
+            run.bold = True
+            para._p.addnext(cap._p)
+        para._p.getparent().remove(para._p)
+    doc.save(str(path))
+
+
 def render_docx_report(
     template_path: str | Path,
     output_path: str | Path,
@@ -144,7 +225,10 @@ def render_docx_report(
     Args:
         template_path: Path to the input ``.docx`` template file.
         output_path: Destination path for the rendered ``.docx`` report.
-        context: Dictionary of template variables (strings, numbers, lists, etc.).
+        context: Dictionary of template variables (strings, numbers, lists, etc.). A
+            ``pandas.DataFrame`` (or ``{"df": ..., "caption": ...}``) under a key ending
+            in ``_table`` is written as a table where the template has ``{{ key }}`` alone
+            in a paragraph (see :func:`add_report_table`).
         figures: Mapping of ``{placeholder_name: image_file_path}`` inserted as inline images.
         figure_widths_mm: Optional per-figure width overrides in millimetres.
         default_figure_width_mm: Default inline image width in millimetres (default ``155.0``).
@@ -195,6 +279,20 @@ def render_docx_report(
 
     render_ctx: dict[str, Any] = _resolve_inline_images(dict(context or {}))
 
+    # Tables placed inside the template: a DataFrame (or {"df": ..., "caption": ...})
+    # under a key ending in "_table", used as {{ key }} alone in a paragraph. The
+    # paragraph renders as a marker that is swapped for the table after rendering.
+    pending: dict[str, dict[str, Any]] = {}
+    for key, val in list(render_ctx.items()):
+        if not str(key).endswith("_table"):
+            continue
+        spec = val if isinstance(val, dict) else {"df": val}
+        if not isinstance(spec.get("df"), pd.DataFrame):
+            continue
+        marker = f"[[stplot-table:{key}]]"
+        pending[marker] = spec
+        render_ctx[key] = marker
+
     for key, img_path in (figures or {}).items():
         img_file = Path(img_path)
         if not img_file.exists():
@@ -204,6 +302,8 @@ def render_docx_report(
 
     tpl.render(render_ctx, autoescape=True)
     tpl.save(str(out_path))
+    if pending:
+        _place_tables(Document, out_path, pending)
 
     if tables:
         cfg = ensure_config(config)

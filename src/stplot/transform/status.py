@@ -441,6 +441,64 @@ def select_site_types(
     return out
 
 
+WATER_BODIES = ("River SoE", "River impact", "Lake", "Estuary", "Coastal")
+
+
+def assign_water_body(
+    df: pd.DataFrame,
+    *,
+    site_type_col: str | None = None,
+    site_status_col: str | None = None,
+    out_col: str | None = None,
+    impact_values: list[str] | tuple[str, ...] = ("Impact",),
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Add a water-body column for reporting: River SoE, River impact, Lake, Estuary or
+    Coastal.
+
+    River sites are split by ``site_status_col`` (``impact_values`` → "River impact",
+    anything else, e.g. One Plan ``RepSite``, → "River SoE"). Beach and coastal sites
+    become "Coastal"; other site types keep their (``config.labels``) name. Without a
+    site-type column every row is treated as a river site.
+
+    Columns (config keys): ``site_type_col`` (``"site_type"``), ``site_status_col``
+    (``"site_status"``, optional); ``out_col`` defaults to ``config.columns["water_body"]``,
+    else ``"Water body"``.
+
+    Returns:
+        Copy of ``df`` with the water-body column.
+    """
+    from stplot.config import resolve_label
+
+    cfg = ensure_config(config)
+    t_col = site_type_col or cfg.columns.get("site_type", "")
+    s_col = site_status_col or cfg.columns.get("site_status", "")
+    out = out_col or cfg.columns.get("water_body") or "Water body"
+    if site_type_col and site_type_col not in df.columns:
+        raise ValueError(
+            f"assign_water_body: site_type_col {site_type_col!r} is not in the data "
+            f"(columns: {list(df.columns)[:12]})."
+        )
+    work = df.copy()
+    if t_col in work.columns:
+        types = work[t_col].map(lambda v: "" if pd.isna(v) else " ".join(str(v).split()))
+    else:
+        types = pd.Series("River", index=work.index)
+    lower = types.str.lower()
+    impact = {str(v).strip().lower() for v in impact_values}
+    if s_col in work.columns:
+        is_impact = work[s_col].astype(str).str.strip().str.lower().isin(impact)
+    else:
+        is_impact = pd.Series(False, index=work.index)
+    labels = {t: resolve_label(t, cfg) for t in types.unique() if t}
+    body = types.map(lambda t: labels.get(t, t) or "Unknown")
+    body = body.mask(lower.isin({"beach", "coastal"}), "Coastal")
+    body = body.mask((lower == "river") & is_impact, "River impact")
+    body = body.mask((lower == "river") & ~is_impact, "River SoE")
+    work[out] = body.to_numpy()
+    return work
+
+
 def _split_levels(
     df: pd.DataFrame,
     split_by: str,

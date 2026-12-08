@@ -13,9 +13,11 @@
    choose which results count towards % met. Optional data-preparation tools sit below.
 4. **Explore**: charts and maps, picked from a gallery with previews ("Recommended" lists the
    most useful for the assessment), and summary tables.
-5. **Report**: in One Plan mode, **Build One Plan report** writes the Word report, the HTML
-   pack and a ZIP of every figure in one click; or build a report from your own basket of
-   charts; and batch export.
+5. **Report**: in One Plan mode, **Build One Plan report** writes the Word report (headings
+   and placeholders for your text, with every standard figure and table: data summary,
+   regional, lakes, estuaries, coastal, rivers by FMU with SoE and impact sites, above /
+   below discharges, appendices), the HTML pack and a ZIP of every figure in one click; or
+   build a report from your own basket of charts; and batch export.
 
 **Site types** in the sidebar (River / Lake / Estuary / Beach) limit every chart, table and
 report; each chart can narrow them further. **River sites** picks SoE (RepSite) and impact

@@ -36,6 +36,11 @@ columns:
   flow_ok: "FlowOK"
   below_passes: "BelowPasses"
   inequality: "Inequality"
+  # Statistic each criterion is tested on (mean, median, max, percentile ...)
+  stat_type: "Type"
+  # Column written by stplot.transform.assign_water_body (River SoE / River impact /
+  # Lake / Estuary / Coastal) for the One Plan report.
+  water_body: "Water body"
   n_samples: "n_samples"
   n_required: "nRequired"
   n_years: "n_years"
@@ -104,6 +109,12 @@ category_orders:
     - "Lake"
     - "Estuary"
     - "Beach"
+  water_body:
+    - "River SoE"
+    - "River impact"
+    - "Lake"
+    - "Estuary"
+    - "Coastal"
 
 palettes:
   state_bands:
@@ -119,6 +130,13 @@ palettes:
   site_status:
     RepSite: "#22303c"
     Impact: "#c9822b"
+  # Water bodies in the One Plan report (stplot.transform.assign_water_body).
+  water_body:
+    River SoE: "#22303c"
+    River impact: "#c9822b"
+    Lake: "#2a9d8f"
+    Estuary: "#7b6fb0"
+    Coastal: "#009ec2"
   one_plan_report:
     Pass: "#009ec2"
     Fail: "#263742"

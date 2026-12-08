@@ -9,6 +9,7 @@ from stplot.reporting.templates import (
     create_one_plan_report_template,
 )
 from stplot.reporting.word import (
+    add_report_table,
     add_styled_table,
     create_starter_docx_template,
     render_docx_report,
@@ -17,6 +18,7 @@ from stplot.reporting.word import (
 __all__ = [
     "build_one_plan_report",
     "CaptionTracker",
+    "add_report_table",
     "add_styled_table",
     "build_html_companion",
     "create_npsfm_report_template",

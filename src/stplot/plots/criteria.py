@@ -474,3 +474,158 @@ def discharge_effect_chart(
 
 
 __all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart"]
+
+
+def discharge_pair_matrix(
+    df: pd.DataFrame,
+    *,
+    pairs: pd.DataFrame | None = None,
+    criteria: list[str] | None = None,
+    max_criteria: int = 12,
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Each discharge's upstream and downstream site side by side for every criterion.
+
+    Rows are discharges (e.g. "PNCC STP (Manawatu)"), columns criteria. Each cell holds
+    ▲ for the site above the discharge and ▼ for the site below, coloured met / not met;
+    hollow markers are results that are not counted (Interim, by default), and cells
+    where only the downstream site fails are shaded. Sites are paired by name with
+    :func:`stplot.transform.pair_discharge_sites` (or pass ``pairs``); ``df`` may also
+    be its output. Filter to one period first.
+
+    Required columns (config keys): as :func:`stplot.transform.pair_discharge_sites`.
+
+    Args:
+        criteria: Criterion codes or labels to show (default: the ``max_criteria`` measured
+            at the most pairs).
+        palette: ``{"Met": colour, "Not met": colour}`` (default ``state_bands`` Pass /
+            Fail).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    from stplot.transform.pairing import pair_discharge_sites
+
+    cfg = ensure_config(config)
+    need = {"Discharge", "Label", "Upstream", "Downstream", "Effect", "Criterion"}
+    paired = (
+        df
+        if need <= set(df.columns)
+        else pair_discharge_sites(
+            df,
+            pairs=pairs,
+            count_statuses=count_statuses,
+            flow_limited=flow_limited,
+            config=cfg,
+        )
+    )
+    if paired.empty:
+        raise ValueError(
+            "discharge_pair_matrix: no sites above and below the same discharge were found "
+            "(names like 'River at u/s X STP' / 'River at d/s X STP', or pass pairs=)."
+        )
+    paired = paired.copy()
+    paired["Label"] = paired["Label"].map(lambda v: resolve_label(str(v), cfg))
+    if criteria is not None:
+        want = {str(c) for c in criteria}
+        paired = paired[paired["Criterion"].astype(str).isin(want) | paired["Label"].isin(want)]
+        if paired.empty:
+            raise ValueError(f"discharge_pair_matrix: none of {list(criteria)} found.")
+        cols = [c for c in dict.fromkeys(paired["Label"])]
+    else:
+        measured = paired[paired["Effect"] != "Not compared"]
+        counts = (measured if not measured.empty else paired)["Label"].value_counts()
+        cols = counts.index[:max_criteria].tolist()
+        paired = paired[paired["Label"].isin(cols)]
+    rivers = paired.get("River", pd.Series("", index=paired.index)).fillna("").astype(str)
+    paired["RowLabel"] = [
+        f"{d} ({r})" if r and r.lower() not in str(d).lower() else str(d)
+        for d, r in zip(paired["Discharge"], rivers, strict=True)
+    ]
+    rows = list(dict.fromkeys(paired.sort_values(["RowLabel"])["RowLabel"]))
+    pass_c, fail_c = _pass_fail_colors(cfg)
+    pal = {"Met": pass_c, "Not met": fail_c, **(palette or {})}
+    shade = cfg.theme.grid_color
+
+    n_r, n_c = len(rows), len(cols)
+    size = figsize or (max(6.5, 2.8 + 0.62 * n_c), max(3.0, 1.6 + 0.36 * n_r))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        ri = {r: i for i, r in enumerate(rows)}
+        ci = {c: j for j, c in enumerate(cols)}
+        for rec in paired.itertuples():
+            y, x = ri[rec.RowLabel], ci[rec.Label]
+            if rec.Effect == "Not met below only":
+                ax.add_patch(
+                    plt.Rectangle(
+                        (x - 0.45, y - 0.45), 0.9, 0.9, color=fail_c, alpha=0.16, lw=0, zorder=1
+                    )
+                )
+            for dx, marker, side in ((-0.17, "^", rec.Upstream), (0.17, "v", rec.Downstream)):
+                if side in pal:
+                    ax.scatter(x + dx, y, marker=marker, s=70, color=pal[side], zorder=3)
+                elif side == "Not counted":
+                    ax.scatter(
+                        x + dx,
+                        y,
+                        marker=marker,
+                        s=70,
+                        facecolor="none",
+                        edgecolor=cfg.theme.caption_color,
+                        linewidth=1.1,
+                        zorder=3,
+                    )
+        ax.set_xlim(-0.6, n_c - 0.4)
+        ax.set_ylim(n_r - 0.5, -0.5)
+        ax.set_xticks(range(n_c))
+        ax.set_xticklabels(cols, rotation=40, ha="right")
+        ax.set_yticks(range(n_r))
+        ax.set_yticklabels(rows)
+        ax.set_xticks(np.arange(-0.5, n_c, 1), minor=True)
+        ax.set_yticks(np.arange(-0.5, n_r, 1), minor=True)
+        ax.grid(which="minor", color=shade, linewidth=0.8)
+        ax.grid(which="major", visible=False)
+        ax.tick_params(which="both", length=0)
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+        handles = [
+            Line2D([], [], marker="^", ls="", color=cfg.theme.text_color, label="Above (u/s)"),
+            Line2D([], [], marker="v", ls="", color=cfg.theme.text_color, label="Below (d/s)"),
+            Line2D([], [], marker="s", ls="", color=pass_c, label="Met"),
+            Line2D([], [], marker="s", ls="", color=fail_c, label="Not met"),
+            Line2D(
+                [],
+                [],
+                marker="s",
+                ls="",
+                markerfacecolor="none",
+                markeredgecolor=cfg.theme.caption_color,
+                label="Not counted",
+            ),
+            plt.Rectangle((0, 0), 1, 1, color=fail_c, alpha=0.16, label="Not met below only"),
+        ]
+        ax.legend(
+            handles=handles,
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.0),
+            ncol=6,
+            frameon=False,
+            fontsize=cfg.theme.legend_size,
+        )
+        ax.set_title(
+            title or "Sites above and below discharges",
+            pad=34,
+            fontsize=cfg.theme.title_size,
+            fontweight=cfg.theme.title_weight,
+            color=cfg.theme.text_color,
+        )
+    return fig, ax

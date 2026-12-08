@@ -380,8 +380,10 @@ def test_one_plan_report_rivers_together() -> None:
     assert not _errors(at), _errors(at)
     pack = at.session_state["one_plan_pack"]
     names = zipfile.ZipFile(io.BytesIO(pack["zip"])).namelist()
-    assert any(n.endswith("pass_fail_bar.png") for n in names)
-    assert not any(n.endswith("rivers_impact.png") for n in names)
+    assert "rivers.png" in names
+    # Together: one site matrix list per FMU instead of SoE / impact sub-sections.
+    assert any(n.endswith("_site_matrix_1.png") for n in names)
+    assert not any(n.endswith("_impact_matrix_1.png") for n in names)
 
 
 def test_match_sites_to_fmu_boundary() -> None:
@@ -425,6 +427,10 @@ def test_one_click_one_plan_report() -> None:
     assert pack["docx"][:2] == b"PK" and pack["zip"][:2] == b"PK"
     assert b"<html" in pack["html"][:2000].lower()
     assert pack["n_figures"] >= 10 and pack["findings"]
+    assert pack["n_tables"] >= 5
+    names = zipfile.ZipFile(io.BytesIO(pack["zip"])).namelist()
+    assert {"network_map.png", "rivers.png", "lakes.png", "stp_matrix.png"} <= set(names)
+    assert any(n.endswith("_impact_matrix_1.png") for n in names)
 
 
 def test_settings_page_applies_plain_controls() -> None:
