@@ -22,8 +22,10 @@ def build_plotly_template(config: str | Path | Config | None = None) -> dict[str
     """
     cfg = ensure_config(config)
     t = cfg.theme
+    extra: dict[str, Any] = {"colorway": list(t.color_cycle)} if t.color_cycle else {}
     return {
         "layout": {
+            **extra,
             "font": {
                 "family": t.font_family,
                 "size": t.label_size,

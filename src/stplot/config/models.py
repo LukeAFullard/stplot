@@ -38,15 +38,72 @@ class ThemeConfig:
     map_sea_color: str = "#e6eef2"
     map_coast_color: str = "#8c969e"
     map_region_color: str = "#b9c0c6"
+    # Colours for categories without a palette entry (matplotlib colour cycle; empty =
+    # matplotlib's default cycle).
+    color_cycle: list[str] = field(default_factory=list)
+    # Extra non-colour cues for met / not met (a cross on not-met dots and markers,
+    # hatching on not-met map ring segments) so results never rely on colour alone.
+    pattern_cues: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ThemeConfig:
         """Build a ThemeConfig from a plain dictionary."""
         kwargs = dict(data)
+        if kwargs.get("color_cycle") is not None:
+            kwargs["color_cycle"] = [str(c) for c in kwargs["color_cycle"]]
         if "default_figsize" in kwargs and kwargs["default_figsize"] is not None:
             figsize = kwargs["default_figsize"]
             kwargs["default_figsize"] = (float(figsize[0]), float(figsize[1]))
         return cls(**kwargs)
+
+
+@dataclass
+class DocumentConfig:
+    """Word (``.docx``) and HTML report styling: fonts, text sizes (pt), colours and the
+    standard table treatment. Used by :mod:`stplot.reporting`."""
+
+    font_family: str = "Calibri"
+    title_size: float = 24.0
+    heading1_size: float = 16.0
+    heading2_size: float = 13.0
+    heading3_size: float = 12.0
+    intro_size: float = 12.0
+    body_size: float = 10.5
+    caption_size: float = 9.0
+    header_footer_size: float = 8.5
+    text_color: str = "#1e2a38"
+    heading_color: str = "#1b365d"
+    caption_color: str = "#4a5a68"
+    # Cover: "banner" (coloured title block) or "plain" (logo, title, purpose, period).
+    cover_style: str = "banner"
+    cover_color: str = "#1b365d"
+    # Logo image placed unchanged on the cover (empty = no logo).
+    logo_path: str = ""
+    logo_width_mm: float = 55.0
+    page_numbers: bool = True
+    # Width figures are placed at; report figures are drawn at this width so their text
+    # prints at its set size.
+    figure_width_mm: float = 155.0
+    caption_align: str = "center"
+    # Tables: optional title row, header row, banded body rows, thin borders.
+    table_title_row: bool = False
+    table_title_fill: str = "#1b365d"
+    table_title_text: str = "#ffffff"
+    table_title_size: float = 10.0
+    table_header_fill: str = "#1b365d"
+    table_header_text: str = "#ffffff"
+    table_header_size: float = 8.5
+    table_body_size: float = 8.5
+    table_band_fill: str = ""
+    table_border_color: str = "#bfbfbf"
+    table_border_pt: float = 0.5
+    table_header_height_cm: float = 0.0
+    table_row_height_cm: float = 0.0
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DocumentConfig:
+        """Build a DocumentConfig from a plain dictionary."""
+        return cls(**data)
 
 
 @dataclass
@@ -99,6 +156,7 @@ class Config:
     # {"longitudinal_profile_plot": ["River"]}. Used by stplot.transform.select_site_types.
     chart_site_types: dict[str, list[str]] = field(default_factory=dict)
     theme: ThemeConfig = field(default_factory=ThemeConfig)
+    document: DocumentConfig = field(default_factory=DocumentConfig)
     export: ExportConfig = field(default_factory=ExportConfig)
 
     @classmethod
@@ -140,6 +198,7 @@ class Config:
                 for k, v in (data.get("chart_site_types") or {}).items()
             },
             theme=ThemeConfig.from_dict(data.get("theme", {})),
+            document=DocumentConfig.from_dict(data.get("document") or {}),
             export=ExportConfig.from_dict(data.get("export", {})),
         )
 
@@ -148,7 +207,7 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
     """Merge an override config dict onto a base config dict.
 
     - ``columns``, ``spatial_sources``, ``labels``, ``indicator_directions``,
-      ``figure_sizes``, ``theme``, and ``export`` merge key-by-key so unspecified
+      ``figure_sizes``, ``theme``, ``document`` and ``export`` merge key-by-key so unspecified
       keys are inherited.
     - ``palettes`` and ``category_orders`` merge at the named-palette/order level, replacing
       an individual palette or category order completely when specified in ``override``.
@@ -199,6 +258,7 @@ def merge_config_dicts(base: dict[str, Any], override: dict[str, Any]) -> dict[s
             **(override.get("chart_site_types") or {}),
         },
         "theme": {**base.get("theme", {}), **override.get("theme", {})},
+        "document": {**(base.get("document") or {}), **(override.get("document") or {})},
         "export": {**base.get("export", {}), **override.get("export", {})},
     }
     return merged

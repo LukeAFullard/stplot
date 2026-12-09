@@ -785,15 +785,19 @@ def _ring(
     x: float,
     y: float,
     r: float,
-    parts: list[tuple[float, str]],
+    parts: list[tuple[float, str] | tuple[float, str, str | None]],
     *,
     width: float,
     edge: str,
     z: int = 4,
 ) -> None:
-    total = sum(v for v, _ in parts)
+    """Ring of wedges; each part is ``(value, colour)`` or ``(value, colour, hatch)``
+    (the hatch is drawn in ``edge``)."""
+    total = sum(p[0] for p in parts)
     start = 90.0
-    for v, c in parts:
+    for part in parts:
+        v, c = part[0], part[1]
+        hatch = part[2] if len(part) > 2 else None
         if v <= 0:
             continue
         sweep = 360.0 * v / total
@@ -807,6 +811,7 @@ def _ring(
                 facecolor=c,
                 edgecolor=edge,
                 linewidth=0.5,
+                hatch=hatch,
                 zorder=z,
             )
         )
@@ -833,6 +838,7 @@ def site_compliance_map(
     ax: Axes | None = None,
     count_statuses: list[str] | tuple[str, ...] | str | None = None,
     flow_limited: str | None = None,
+    pattern_cues: bool | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Map of sites drawn as rings split into criteria met / not met (counted results,
@@ -861,6 +867,8 @@ def site_compliance_map(
         label_sites: Write each site name next to its ring.
         count_statuses: Statuses counted (default ``config.result_filter``, else Final).
         flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
+        pattern_cues: Hatch the not-met part of each ring as well as colouring it
+            (default ``config.theme.pattern_cues``).
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -891,6 +899,7 @@ def site_compliance_map(
     gdf = _load_boundary(boundary, cfg)
     colors = _colors(cfg)
     t = cfg.theme
+    fail_hatch = "////" if (t.pattern_cues if pattern_cues is None else pattern_cues) else None
     size = figsize or _figsize(cfg, "site_compliance_map", (7.5, 8.5))
     with mpl_theme(cfg):
         if ax is None:
@@ -934,7 +943,10 @@ def site_compliance_map(
                     x,
                     y,
                     r,
-                    [(row["n_met"], colors["pass"]), (row["n_failed"], colors["fail"])],
+                    [
+                        (row["n_met"], colors["pass"]),
+                        (row["n_failed"], colors["fail"], fail_hatch),
+                    ],
                     width=0.45 * r,
                     edge=t.background_color,
                 )
@@ -977,7 +989,12 @@ def site_compliance_map(
             sp.set_visible(False)
         handles = [
             Patch(color=colors["pass"], label=f"Criteria met ({lbl})"),
-            Patch(color=colors["fail"], label=f"Criteria not met ({lbl})"),
+            Patch(
+                facecolor=colors["fail"],
+                edgecolor=t.background_color if fail_hatch else colors["fail"],
+                hatch=fail_hatch,
+                label=f"Criteria not met ({lbl})",
+            ),
             Line2D(
                 [],
                 [],

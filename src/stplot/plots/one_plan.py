@@ -538,6 +538,7 @@ def compliance_dot_matrix(
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
     flow_limited: str | None = None,
+    pattern_cues: bool | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Plot a Site × Indicator compliance dot matrix encoding Pass/Fail and Final/Interim.
@@ -559,6 +560,9 @@ def compliance_dot_matrix(
     letters instead, pass ``pass_values`` (e.g. ``["A", "B"]``): those count as Pass and
     every other non-missing value as Fail. Otherwise a ``ValueError`` is raised rather
     than silently drawing every result as Fail.
+
+    ``pattern_cues`` (default ``config.theme.pattern_cues``) adds a cross to every Fail
+    dot, so results never depend on colour alone.
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -584,6 +588,7 @@ def compliance_dot_matrix(
     )
     pass_color = resolved_palette.get("Pass", "#009ec2")
     fail_color = resolved_palette.get("Fail", "#263742")
+    cues = cfg.theme.pattern_cues if pattern_cues is None else bool(pattern_cues)
 
     work = df.copy()
     pass_set = {str(v).strip().lower() for v in pass_values} if pass_values is not None else None
@@ -706,6 +711,16 @@ def compliance_dot_matrix(
                     linewidths=1.0,
                     zorder=4,
                 )
+            if cues and not is_pass:  # a cross as well as the colour (not colour alone)
+                ax.scatter(
+                    ind_to_x[i_val],
+                    site_to_y[s_val],
+                    s=marker_size * 0.42,
+                    marker="x",
+                    c=fail_color if is_interim else cfg.theme.background_color,
+                    linewidths=2.0,
+                    zorder=5,
+                )
 
         ax.set_xticks(range(len(indicators)))
         ax.set_xticklabels(indicators, rotation=270, ha="center", va="top")
@@ -806,8 +821,28 @@ def compliance_dot_matrix(
                     markersize=12,
                 )
             )
+        labels = [h.get_label() for h in handles]
+        if cues:  # draw the cross on the not-met legend keys too
+            from matplotlib.legend_handler import HandlerTuple
+
+            def _crossed(h: Line2D) -> tuple[Line2D, Line2D]:
+                hollow = h.get_markerfacecolor() != h.get_markeredgecolor()
+                cross = Line2D(
+                    [0],
+                    [0],
+                    marker="x",
+                    color="w",
+                    markeredgecolor=fail_color if hollow else cfg.theme.background_color,
+                    markeredgewidth=2.0,
+                    markersize=7,
+                )
+                return (h, cross)
+
+            handles = [_crossed(h) if h.get_label().startswith("Fail") else h for h in handles]
         ax.legend(
             handles=handles,
+            labels=labels,
+            handler_map={tuple: HandlerTuple(ndivide=1)} if cues else None,
             loc="upper left",
             bbox_to_anchor=(-0.48, -0.08),
             frameon=False,

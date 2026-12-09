@@ -85,6 +85,26 @@ def _crosstab_sites(
     return tab.reset_index()
 
 
+def _fit_print_width(fig: Any, width_in: float) -> None:
+    """Resize a figure wider than its printed width to that width (same shape), so its
+    text prints at the theme's sizes instead of being shrunk when placed in Word."""
+    import contextlib
+
+    w, h = fig.get_size_inches()
+    if width_in <= 0 or w <= width_in * 1.02:
+        return
+    fig.set_size_inches(width_in, h * width_in / w)
+    axes = fig.get_axes()
+    if (
+        fig.get_layout_engine() is None
+        and axes
+        and all(getattr(a, "get_subplotspec", lambda: None)() is not None for a in axes)
+    ):
+        with contextlib.suppress(Exception), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fig.tight_layout()
+
+
 def build_one_plan_report(
     df: pd.DataFrame,
     output_dir: str | Path,
@@ -249,6 +269,7 @@ def build_one_plan_report(
     w_prev = _status(prev) if not prev.empty else None
     basis = describe_result_selection(count_statuses, flow_limited, cfg, df=df)
 
+    print_w_in = float(cfg.document.figure_width_mm) / 25.4
     tracker = CaptionTracker()
     figures: list[Path] = []
     tables: dict[str, pd.DataFrame] = {}
@@ -274,6 +295,7 @@ def build_one_plan_report(
             warnings.warn(f"build_one_plan_report: {slot} skipped ({exc}).", stacklevel=3)
             return None
         fig = res[0] if isinstance(res, tuple) else res
+        _fit_print_width(fig, print_w_in)
         path = fig_dir / (file or f"{slot}.png")
         path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(path, dpi=int(cfg.export.dpi), bbox_inches="tight")
@@ -901,6 +923,16 @@ def build_one_plan_report(
             "fmus": fmus,
         }
     )
+    logo = str(cfg.document.logo_path or "").strip()
+    if logo:
+        if Path(logo).is_file():
+            context["cover_logo_fig"] = Path(logo)
+        else:
+            warnings.warn(
+                f"build_one_plan_report: logo file {logo!r} (document.logo_path) not found; "
+                "the cover is left without a logo.",
+                stacklevel=2,
+            )
     for key, value in (text or {}).items():
         if value:
             context[key] = value
@@ -912,7 +944,13 @@ def build_one_plan_report(
         if template is not None
         else create_one_plan_report_template(out / "_template.docx", config=cfg)
     )
-    render_docx_report(tpl, docx_path, context=context, config=cfg)
+    render_docx_report(
+        tpl,
+        docx_path,
+        context=context,
+        figure_widths_mm={"cover_logo_fig": float(cfg.document.logo_width_mm)},
+        config=cfg,
+    )
     if extra_figures or extra_tables:
         import docx
 

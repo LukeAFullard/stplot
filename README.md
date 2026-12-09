@@ -215,6 +215,27 @@ Tables go inside the template sections: any DataFrame under a context key ending
 `_table` is written where the template has `{{ key }}` alone in a paragraph
 (`render_docx_report`, `add_report_table`).
 
+### Document styles and brand (`document`, `theme`)
+Word and HTML reports take their look from the `document:` section; charts from `theme:`.
+The `horizons_one_plan` preset follows the Horizons document design guidelines; the other
+presets stay neutral.
+
+| Setting | What it sets | `horizons_one_plan` |
+|---|---|---|
+| `document.font_family`, `*_size` | Word styles Normal, Title, Subtitle, Heading 1–3, Caption (built-in styles, so the navigation pane, contents and accessibility checker work); left-aligned body, widow / orphan control, headings kept with their text | Calibri; title 42, H1 24, H2 18, H3 14, body 12, caption 9 pt |
+| `document.text_color`, `heading_color`, `caption_color` | Text colours (all ≥ 4.5:1 on white) | Black, Slate `#243746` |
+| `document.cover_style`, `logo_path`, `logo_width_mm` | `"banner"` or `"plain"` cover; the logo file is placed unchanged at the top | Plain; set `logo_path` to the official stacked logo |
+| `document.page_numbers` | Page number in the footer | On |
+| `document.figure_width_mm`, `caption_align` | Width figures are placed at (report figures are resized to it, so their text prints at its set size); caption alignment. Pictures get their caption as alt text | 160 mm, left |
+| `document.table_*` | `add_report_table` and tables in report sections: optional title row (the caption), header row, banded body rows, border colour and width, row heights. Header rows repeat on each page; numbers are right-aligned | Title `#444444` / white 14 pt, header `#CCCCCC` / black 12 pt, body 10 pt banded `#EEEEEE`, 0.25 pt `#444444` borders, rows 1.0 / 0.7 cm |
+| `theme.font_family` | Chart font list; Matplotlib uses the first one installed (`stplot.theme.font_stack`) | Calibri, Carlito, Arial, Liberation Sans |
+| `theme.color_cycle` | Colours for series without a palette (Matplotlib and Plotly) | Slate, Teal, Moss, Blue, Purple, Green, Black |
+| `theme.pattern_cues` | A second cue besides colour: crosses on not-met dots (`compliance_dot_matrix`) and triangles (`discharge_pair_matrix`), hatching on not-met ring segments (`site_compliance_map`); each also takes `pattern_cues=` | On |
+
+The Horizons palettes use Teal `#007DA5` for criteria met and Red `#CE202F` for not met
+(the guidelines keep red, amber and orange for warnings), and brand colours for water bodies
+and site status.
+
 ### Current FMU names from a boundary layer
 When the FMU names in a results file are out of date (e.g. "East Coast" for what is now
 Puketoi ki Tai), take them from an FMU boundary layer (shapefile, GeoPackage, GeoJSON, web
@@ -334,7 +355,8 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 
 ### Word & HTML Report Assembly (`stplot.reporting`)
 - `create_npsfm_report_template(...)` & `create_one_plan_report_template(...)` — Production A4 Word (`.docx`) templates. The One Plan template follows the report layout above (abstract, executive summary, methods, data summary, regional, lakes, estuaries, coastal, rivers by FMU with SoE / impact sub-sections, above / below discharges, conclusions, appendices A–F).
-- `render_docx_report(...)`, `add_styled_table(...)` & `add_report_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures, tables inside template sections (`*_table` keys) and color-coded tables at the end.
+- `render_docx_report(...)`, `add_styled_table(...)` & `add_report_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures (with their captions as alt text), tables inside template sections (`*_table` keys) and color-coded tables at the end.
+- `apply_document_styles(doc, config)` — Set Word's built-in text styles from `config.document` (used by every template).
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
 - `export_excel_report_pack(...)` — Multi-sheet Excel workbook: a README sheet (title, notes, config summary) then one formatted sheet per table (requires `stplot[excel]`).
 - `build_one_plan_report(df, out_dir, ...)` — One call for a One Plan report (see "One Plan report layout"): draws every figure and table, drafts key findings, and writes the Word report, the HTML companion and a ZIP of the figures; returns the tables too.

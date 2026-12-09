@@ -153,8 +153,13 @@ def build_html_companion(
         raise ValueError("build_html_companion: 'sections' cannot be empty.")
 
     cfg = ensure_config(config)
+    d = cfg.document
     accent = cfg.theme.accent_color
-    text_col = cfg.theme.text_color
+    text_col = d.text_color
+    fonts = [f.strip() for f in f"{d.font_family},{cfg.theme.font_family}".split(",")]
+    font_css = ", ".join(f'"{f}"' if " " in f else f for f in dict.fromkeys(x for x in fonts if x))
+    th_bg, th_fg = d.table_header_fill, d.table_header_text
+    band = d.table_band_fill or "#fafbfd"
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -221,18 +226,20 @@ def build_html_companion(
   :root {{
     --accent: {accent};
     --text: {text_col};
-    --muted: #5b6875;
+    --muted: {d.caption_color};
+    --heading: {d.heading_color};
+    --cover: {d.cover_color};
     --bg: #f4f6f9;
     --card: #ffffff;
     --border: #dce3ec;
   }}
   * {{ box-sizing: border-box; }}
   body {{
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    margin: 0; font-family: {font_css}, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--bg); color: var(--text); line-height: 1.5;
   }}
   .hero {{
-    background: linear-gradient(135deg, #162b44 0%, var(--accent) 100%);
+    background: linear-gradient(135deg, var(--cover) 0%, var(--accent) 100%);
     color: #fff; padding: 28px 32px 24px;
   }}
   .hero h1 {{ margin: 0 0 6px; font-size: 1.75rem; letter-spacing: -0.01em; }}
@@ -267,24 +274,24 @@ def build_html_companion(
   .tab-btn.active {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
   .tab-panel {{ display: none; }}
   .tab-panel.active {{ display: block; }}
-  .sec-title {{ margin: 0 0 8px; font-size: 1.35rem; }}
+  .sec-title {{ margin: 0 0 8px; font-size: 1.35rem; color: var(--heading); }}
   .sec-summary {{ margin: 0 0 18px; color: var(--muted); }}
   .card {{
     background: var(--card); border: 1px solid var(--border); border-radius: 12px;
     padding: 18px 20px; margin-bottom: 18px; box-shadow: 0 1px 4px rgba(15,23,42,0.04);
   }}
-  .card-title {{ margin: 0 0 12px; font-size: 1.05rem; }}
+  .card-title {{ margin: 0 0 12px; font-size: 1.05rem; color: var(--heading); }}
   .card-caption {{ margin: 10px 0 0; font-size: 0.86rem; color: var(--muted); font-style: italic; }}
   .img-wrap img {{ max-width: 100%; height: auto; display: block; margin: 0 auto; border-radius: 6px; }}
   .embed-frame {{ width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }}
   .table-wrap {{ overflow-x: auto; }}
   .data-table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; }}
   .data-table th {{
-    background: #f1f5f9; text-align: left; padding: 9px 12px; border-bottom: 2px solid var(--border);
-    font-weight: 700;
+    background: {th_bg}; color: {th_fg}; text-align: left; padding: 9px 12px;
+    border-bottom: 2px solid var(--border); font-weight: 700;
   }}
   .data-table td {{ padding: 8px 12px; border-bottom: 1px solid #edf2f7; }}
-  .data-table tr:nth-child(even) td {{ background: #fafbfd; }}
+  .data-table tr:nth-child(even) td {{ background: {band}; }}
   .callout {{
     border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; border-left: 4px solid var(--accent);
     background: #eef7fb;

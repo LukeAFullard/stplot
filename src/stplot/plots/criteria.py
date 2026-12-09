@@ -488,6 +488,7 @@ def discharge_pair_matrix(
     ax: Axes | None = None,
     count_statuses: list[str] | tuple[str, ...] | str | None = None,
     flow_limited: str | None = None,
+    pattern_cues: bool | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
     """Each discharge's upstream and downstream site side by side for every criterion.
@@ -506,6 +507,8 @@ def discharge_pair_matrix(
             at the most pairs).
         palette: ``{"Met": colour, "Not met": colour}`` (default ``state_bands`` Pass /
             Fail).
+        pattern_cues: Mark not-met triangles with a cross as well as their colour
+            (default ``config.theme.pattern_cues``).
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -552,6 +555,8 @@ def discharge_pair_matrix(
     pass_c, fail_c = _pass_fail_colors(cfg)
     pal = {"Met": pass_c, "Not met": fail_c, **(palette or {})}
     shade = cfg.theme.grid_color
+    cues = cfg.theme.pattern_cues if pattern_cues is None else bool(pattern_cues)
+    m_size = 95 if cues else 70
 
     n_r, n_c = len(rows), len(cols)
     size = figsize or (max(6.5, 2.8 + 0.62 * n_c), max(3.0, 1.6 + 0.36 * n_r))
@@ -572,13 +577,23 @@ def discharge_pair_matrix(
                 )
             for dx, marker, side in ((-0.17, "^", rec.Upstream), (0.17, "v", rec.Downstream)):
                 if side in pal:
-                    ax.scatter(x + dx, y, marker=marker, s=70, color=pal[side], zorder=3)
+                    ax.scatter(x + dx, y, marker=marker, s=m_size, color=pal[side], zorder=3)
+                    if cues and side == "Not met":
+                        ax.scatter(
+                            x + dx,
+                            y + (0.04 if marker == "^" else -0.04),
+                            marker="x",
+                            s=m_size * 0.22,
+                            c=cfg.theme.background_color,
+                            linewidths=1.3,
+                            zorder=4,
+                        )
                 elif side == "Not counted":
                     ax.scatter(
                         x + dx,
                         y,
                         marker=marker,
-                        s=70,
+                        s=m_size,
                         facecolor="none",
                         edgecolor=cfg.theme.caption_color,
                         linewidth=1.1,
@@ -601,7 +616,16 @@ def discharge_pair_matrix(
             Line2D([], [], marker="^", ls="", color=cfg.theme.text_color, label="Above (u/s)"),
             Line2D([], [], marker="v", ls="", color=cfg.theme.text_color, label="Below (d/s)"),
             Line2D([], [], marker="s", ls="", color=pass_c, label="Met"),
-            Line2D([], [], marker="s", ls="", color=fail_c, label="Not met"),
+            (
+                (
+                    Line2D([], [], marker="s", ls="", color=fail_c, ms=8),
+                    Line2D(
+                        [], [], marker="x", ls="", mec=cfg.theme.background_color, ms=5, mew=1.3
+                    ),
+                )
+                if cues
+                else Line2D([], [], marker="s", ls="", color=fail_c, label="Not met")
+            ),
             Line2D(
                 [],
                 [],
@@ -613,8 +637,20 @@ def discharge_pair_matrix(
             ),
             plt.Rectangle((0, 0), 1, 1, color=fail_c, alpha=0.16, label="Not met below only"),
         ]
+        from matplotlib.legend_handler import HandlerTuple
+
+        labels = [
+            "Above (u/s)",
+            "Below (d/s)",
+            "Met",
+            "Not met",
+            "Not counted",
+            "Not met below only",
+        ]
         ax.legend(
             handles=handles,
+            labels=labels,
+            handler_map={tuple: HandlerTuple(ndivide=1)},
             loc="lower center",
             bbox_to_anchor=(0.5, 1.0),
             ncol=6,

@@ -11,6 +11,7 @@ from stplot.reporting.templates import (
 from stplot.reporting.word import (
     add_report_table,
     add_styled_table,
+    apply_document_styles,
     create_starter_docx_template,
     render_docx_report,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "CaptionTracker",
     "add_report_table",
     "add_styled_table",
+    "apply_document_styles",
     "build_html_companion",
     "create_npsfm_report_template",
     "create_one_plan_report_template",

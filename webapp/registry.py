@@ -1209,6 +1209,9 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "add_map_background": "Drawn automatically by the static maps (Settings: map background).",
         "nz_regions": "Helper: names of the regions in the bundled NZ map background.",
     },
+    "reporting": {
+        "apply_document_styles": "Applied automatically to the Word report templates.",
+    },
 }
 
 

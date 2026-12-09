@@ -4,6 +4,7 @@ from stplot.config.loader import ensure_config, list_presets, load_config
 from stplot.config.models import (
     DEFAULT_COLUMN_LABELS,
     Config,
+    DocumentConfig,
     ExportConfig,
     ThemeConfig,
     column_display_label,
@@ -20,6 +21,7 @@ from stplot.config.models import (
 __all__ = [
     "DEFAULT_COLUMN_LABELS",
     "Config",
+    "DocumentConfig",
     "ExportConfig",
     "ThemeConfig",
     "column_display_label",

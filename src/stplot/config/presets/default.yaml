@@ -196,6 +196,46 @@ theme:
   map_sea_color: "#e6eef2"
   map_coast_color: "#8c969e"
   map_region_color: "#b9c0c6"
+  # Colours for categories without a palette (empty = matplotlib's default cycle).
+  color_cycle: []
+  # Extra non-colour cues for met / not met (crosses on not-met dots, hatched ring
+  # segments). Turn on so results never rely on colour alone.
+  pattern_cues: false
+
+# Word / HTML reports (stplot.reporting). Sizes in points.
+document:
+  font_family: "Calibri"
+  title_size: 24
+  heading1_size: 16
+  heading2_size: 13
+  heading3_size: 12
+  intro_size: 12
+  body_size: 10.5
+  caption_size: 9
+  header_footer_size: 8.5
+  text_color: "#1e2a38"
+  heading_color: "#1b365d"
+  caption_color: "#4a5a68"
+  cover_style: "banner"   # or "plain" (logo, title, purpose, period)
+  cover_color: "#1b365d"
+  logo_path: ""           # logo image placed unchanged on the cover
+  logo_width_mm: 55
+  page_numbers: true
+  figure_width_mm: 155    # report figures are drawn at this width
+  caption_align: "center" # or "left"
+  table_title_row: false  # caption as a shaded first row instead of a line above
+  table_title_fill: "#1b365d"
+  table_title_text: "#ffffff"
+  table_title_size: 10
+  table_header_fill: "#1b365d"
+  table_header_text: "#ffffff"
+  table_header_size: 8.5
+  table_body_size: 8.5
+  table_band_fill: ""     # alternate body rows (empty = none)
+  table_border_color: "#bfbfbf"
+  table_border_pt: 0.5
+  table_header_height_cm: 0
+  table_row_height_cm: 0
 
 labels:
   DRP: "Dissolved Reactive Phosphorus"

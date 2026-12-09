@@ -117,30 +117,33 @@ category_orders:
     - "Coastal"
 
 palettes:
+  # Horizons brand colours (Brand Guidelines 2025). Met = Teal, not met = Red: both carry
+  # white labels at WCAG AA contrast (4.7:1 and 5.4:1). Amber, orange and red are kept
+  # for warnings / status, never decoration.
   state_bands:
-    Pass: "#2e8b57"
-    Fail: "#d95f59"
-    Insufficient data: "#bdbdbd"
-    Insufficient FLOW data: "#d9d9d9"
+    Pass: "#007DA5"
+    Fail: "#CE202F"
+    Insufficient data: "#BFBFBF"
+    Insufficient FLOW data: "#D9D9D9"
   data_status:
-    Final: "#22303c"
-    Interim: "#8fa3b3"
-    Insufficient: "#e0e5e9"
+    Final: "#243746"
+    Interim: "#00A7CF"
+    Insufficient: "#D9D9D9"
   # River SoE (RepSite) vs Impact sites when charts show them side by side (split_by=).
   site_status:
-    RepSite: "#22303c"
-    Impact: "#c9822b"
+    RepSite: "#243746"
+    Impact: "#007DA5"
   # Water bodies in the One Plan report (stplot.transform.assign_water_body).
   water_body:
-    River SoE: "#22303c"
-    River impact: "#c9822b"
-    Lake: "#2a9d8f"
-    Estuary: "#7b6fb0"
-    Coastal: "#009ec2"
+    River SoE: "#243746"
+    River impact: "#007DA5"
+    Lake: "#4A9462"
+    Estuary: "#7A2982"
+    Coastal: "#00A7CF"
   one_plan_report:
-    Pass: "#009ec2"
-    Fail: "#263742"
-    Insufficient data: "#bdbdbd"
+    Pass: "#007DA5"
+    Fail: "#CE202F"
+    Insufficient data: "#BFBFBF"
 
 labels:
   # VarName codes without a default label
@@ -205,14 +208,59 @@ spatial_sources:
   horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=4326&f=geojson"
 
 theme:
+  # Calibri (Horizons brand), then metric-compatible Carlito, Arial and fallbacks; the
+  # first installed font is used. All support macrons (ā ē ī ō ū).
+  font_family: "Calibri, Carlito, Arial, Liberation Sans, DejaVu Sans"
   background_color: "#ffffff"
   axes_facecolor: "#ffffff"
-  grid_color: "#e6eaee"
+  grid_color: "#e6e6e6"
   grid_width: 0.8
-  text_color: "#22303c"
-  caption_color: "#4a5a68"
-  spine_color: "#c5cfd6"
-  accent_color: "#009ec2"
+  text_color: "#243746"
+  caption_color: "#4d4d4d"
+  spine_color: "#bfbfbf"
+  accent_color: "#007DA5"
   title_weight: "bold"
+  # Brand order for categories without a palette (no warning colours).
+  color_cycle: ["#243746", "#007DA5", "#4A9462", "#00A7CF", "#7A2982", "#72BF44", "#000000"]
+  # Never rely on colour alone: crosses on not-met dots, hatching on not-met ring segments.
+  pattern_cues: true
   # Footnote added by stplot.plots.add_source_note (and the web app)
   source_note: "Source: Horizons Regional Council One Plan state assessment."
+
+# Word / HTML reports (Horizons Brand Guidelines 2025: document design).
+document:
+  font_family: "Calibri"
+  title_size: 42
+  heading1_size: 24
+  heading2_size: 18
+  heading3_size: 14
+  intro_size: 14
+  body_size: 12
+  caption_size: 9
+  header_footer_size: 9
+  text_color: "#000000"
+  heading_color: "#243746"
+  caption_color: "#404040"
+  # Simple cover: logo, title, purpose, reporting period. Set logo_path to the official
+  # stacked logo file from the Communications team (placed unchanged).
+  cover_style: "plain"
+  cover_color: "#243746"
+  logo_path: ""
+  logo_width_mm: 55
+  page_numbers: true
+  figure_width_mm: 160
+  caption_align: "left"
+  # Standard table treatment: title row, grey header row, banded body rows
+  table_title_row: true
+  table_title_fill: "#444444"
+  table_title_text: "#ffffff"
+  table_title_size: 14
+  table_header_fill: "#CCCCCC"
+  table_header_text: "#000000"
+  table_header_size: 12
+  table_body_size: 10
+  table_band_fill: "#EEEEEE"
+  table_border_color: "#444444"
+  table_border_pt: 0.25
+  table_header_height_cm: 1.0
+  table_row_height_cm: 0.7

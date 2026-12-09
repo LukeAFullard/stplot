@@ -76,6 +76,8 @@ def add_styled_table(
         Created ``python-docx`` ``Table`` object.
     """
     _, xml_helpers, _, rgb_color = _import_docx()
+    from docx.shared import Pt
+
     cfg = ensure_config(config)
     resolved_palette = resolve_palette(palette, cfg, palette_key)
 
@@ -87,6 +89,11 @@ def add_styled_table(
     n_rows = len(table) + 1
     n_cols = len(table.columns) + 1
     word_table = doc.add_table(rows=n_rows, cols=n_cols)
+    d = cfg.document
+    _table_borders(word_table, d.table_border_color, d.table_border_pt)
+    _row_format(word_table.rows[0], height_cm=d.table_header_height_cm, header=True)
+    for row in word_table.rows[1:]:
+        _row_format(row, height_cm=d.table_row_height_cm)
 
     # Header row
     corner_label = index_name if index_name is not None else (str(table.index.name or ""))
@@ -120,7 +127,162 @@ def add_styled_table(
             for run in cell.paragraphs[0].runs:
                 run.font.color.rgb = rgb_color(r, g, b)
 
+    for r_idx, row in enumerate(word_table.rows):
+        size = Pt(d.table_header_size if r_idx == 0 else d.table_body_size)
+        for cell in row.cells:
+            for run in cell.paragraphs[0].runs:
+                run.font.size = size
     return word_table
+
+
+def _rgb(hex_color: str) -> Any:
+    from docx.shared import RGBColor
+
+    h = str(hex_color).lstrip("#")
+    if len(h) != 6:
+        return RGBColor(0, 0, 0)
+    return RGBColor(int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _first_font(family: str) -> str:
+    """First font of a comma-separated list; Word substitutes its own fallback."""
+    return str(family).split(",")[0].strip().strip("'\"") or "Calibri"
+
+
+def _set_style_font(style: Any, name: str) -> None:
+    """Set a style's font everywhere Word looks (theme font attributes win otherwise)."""
+    from docx.oxml.ns import qn
+
+    style.font.name = name
+    rfonts = style.element.get_or_add_rPr().get_or_add_rFonts()
+    for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+        rfonts.attrib.pop(qn(attr), None)
+    for attr in ("w:ascii", "w:hAnsi", "w:eastAsia", "w:cs"):
+        rfonts.set(qn(attr), name)
+
+
+def apply_document_styles(doc: Any, config: str | Path | Config | None = None) -> None:
+    """Set the built-in Word styles (Normal, Title, Subtitle, Heading 1-3, Caption) from
+    ``config.document``: font, sizes and colours. Body text is left-aligned with widow /
+    orphan control, and headings stay with the text that follows.
+
+    Using the built-in styles (rather than formatting each run) keeps the Word navigation
+    pane, table of contents and accessibility checker working.
+
+    Args:
+        doc: Open ``python-docx`` Document.
+        config: Config object, preset name, or path to a YAML/TOML config.
+    """
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    d = ensure_config(config).document
+    font = _first_font(d.font_family)
+    spec = {
+        "Normal": (d.body_size, False, d.text_color),
+        "Title": (d.title_size, True, d.heading_color),
+        "Subtitle": (d.intro_size, False, d.heading_color),
+        "Heading 1": (d.heading1_size, True, d.heading_color),
+        "Heading 2": (d.heading2_size, True, d.heading_color),
+        "Heading 3": (d.heading3_size, True, d.heading_color),
+        "Caption": (d.caption_size, False, d.caption_color),
+        "List Bullet": (d.body_size, False, d.text_color),
+    }
+    names = {s.name for s in doc.styles}
+    for name, (size, bold, color) in spec.items():
+        if name not in names:
+            continue
+        style = doc.styles[name]
+        _set_style_font(style, font)
+        style.font.size = Pt(size)
+        style.font.bold = bold
+        style.font.italic = False
+        style.font.color.rgb = _rgb(color)
+        pf = style.paragraph_format
+        pf.widow_control = True
+        if name.startswith("Heading") or name == "Title":
+            pf.keep_with_next = True
+            pf.alignment = WD_ALIGN_PARAGRAPH.LEFT
+        if name == "Caption":
+            pf.alignment = (
+                WD_ALIGN_PARAGRAPH.LEFT
+                if str(d.caption_align).lower() == "left"
+                else WD_ALIGN_PARAGRAPH.CENTER
+            )
+            pf.space_after = Pt(10)
+    if "Normal" in names:
+        doc.styles["Normal"].paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+
+
+def _table_borders(word_table: Any, color: str, width_pt: float) -> None:
+    """Single-line borders on every edge and inside line of a table."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    tbl_pr = word_table._tbl.tblPr
+    for old in tbl_pr.findall(qn("w:tblBorders")):
+        tbl_pr.remove(old)
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{edge}")
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), str(max(2, round(float(width_pt) * 8))))  # eighths of a point
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), str(color).lstrip("#").upper())
+        borders.append(el)
+    tbl_pr.append(borders)
+
+
+def _row_format(row: Any, *, height_cm: float = 0.0, header: bool = False) -> None:
+    """Minimum row height, and repeat the row at the top of each page when ``header``."""
+    from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_ROW_HEIGHT_RULE
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm
+
+    if height_cm and height_cm > 0:
+        row.height = Cm(height_cm)
+        row.height_rule = WD_ROW_HEIGHT_RULE.AT_LEAST
+        for cell in row.cells:
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+    if header:
+        tr_pr = row._tr.get_or_add_trPr()
+        el = OxmlElement("w:tblHeader")
+        el.set(qn("w:val"), "true")
+        tr_pr.append(el)
+    # Keep rows whole across page breaks.
+    tr_pr = row._tr.get_or_add_trPr()
+    if tr_pr.find(qn("w:cantSplit")) is None:
+        tr_pr.append(OxmlElement("w:cantSplit"))
+
+
+def _write_cell(
+    cell: Any,
+    text: str,
+    *,
+    size: float,
+    bold: bool = False,
+    color: str | None = None,
+    fill: str | None = None,
+    align_right: bool = False,
+    xml_helpers: tuple[Any, Any] | None = None,
+) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt
+
+    cell.text = text
+    para = cell.paragraphs[0]
+    para.paragraph_format.space_before = Pt(0)
+    para.paragraph_format.space_after = Pt(0)
+    if align_right:
+        para.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    for run in para.runs:
+        run.bold = bold
+        run.font.size = Pt(size)
+        if color:
+            run.font.color.rgb = _rgb(color)
+    if fill and xml_helpers is not None:
+        _set_cell_shading(cell, fill, xml_helpers)
 
 
 def add_report_table(
@@ -128,36 +290,56 @@ def add_report_table(
     table: pd.DataFrame,
     *,
     caption: str | None = None,
-    header_hex: str = "#1b365d",
-    font_size: float = 8.5,
+    header_hex: str | None = None,
+    font_size: float | None = None,
     index: bool = False,
+    title_row: bool | None = None,
+    config: str | Path | Config | None = None,
 ) -> Any:
-    """Append a plain report table (shaded header row, small text) to a Word document.
+    """Append a report table styled from ``config.document`` to a Word document.
 
-    Lighter than :func:`add_styled_table` (no per-cell colours), so long appendix tables
-    stay quick to write.
+    Header row (fill, text colour and size from ``table_header_*``), body rows at
+    ``table_body_size`` with optional banding (``table_band_fill``), thin borders
+    (``table_border_color`` / ``table_border_pt``) and minimum row heights. Header rows
+    repeat on every page, rows are not split across pages, and numeric columns are
+    right-aligned. Lighter than :func:`add_styled_table` (no per-cell colours), so long
+    appendix tables stay quick to write.
 
     Args:
         doc: ``python-docx`` Document to add to.
         table: Rows to write; missing values are left blank, floats get up to 3 decimals.
-        caption: Optional bold caption paragraph above the table.
-        header_hex: Header row fill colour.
-        font_size: Body text size in points.
+        caption: Optional table title: a shaded first row when ``title_row`` (default
+            ``document.table_title_row``), otherwise a bold paragraph above the table.
+        header_hex: Header row fill colour (default ``document.table_header_fill``).
+        font_size: Body text size in points (default ``document.table_body_size``).
         index: Also write the DataFrame index as the first column.
+        title_row: Override ``document.table_title_row``.
+        config: Config object, preset name, or path to a YAML/TOML config.
 
     Returns:
         The created ``python-docx`` ``Table``.
     """
     import contextlib
 
-    _, xml_helpers, _, rgb_color = _import_docx()
     from docx.shared import Pt
 
+    _, xml_helpers, _, _ = _import_docx()
+    d = ensure_config(config).document
+    header_fill = header_hex or d.table_header_fill
+    header_text = (
+        d.table_header_text
+        if header_hex is None
+        else "#{:02x}{:02x}{:02x}".format(*_contrast_rgb(header_hex))
+    )
+    body_size = float(font_size if font_size is not None else d.table_body_size)
+    header_size = float(font_size if font_size is not None else d.table_header_size)
+    use_title_row = d.table_title_row if title_row is None else bool(title_row)
+
     data = table.reset_index() if index else table
-    if caption:
+    if caption and not use_title_row:
         run = doc.add_paragraph().add_run(caption)
         run.bold = True
-        run.font.size = Pt(9.5)
+        run.font.size = Pt(max(body_size, d.caption_size))
 
     def _txt(v: Any) -> str:
         if v is None or (not isinstance(v, str) and pd.isna(v)):
@@ -166,41 +348,99 @@ def add_report_table(
             return f"{v:,.3f}".rstrip("0").rstrip(".") if abs(v) < 1e6 else f"{v:,.0f}"
         return str(v)
 
-    word_table = doc.add_table(rows=1, cols=len(data.columns))
+    numeric = [
+        pd.api.types.is_numeric_dtype(data[c]) and not pd.api.types.is_bool_dtype(data[c])
+        for c in data.columns
+    ]
+    n_cols = len(data.columns)
+    word_table = doc.add_table(rows=0, cols=n_cols)
     with contextlib.suppress(Exception):  # style missing from a custom template
         word_table.style = "Table Grid"
-    r, g, b = _contrast_rgb(header_hex)
-    for cell, name in zip(word_table.rows[0].cells, data.columns, strict=True):
-        cell.text = str(name)
-        _set_cell_shading(cell, header_hex, xml_helpers)
-        for run in cell.paragraphs[0].runs:
-            run.bold = True
-            run.font.size = Pt(font_size)
-            run.font.color.rgb = rgb_color(r, g, b)
-    for values in data.itertuples(index=False, name=None):
-        cells = word_table.add_row().cells
-        for cell, v in zip(cells, values, strict=True):
-            cell.text = _txt(v)
-            for run in cell.paragraphs[0].runs:
-                run.font.size = Pt(font_size)
+    _table_borders(word_table, d.table_border_color, d.table_border_pt)
+
+    if caption and use_title_row:
+        row = word_table.add_row()
+        cell = row.cells[0].merge(row.cells[-1]) if n_cols > 1 else row.cells[0]
+        _write_cell(
+            cell,
+            str(caption),
+            size=d.table_title_size,
+            bold=True,
+            color=d.table_title_text,
+            fill=d.table_title_fill,
+            xml_helpers=xml_helpers,
+        )
+        _row_format(row, height_cm=d.table_header_height_cm, header=True)
+
+    row = word_table.add_row()
+    for cell, name, num in zip(row.cells, data.columns, numeric, strict=True):
+        _write_cell(
+            cell,
+            str(name),
+            size=header_size,
+            bold=True,
+            color=header_text,
+            fill=header_fill,
+            align_right=num,
+            xml_helpers=xml_helpers,
+        )
+    _row_format(row, height_cm=d.table_header_height_cm, header=True)
+
+    for i, values in enumerate(data.itertuples(index=False, name=None)):
+        row = word_table.add_row()
+        band = d.table_band_fill if (d.table_band_fill and i % 2 == 1) else None
+        for cell, v, num in zip(row.cells, values, numeric, strict=True):
+            _write_cell(
+                cell, _txt(v), size=body_size, fill=band, align_right=num, xml_helpers=xml_helpers
+            )
+        _row_format(row, height_cm=d.table_row_height_cm)
     return word_table
 
 
-def _place_tables(document_cls: Any, path: Path, pending: dict[str, dict[str, Any]]) -> None:
-    """Swap each table marker paragraph in the saved report for its table."""
+def _set_alt_text(doc: Any) -> None:
+    """Give each picture the text of the caption under it as alt text (screen readers)."""
+    from docx.oxml.ns import qn
+
+    paras = doc.paragraphs
+    for i, para in enumerate(paras):
+        props = para._p.findall(".//" + qn("wp:docPr"))
+        if not props:
+            continue
+        caption = paras[i + 1].text.strip() if i + 1 < len(paras) else ""
+        for pr in props:
+            if caption and not pr.get("descr"):
+                pr.set("descr", caption)
+
+
+def _finish_document(
+    document_cls: Any,
+    path: Path,
+    pending: dict[str, dict[str, Any]],
+    cfg: Config,
+) -> None:
+    """Swap table marker paragraphs for tables and add figure alt text."""
     doc = document_cls(str(path))
     for para in list(doc.paragraphs):
         spec = pending.get(para.text.strip())
         if spec is None:
             continue
-        table = add_report_table(doc, spec["df"], index=spec.get("index", False))
+        caption = spec.get("caption")
+        title_row = cfg.document.table_title_row and bool(caption)
+        table = add_report_table(
+            doc,
+            spec["df"],
+            index=spec.get("index", False),
+            caption=str(caption) if title_row else None,
+            config=cfg,
+        )
         para._p.addnext(table._tbl)
-        if spec.get("caption"):
+        if caption and not title_row:
             cap = doc.add_paragraph()
-            run = cap.add_run(str(spec["caption"]))
+            run = cap.add_run(str(caption))
             run.bold = True
             para._p.addnext(cap._p)
         para._p.getparent().remove(para._p)
+    _set_alt_text(doc)
     doc.save(str(path))
 
 
@@ -211,7 +451,7 @@ def render_docx_report(
     context: dict[str, Any] | None = None,
     figures: dict[str, str | Path] | None = None,
     figure_widths_mm: dict[str, float] | None = None,
-    default_figure_width_mm: float = 155.0,
+    default_figure_width_mm: float | None = None,
     tables: list[dict[str, Any]] | None = None,
     config: str | Path | Config | None = None,
 ) -> Path:
@@ -228,10 +468,13 @@ def render_docx_report(
         context: Dictionary of template variables (strings, numbers, lists, etc.). A
             ``pandas.DataFrame`` (or ``{"df": ..., "caption": ...}``) under a key ending
             in ``_table`` is written as a table where the template has ``{{ key }}`` alone
-            in a paragraph (see :func:`add_report_table`).
+            in a paragraph (see :func:`add_report_table`). With
+            ``document.table_title_row`` the table's title row is its ``"caption"`` or,
+            failing that, the context's ``<name>_caption``.
         figures: Mapping of ``{placeholder_name: image_file_path}`` inserted as inline images.
         figure_widths_mm: Optional per-figure width overrides in millimetres.
-        default_figure_width_mm: Default inline image width in millimetres (default ``155.0``).
+        default_figure_width_mm: Default inline image width in millimetres (default
+            ``config.document.figure_width_mm``). Pictures get their caption as alt text.
         tables: Optional list of table specification dicts passed to :func:`add_styled_table`
             (each dict must include ``"df"`` and may include ``"caption"``, ``"palette_key"``,
             ``"index_name"``, and ``"palette"``).
@@ -242,6 +485,9 @@ def render_docx_report(
     """
     Document, _, Mm, _ = _import_docx()
     DocxTemplate, InlineImage = _import_docxtpl()
+    cfg = ensure_config(config)
+    if default_figure_width_mm is None:
+        default_figure_width_mm = float(cfg.document.figure_width_mm)
 
     tpl_path = Path(template_path)
     if not tpl_path.exists():
@@ -286,9 +532,12 @@ def render_docx_report(
     for key, val in list(render_ctx.items()):
         if not str(key).endswith("_table"):
             continue
-        spec = val if isinstance(val, dict) else {"df": val}
+        spec = dict(val) if isinstance(val, dict) else {"df": val}
         if not isinstance(spec.get("df"), pd.DataFrame):
             continue
+        cap_key = str(key)[: -len("_table")] + "_caption"
+        if cfg.document.table_title_row and not spec.get("caption") and render_ctx.get(cap_key):
+            spec["caption"] = render_ctx[cap_key]
         marker = f"[[stplot-table:{key}]]"
         pending[marker] = spec
         render_ctx[key] = marker
@@ -302,11 +551,9 @@ def render_docx_report(
 
     tpl.render(render_ctx, autoescape=True)
     tpl.save(str(out_path))
-    if pending:
-        _place_tables(Document, out_path, pending)
+    _finish_document(Document, out_path, pending, cfg)
 
     if tables:
-        cfg = ensure_config(config)
         doc = Document(str(out_path))
         for spec in tables:
             add_styled_table(
@@ -398,10 +645,7 @@ def create_starter_docx_template(
         int(text_hex[4:6], 16),
     )
 
-    normal_style = doc.styles["Normal"]
-    normal_style.font.name = "Calibri"
-    normal_style.font.size = Pt(10.5)
-    normal_style.font.color.rgb = text_rgb
+    apply_document_styles(doc, cfg)
 
     def _add_section_heading(text: str) -> None:
         h = doc.add_heading(text, level=1)

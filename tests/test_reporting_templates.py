@@ -291,8 +291,21 @@ def test_one_plan_report_template_end_to_end(tmp_path: Path) -> None:
     # No SoE / impact sub-section without content; tables replace their markers.
     assert "7.1.2 Impact Sites" not in full_text
     assert "stplot-table" not in full_text
-    assert "Table 1: Headline results." in full_text and "Inline caption" in full_text
-    assert len(doc.tables) >= 5  # cover tables + 3 placed tables
+    # Horizons tables: caption as a title row, grey header row, header rows repeat.
+    cells = [c.text for t in doc.tables for row in t.rows for c in row.cells]
+    assert "Table 1: Headline results." in cells and "Inline caption" in cells
+    assert "Table 1: Headline results." not in full_text  # not also a paragraph
+    assert len(doc.tables) == 3  # plain cover (no tables) + 3 placed tables
+    xml = doc.tables[0]._tbl.xml
+    assert 'w:fill="444444"' in xml and 'w:fill="CCCCCC"' in xml and "w:tblHeader" in xml
+    assert 'w:sz="2"' in xml and 'w:color="444444"' in xml  # 0.25 pt borders
+    # Brand text styles, page numbers and figure alt text.
+    assert doc.styles["Heading 1"].font.size.pt == 24
+    assert doc.styles["Normal"].font.size.pt == 12 and doc.styles["Normal"].font.name == "Calibri"
+    assert doc.styles["Caption"].font.size.pt == 9
+    assert "PAGE" in doc.sections[0].footer._element.xml
+    descr = [el.get("descr") for el in doc.element.body.iter() if el.tag.endswith("}docPr")]
+    assert "SoE matrix." in descr and "Figure 5: Lakes." in descr
     assert len(doc.inline_shapes) == len(figs) + 2
 
     # Keep unused-import lint clean by referencing imported helpers in a quick sanity check

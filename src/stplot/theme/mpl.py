@@ -12,13 +12,36 @@ from matplotlib.axes import Axes
 
 from stplot.config import Config, column_display_label, ensure_config
 
+_FONT_CACHE: dict[str, list[str]] = {}
+
+
+def font_stack(family: str) -> list[str]:
+    """Installed fonts from a comma-separated font list (``"Calibri, Carlito, Arial"``),
+    in order, so Matplotlib never warns about a missing font. Falls back to
+    ``"DejaVu Sans"`` (bundled with Matplotlib) when none is installed."""
+    if family not in _FONT_CACHE:
+        from matplotlib import font_manager
+
+        names = [f.strip().strip("'\"") for f in str(family).split(",") if f.strip()]
+        have = {f.name.lower() for f in font_manager.fontManager.ttflist}
+        generic = {"sans-serif", "serif", "monospace", "cursive", "fantasy"}
+        found = [n for n in names if n.lower() in have or n.lower() in generic]
+        _FONT_CACHE[family] = found or ["DejaVu Sans"]
+    return _FONT_CACHE[family]
+
 
 def build_mpl_rcparams(config: str | Path | Config | None = None) -> dict[str, Any]:
     """Translate ``config.theme`` tokens into a Matplotlib ``rcParams`` dictionary."""
     cfg = ensure_config(config)
     t = cfg.theme
+    extra: dict[str, Any] = {}
+    if t.color_cycle:
+        from cycler import cycler
+
+        extra["axes.prop_cycle"] = cycler(color=list(t.color_cycle))
     return {
-        "font.family": t.font_family,
+        **extra,
+        "font.family": font_stack(t.font_family),
         "axes.titlesize": t.title_size,
         "axes.labelsize": t.label_size,
         "xtick.labelsize": t.tick_size,
