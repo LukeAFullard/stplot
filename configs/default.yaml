@@ -218,8 +218,11 @@ document:
   caption_color: "#4a5a68"
   cover_style: "banner"   # or "plain" (logo, title, purpose, period)
   cover_color: "#1b365d"
-  logo_path: ""           # logo image placed unchanged on the cover
+  logo_path: ""           # logo placed unchanged on the cover: a PNG / JPG / SVG file or
+                          # a web link (downloaded when the report is built)
   logo_width_mm: 55
+  logo_background: ""     # fill behind the logo (band across the cover top), e.g. for a
+                          # logo made for dark backgrounds
   page_numbers: true
   figure_width_mm: 155    # report figures are drawn at this width
   caption_align: "center" # or "left"

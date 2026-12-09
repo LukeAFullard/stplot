@@ -412,14 +412,103 @@ def _set_alt_text(doc: Any) -> None:
                 pr.set("descr", caption)
 
 
+def _svg_aspect(path: Path) -> float:
+    """Height / width of an SVG from its ``viewBox`` (or ``width`` / ``height``)."""
+    import re
+
+    head = path.read_text(encoding="utf-8", errors="ignore")[:4000]
+    box = re.search(r'viewBox\s*=\s*"([^"]+)"', head)
+    if box:
+        parts = [float(v) for v in re.split(r"[\s,]+", box.group(1).strip())[:4]]
+        if len(parts) == 4 and parts[2] > 0:
+            return parts[3] / parts[2]
+    w = re.search(r'\swidth\s*=\s*"([\d.]+)', head)
+    h = re.search(r'\sheight\s*=\s*"([\d.]+)', head)
+    if w and h and float(w.group(1)) > 0:
+        return float(h.group(1)) / float(w.group(1))
+    return 0.5
+
+
+def _svg_stand_in(path: Path, n: int) -> Path:
+    """The picture placed where an SVG goes: Word (2016 and later) shows the SVG itself
+    (:func:`_attach_svgs`); other viewers show this. A PNG of the SVG when ``cairosvg``
+    is installed, otherwise a transparent PNG of the same shape. Tagged ``stplot-svg-n``
+    so the SVG can be matched to it after rendering."""
+    import tempfile
+
+    import matplotlib.pyplot as plt
+    from PIL import Image, PngImagePlugin
+
+    out = Path(tempfile.mkdtemp(prefix="stplot_svg_")) / f"stplot-svg-{n}.png"
+    try:  # a real picture for viewers without SVG support, when cairosvg is installed
+        import cairosvg  # type: ignore[import-not-found]
+
+        cairosvg.svg2png(url=str(path), write_to=str(out), output_width=1600)
+    except Exception:
+        aspect = _svg_aspect(path)
+        fig = plt.figure(figsize=(4.0, 4.0 * aspect))
+        fig.savefig(out, dpi=50, transparent=True)
+        plt.close(fig)
+    info = PngImagePlugin.PngInfo()
+    info.add_text("stplot", out.stem)
+    with Image.open(out) as im:
+        im.load()
+        im.save(out, pnginfo=info)
+    return out
+
+
+def _attach_svgs(doc: Any, svgs: dict[str, Path]) -> None:
+    """Add each SVG to the pictures drawn with its stand-in, as Word (2016 and later)
+    stores SVG images: an ``asvg:svgBlip`` next to the stand-in picture."""
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import Part
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import qn
+
+    images = {
+        rid: rel.target_part
+        for rid, rel in doc.part.rels.items()
+        if rel.reltype == RT.IMAGE and not rel.is_external
+    }
+    for i, (name, svg) in enumerate(svgs.items()):
+        tag = Path(name).stem.encode("ascii")
+        rids = {rid for rid, part in images.items() if tag in part.blob}
+        if not rids:
+            continue
+        part = Part(
+            PackURI(f"/word/media/stplot_svg{i}.svg"),
+            "image/svg+xml",
+            svg.read_bytes(),
+            doc.part.package,
+        )
+        svg_rid = doc.part.relate_to(part, RT.IMAGE)
+        for blip in doc.element.body.iter(qn("a:blip")):
+            if blip.get(qn("r:embed")) not in rids:
+                continue
+            blip.append(
+                parse_xml(
+                    '<a:extLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+                    '<a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">'
+                    '<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/'
+                    '2016/SVG/main" xmlns:r="http://schemas.openxmlformats.org/'
+                    f'officeDocument/2006/relationships" r:embed="{svg_rid}"/></a:ext></a:extLst>'
+                )
+            )
+
+
 def _finish_document(
     document_cls: Any,
     path: Path,
     pending: dict[str, dict[str, Any]],
     cfg: Config,
+    svgs: dict[str, Path] | None = None,
 ) -> None:
-    """Swap table marker paragraphs for tables and add figure alt text."""
+    """Swap table marker paragraphs for tables, attach SVG images and add figure alt
+    text."""
     doc = document_cls(str(path))
+    if svgs:
+        _attach_svgs(doc, svgs)
     for para in list(doc.paragraphs):
         spec = pending.get(para.text.strip())
         if spec is None:
@@ -498,13 +587,21 @@ def render_docx_report(
 
     tpl = DocxTemplate(str(tpl_path))
     widths = figure_widths_mm or {}
+    svgs: dict[str, Path] = {}  # stand-in picture name -> SVG file
+
+    def _image(path: Path, w_mm: float) -> Any:
+        if path.suffix.lower() == ".svg":  # Word shows the SVG; others the stand-in
+            stand_in = _svg_stand_in(path, len(svgs))
+            svgs[stand_in.name] = path
+            path = stand_in
+        return InlineImage(tpl, str(path), width=Mm(w_mm))
 
     def _resolve_inline_images(obj: Any, key_hint: str = "") -> Any:
         if isinstance(obj, Path):
             if not obj.exists():
                 raise FileNotFoundError(f"Figure image for '{key_hint}' not found: {obj}")
             w_mm = float(widths.get(key_hint, default_figure_width_mm))
-            return InlineImage(tpl, str(obj), width=Mm(w_mm))
+            return _image(obj, w_mm)
         if isinstance(obj, dict):
             resolved: dict[str, Any] = {}
             for k, v in obj.items():
@@ -515,7 +612,7 @@ def render_docx_report(
                             f"Figure image for placeholder '{k}' not found: {img_p}"
                         )
                     w_mm = float(widths.get(k, default_figure_width_mm))
-                    resolved[k] = InlineImage(tpl, str(img_p), width=Mm(w_mm))
+                    resolved[k] = _image(img_p, w_mm)
                 else:
                     resolved[k] = _resolve_inline_images(v, key_hint=str(k))
             return resolved
@@ -547,11 +644,11 @@ def render_docx_report(
         if not img_file.exists():
             raise FileNotFoundError(f"Figure image for placeholder '{key}' not found: {img_file}")
         width_mm = float(widths.get(key, default_figure_width_mm))
-        render_ctx[key] = InlineImage(tpl, str(img_file), width=Mm(width_mm))
+        render_ctx[key] = _image(img_file, width_mm)
 
     tpl.render(render_ctx, autoescape=True)
     tpl.save(str(out_path))
-    _finish_document(Document, out_path, pending, cfg)
+    _finish_document(Document, out_path, pending, cfg, svgs)
 
     if tables:
         doc = Document(str(out_path))

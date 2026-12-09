@@ -80,6 +80,9 @@ class DocumentConfig:
     # Logo image placed unchanged on the cover (empty = no logo).
     logo_path: str = ""
     logo_width_mm: float = 55.0
+    # Fill behind the logo (a full-width band at the top of the cover), for logos made
+    # for dark backgrounds. Empty = logo placed on the page.
+    logo_background: str = ""
     page_numbers: bool = True
     # Width figures are placed at; report figures are drawn at this width so their text
     # prints at its set size.

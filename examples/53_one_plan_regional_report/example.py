@@ -23,9 +23,13 @@ import sample_data  # noqa: E402
 
 cfg = stp.load_config("horizons_one_plan")
 cfg.export.dpi = 120  # keeps this committed example small; real reports use 300
+# The preset fetches the council logo from its website for the cover. This example is
+# committed to the repository, which must not hold the logo, so it is left out here.
+cfg.document.logo_path = ""
 
 # 1. The reusable template: headings, [bracketed notes] where text goes, figure and
-#    table slots. Open it in Word to add your logo and styles; keep the {{ ... }} tags.
+#    table slots, and a logo slot on the cover (filled from document.logo_path when the
+#    report is built). Edit it in Word if you like; keep the {{ ... }} tags.
 tpl_path = stp.reporting.create_one_plan_report_template(
     repo / "templates" / "horizons_one_plan_report_template.docx", config=cfg
 )

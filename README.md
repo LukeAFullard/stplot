@@ -224,7 +224,7 @@ presets stay neutral.
 |---|---|---|
 | `document.font_family`, `*_size` | Word styles Normal, Title, Subtitle, Heading 1–3, Caption (built-in styles, so the navigation pane, contents and accessibility checker work); left-aligned body, widow / orphan control, headings kept with their text | Calibri; title 42, H1 24, H2 18, H3 14, body 12, caption 9 pt |
 | `document.text_color`, `heading_color`, `caption_color` | Text colours (all ≥ 4.5:1 on white) | Black, Slate `#243746` |
-| `document.cover_style`, `logo_path`, `logo_width_mm` | `"banner"` or `"plain"` cover; the logo file is placed unchanged at the top | Plain; set `logo_path` to the official stacked logo |
+| `document.cover_style`, `logo_path`, `logo_width_mm`, `logo_background` | `"banner"` or `"plain"` cover; the logo (PNG / JPG / SVG file, or a web link downloaded when the report is built, so it is never stored with stplot) is placed unchanged at the top, on a `logo_background` band if set. SVG logos are embedded as SVG (shown by Word 2016 and later) | Plain; the council website's logo (made for dark backgrounds, so on a Slate band) |
 | `document.page_numbers` | Page number in the footer | On |
 | `document.figure_width_mm`, `caption_align` | Width figures are placed at (report figures are resized to it, so their text prints at its set size); caption alignment. Pictures get their caption as alt text | 160 mm, left |
 | `document.table_*` | `add_report_table` and tables in report sections: optional title row (the caption), header row, banded body rows, border colour and width, row heights. Header rows repeat on each page; numbers are right-aligned | Title `#444444` / white 14 pt, header `#CCCCCC` / black 12 pt, body 10 pt banded `#EEEEEE`, 0.25 pt `#444444` borders, rows 1.0 / 0.7 cm |

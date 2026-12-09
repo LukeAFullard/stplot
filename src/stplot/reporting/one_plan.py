@@ -12,7 +12,7 @@ from typing import Any
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from stplot.config import Config, ensure_config, resolve_label
+from stplot.config import Config, ensure_config, resolve_asset_path, resolve_label
 from stplot.reporting.captions import CaptionTracker
 from stplot.transform.status import WATER_BODIES, assign_water_body, select_site_types
 
@@ -947,8 +947,9 @@ def build_one_plan_report(
     )
     logo = str(cfg.document.logo_path or "").strip()
     if logo:
-        if Path(logo).is_file():
-            context["cover_logo_fig"] = Path(logo)
+        logo_file = resolve_asset_path(logo)
+        if logo_file is not None:
+            context["cover_logo_fig"] = logo_file
         else:
             warnings.warn(
                 f"build_one_plan_report: logo file {logo!r} (document.logo_path) not found; "

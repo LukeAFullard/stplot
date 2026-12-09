@@ -76,3 +76,22 @@ def sample_zone_lookup() -> pd.DataFrame:
             ],
         }
     )
+
+
+TEST_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="188" height="38" viewBox="0 0 188 38">'
+    '<rect width="188" height="38" fill="#243746"/><circle cx="19" cy="19" r="15" '
+    'fill="#00A6CF"/></svg>'
+)
+
+
+@pytest.fixture(autouse=True)
+def _offline_assets(monkeypatch, tmp_path_factory):
+    """Tests never download: config web links (e.g. the One Plan preset's logo) resolve to
+    a small synthetic SVG instead."""
+    from stplot.config import loader
+
+    svg = tmp_path_factory.getbasetemp() / "test_logo.svg"
+    if not svg.exists():
+        svg.write_text(TEST_SVG, encoding="utf-8")
+    monkeypatch.setattr(loader, "_download_asset", lambda url, timeout: svg)

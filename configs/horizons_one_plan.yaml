@@ -241,12 +241,16 @@ document:
   text_color: "#000000"
   heading_color: "#243746"
   caption_color: "#404040"
-  # Simple cover: logo, title, purpose, reporting period. Set logo_path to the official
-  # stacked logo file from the Communications team (placed unchanged).
+  # Simple cover: logo, title, purpose, reporting period. The logo is fetched from the
+  # council website when a report is built (not stored with stplot). It is the horizontal
+  # logo made for dark backgrounds (white wordmark), so it sits on a Slate band. Point
+  # logo_path at another file or link (e.g. the stacked logo from the Communications
+  # team) to change it, or set "" for none; it is placed unchanged.
   cover_style: "plain"
   cover_color: "#243746"
-  logo_path: ""
-  logo_width_mm: 55
+  logo_path: "https://www.horizons.govt.nz/images/logo-horizons.svg"
+  logo_width_mm: 70
+  logo_background: "#243746"
   page_numbers: true
   figure_width_mm: 160
   caption_align: "left"

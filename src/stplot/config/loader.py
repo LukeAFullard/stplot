@@ -27,6 +27,58 @@ def list_presets() -> list[str]:
     return sorted(_PRESET_ALIASES.keys())
 
 
+_ASSET_CACHE: dict[str, Path | None] = {}
+
+
+def _download_asset(url: str, timeout: float) -> Path | None:
+    """Download ``url`` once per session into a temporary cache folder."""
+    import hashlib
+    import tempfile
+    import urllib.request
+    from urllib.parse import urlparse
+
+    if url in _ASSET_CACHE:
+        return _ASSET_CACHE[url]
+    suffix = Path(urlparse(url).path).suffix.lower() or ".png"
+    target = Path(tempfile.gettempdir()) / "stplot_assets"
+    target.mkdir(parents=True, exist_ok=True)
+    path = target / (hashlib.sha1(url.encode("utf-8")).hexdigest()[:16] + suffix)
+    data: bytes | None = None
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "stplot"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            data = resp.read()
+    except Exception:  # browser (Pyodide) builds have no sockets: try its fetch
+        try:
+            from pyodide.http import open_url  # type: ignore[import-not-found]
+
+            data = open_url(url).read().encode("utf-8")  # text formats (SVG) only
+        except Exception:
+            data = None
+    if data:
+        path.write_bytes(data)
+    _ASSET_CACHE[url] = path if data else None
+    return _ASSET_CACHE[url]
+
+
+def resolve_asset_path(value: str | Path | None, *, timeout: float = 15.0) -> Path | None:
+    """Find a file named in a config (e.g. ``document.logo_path``).
+
+    A local file path is used as is. A web link (``http://`` / ``https://``) is
+    downloaded once per session to a temporary folder, so files such as an
+    organisation's logo are fetched when a report is built and never stored with the
+    config or the code. Returns ``None`` when ``value`` is empty, the file does not exist
+    or the download fails.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.lower().startswith(("http://", "https://")):
+        return _download_asset(text, timeout)
+    path = Path(text).expanduser()
+    return path if path.is_file() else None
+
+
 def _read_yaml_text(text: str) -> dict[str, Any]:
     parsed = yaml.safe_load(text)
     if parsed is None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -137,14 +139,94 @@ def test_one_plan_template_cover_and_logo(hz, tmp_path) -> None:
     docx = pytest.importorskip("docx")
     path = stp.reporting.create_one_plan_report_template(tmp_path / "t.docx", config=hz)
     doc = docx.Document(str(path))
-    texts = [p.text for p in doc.paragraphs]
-    assert "{{ cover_logo_fig }}" in texts
+    band = doc.tables[0].rows[0].cells[0]  # logo on a Slate band (logo for dark backgrounds)
+    assert "{{ cover_logo_fig }}" in band.text and 'w:fill="243746"' in band._tc.xml
     title = next(p for p in doc.paragraphs if p.text == "{{ report_title }}")
     assert title.style.name == "Title" and doc.styles["Title"].font.size.pt == 42
     assert "PAGE" in doc.sections[0].footer._element.xml
-    # The neutral preset keeps the banner cover.
+    # The neutral preset keeps the banner cover, logo (if any) straight on the page.
     path2 = stp.reporting.create_one_plan_report_template(tmp_path / "t2.docx", config="default")
-    assert len(docx.Document(str(path2)).tables) == 2
+    doc2 = docx.Document(str(path2))
+    assert len(doc2.tables) == 2 and "{{ cover_logo_fig }}" in [p.text for p in doc2.paragraphs]
+
+
+def test_resolve_asset_path(hz, tmp_path) -> None:
+    from stplot.config import loader, resolve_asset_path
+
+    assert hz.document.logo_path.startswith("https://")  # a link, never a stored file
+    fetched = resolve_asset_path(hz.document.logo_path)  # offline stand-in (conftest)
+    assert fetched is not None and fetched.suffix == ".svg"
+    own = tmp_path / "logo.png"
+    own.write_bytes(b"x")
+    assert resolve_asset_path(own) == own and resolve_asset_path(str(own)) == own
+    assert resolve_asset_path("") is None and resolve_asset_path("no/such.png") is None
+    assert not (Path(loader.__file__).parent / "presets" / "assets").exists()
+
+
+def test_download_asset_caches(monkeypatch, tmp_path) -> None:
+    import urllib.request
+
+    from stplot.config import loader
+
+    calls = []
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"<svg/>"
+
+    def fake_open(req, timeout):
+        calls.append(req.full_url)
+        return _Resp()
+
+    monkeypatch.undo()  # use the real downloader (conftest replaces it)
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    monkeypatch.setattr(loader, "_ASSET_CACHE", {})
+    url = "https://example.org/a/logo.svg"
+    first = loader.resolve_asset_path(url)
+    assert first is not None and first.read_bytes() == b"<svg/>" and first.suffix == ".svg"
+    assert loader.resolve_asset_path(url) == first and len(calls) == 1
+
+
+def test_logo_in_report_and_html(hz, tmp_path) -> None:
+    docx = pytest.importorskip("docx")
+    pytest.importorskip("docxtpl")
+    fig, ax = plt.subplots(figsize=(3, 2))
+    fig.savefig(tmp_path / "f.png", dpi=50)
+    plt.close(fig)
+    tpl = stp.reporting.create_one_plan_report_template(tmp_path / "t.docx", config=hz)
+    out = stp.reporting.render_docx_report(
+        tpl,
+        tmp_path / "o.docx",
+        context={"cover_logo_fig": stp.config.resolve_asset_path(hz.document.logo_path)},
+        figure_widths_mm={"cover_logo_fig": hz.document.logo_width_mm},
+        config=hz,
+    )
+    doc = docx.Document(str(out))
+    assert round(doc.inline_shapes[0].width.mm) == 70
+    band = doc.tables[0].rows[0].cells[0]._tc.xml
+    assert band.count("<pic:pic") == 1 and "svgBlip" in band  # Word shows the SVG itself
+    names = {p.partname for p in doc.part.package.iter_parts()}
+    assert any(str(n).endswith(".svg") for n in names)
+    page = stp.reporting.build_html_companion(
+        tmp_path / "c.html",
+        title="T",
+        sections=[{"title": "S", "items": [{"type": "image", "path": tmp_path / "f.png"}]}],
+        config=hz,
+    ).read_text(encoding="utf-8")
+    assert 'class="hero-logo"' in page and "Calibri" in page
+    plain = stp.reporting.build_html_companion(
+        tmp_path / "d.html",
+        title="T",
+        sections=[{"title": "S", "items": [{"type": "image", "path": tmp_path / "f.png"}]}],
+        config="default",
+    ).read_text(encoding="utf-8")
+    assert 'class="hero-logo"' not in plain
 
 
 # --- non-colour cues ------------------------------------------------------------------------

@@ -38,6 +38,32 @@ def _add_page_field(paragraph: Any, size: Any, color: Any) -> None:
         run._r.append(el)
 
 
+def _set_cell_margins(
+    cell: Any,
+    xml_helpers: tuple[Any, Any],
+    *,
+    top_mm: float,
+    bottom_mm: float,
+    left_mm: float,
+    right_mm: float,
+) -> None:
+    """Inner padding of one table cell (``w:tcMar``, in twentieths of a point)."""
+    oxml_element, qn = xml_helpers
+    tc_pr = cell._tc.get_or_add_tcPr()
+    mar = oxml_element("w:tcMar")
+    for side, mm in (
+        ("top", top_mm),
+        ("bottom", bottom_mm),
+        ("left", left_mm),
+        ("right", right_mm),
+    ):
+        el = oxml_element(f"w:{side}")
+        el.set(qn("w:w"), str(round(mm / 25.4 * 1440)))
+        el.set(qn("w:type"), "dxa")
+        mar.append(el)
+    tc_pr.append(mar)
+
+
 def _setup_a4_document(
     cfg: Config,
     header_text: str,
@@ -95,14 +121,24 @@ def _add_cover_page(
     ``"banner"``: a coloured title banner (``banner_hex`` or ``document.cover_color``)
     and a metadata table. ``"plain"``: logo, title, purpose, reporting period and author
     on white. Both start with an optional logo (``cover_logo_fig`` in the context, which
-    :func:`build_one_plan_report` fills from ``document.logo_path``).
+    :func:`build_one_plan_report` fills from ``document.logo_path``), on a band of
+    ``document.logo_background`` when that is set.
     """
     from docx.shared import Pt
 
     d = cfg.document
-    doc.add_paragraph("{%p if cover_logo_fig %}")
-    doc.add_paragraph().add_run("{{ cover_logo_fig }}")
-    doc.add_paragraph("{%p endif %}")
+    if d.logo_background:
+        # Logo on a full-width band (for a logo made for dark backgrounds), with
+        # clear space around it.
+        band = doc.add_table(rows=1, cols=1)
+        cell = band.rows[0].cells[0]
+        _set_cell_shading(cell, d.logo_background, xml_helpers)
+        _set_cell_margins(cell, xml_helpers, top_mm=9, bottom_mm=9, left_mm=9, right_mm=9)
+        cell.paragraphs[0].add_run("{% if cover_logo_fig %}{{ cover_logo_fig }}{% endif %}")
+    else:
+        doc.add_paragraph("{%p if cover_logo_fig %}")
+        doc.add_paragraph().add_run("{{ cover_logo_fig }}")
+        doc.add_paragraph("{%p endif %}")
 
     if str(d.cover_style).lower() == "plain":
         badge = doc.add_paragraph()

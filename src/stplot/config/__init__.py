@@ -1,6 +1,6 @@
 """Configuration models, preset loading, and parameter resolution helpers."""
 
-from stplot.config.loader import ensure_config, list_presets, load_config
+from stplot.config.loader import ensure_config, list_presets, load_config, resolve_asset_path
 from stplot.config.models import (
     DEFAULT_COLUMN_LABELS,
     Config,
@@ -29,6 +29,7 @@ __all__ = [
     "is_lower_better",
     "list_presets",
     "load_config",
+    "resolve_asset_path",
     "merge_config_dicts",
     "resolve_category_order",
     "resolve_column",

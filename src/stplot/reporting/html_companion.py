@@ -11,7 +11,7 @@ from typing import Any
 
 import pandas as pd
 
-from stplot.config import Config, ensure_config
+from stplot.config import Config, ensure_config, resolve_asset_path
 
 
 def _slug(text: str) -> str:
@@ -214,6 +214,16 @@ def build_html_companion(
         )
 
     sub_html = f'<p class="hero-sub">{html.escape(subtitle)}</p>' if subtitle else ""
+    # A logo made for dark backgrounds (document.logo_background set) goes in the header.
+    logo_html = ""
+    logo_file = resolve_asset_path(d.logo_path) if d.logo_background else None
+    if logo_file is not None and logo_file.suffix.lower() in {".png", ".jpg", ".jpeg", ".svg"}:
+        mime = {".svg": "image/svg+xml", ".png": "image/png"}.get(
+            logo_file.suffix.lower(), "image/jpeg"
+        )
+        data = base64.b64encode(logo_file.read_bytes()).decode("ascii")
+        logo_html = f'<img class="hero-logo" src="data:{mime};base64,{data}" alt="Logo" />'
+
     footer_txt = html.escape(f"Generated with stplot — {author or 'Environmental Reporting'}")
 
     page = f"""<!DOCTYPE html>
@@ -242,6 +252,7 @@ def build_html_companion(
     background: linear-gradient(135deg, var(--cover) 0%, var(--accent) 100%);
     color: #fff; padding: 28px 32px 24px;
   }}
+  .hero-logo {{ display: block; height: 44px; width: auto; margin: 0 0 16px; }}
   .hero h1 {{ margin: 0 0 6px; font-size: 1.75rem; letter-spacing: -0.01em; }}
   .hero-sub {{ margin: 0 0 12px; opacity: 0.9; font-size: 1rem; }}
   .meta-row {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }}
@@ -268,7 +279,7 @@ def build_html_companion(
   .tab-btn {{
     background: var(--card); border: 1px solid var(--border); border-radius: 8px;
     padding: 8px 16px; font-size: 0.92rem; font-weight: 600; color: var(--text);
-    cursor: pointer; transition: all 0.15s ease;
+    cursor: pointer; transition: all 0.15s ease; font-family: inherit;
   }}
   .tab-btn:hover {{ border-color: var(--accent); color: var(--accent); }}
   .tab-btn.active {{ background: var(--accent); border-color: var(--accent); color: #fff; }}
@@ -308,6 +319,7 @@ def build_html_companion(
 <body>
   <header class="hero">
     <div style="max-width:1180px;margin:0 auto;">
+      {logo_html}
       <h1>{html.escape(title)}</h1>
       {sub_html}
       {meta_html}
