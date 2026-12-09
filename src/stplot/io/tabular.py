@@ -314,7 +314,10 @@ def read_one_plan_workbook(
             'Reading Excel files requires openpyxl. Install with: pip install "stplot[excel]"'
         ) from exc
 
-    available = {label: set(pd.ExcelFile(p).sheet_names) for label, p in mapping.items()}
+    available: dict[str, set[str]] = {}
+    for label, p in mapping.items():
+        with pd.ExcelFile(p) as book:
+            available[label] = set(book.sheet_names)
     out: dict[str, pd.DataFrame] = {}
     for key, sheet in names.items():
         have = {label: p for label, p in mapping.items() if sheet in available[label]}

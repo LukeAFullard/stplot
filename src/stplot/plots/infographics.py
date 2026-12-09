@@ -50,6 +50,7 @@ def catchment_profile_infographic(
     upstream_label: str = "Headwaters",
     downstream_label: str = "Coast / Estuary",
     figsize: tuple[float, float] | None = None,
+    max_sites: int = 30,
     ax: Axes | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
@@ -57,6 +58,8 @@ def catchment_profile_infographic(
 
     Displays sites sequentially along a flowing river ribbon colored by NPS-FM NOF Grade,
     with alternating above/below callouts showing site name and optional numeric value.
+    Meant for the sites of one river and one indicator: more than ``max_sites`` rows
+    raise a ``ValueError`` (the figure grows with every site).
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -77,6 +80,12 @@ def catchment_profile_infographic(
     n = len(work)
     if n == 0:
         raise ValueError("catchment_profile_infographic: Input DataFrame is empty.")
+    if n > max_sites:
+        raise ValueError(
+            f"catchment_profile_infographic: {n} rows, but the profile shows one river's "
+            f"sites (at most max_sites={max_sites}). Filter to one river and one indicator "
+            "and period first."
+        )
 
     with mpl_theme(cfg):
         if ax is None:

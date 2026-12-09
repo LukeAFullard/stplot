@@ -7,6 +7,7 @@ from pathlib import Path
 import geopandas as gpd
 import matplotlib.pyplot as plt
 import pandas as pd
+import pytest
 from shapely.geometry import Polygon
 
 from stplot.config import load_config, resolve_label
@@ -59,6 +60,14 @@ def test_catchment_profile_infographic(tmp_path: Path) -> None:
         assert save_figure(fig, tmp_path / "profile.png").exists()
     finally:
         plt.close(fig)
+
+
+def test_catchment_profile_refuses_too_many_sites() -> None:
+    df = pd.DataFrame({"sID": [f"S{i}" for i in range(40)], "NOF_Grade": ["A"] * 40})
+    with pytest.raises(ValueError, match="one river"):
+        catchment_profile_infographic(df)
+    fig, _ = catchment_profile_infographic(df, max_sites=40)
+    plt.close(fig)
 
 
 def test_site_and_catchment_report_cards(tmp_path: Path) -> None:

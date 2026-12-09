@@ -442,3 +442,13 @@ def test_settings_page_applies_plain_controls() -> None:
     assert cfg["chart_site_types"] == {"longitudinal_profile_plot": ["River"]}
     assert cfg["indicator_directions"]
     assert not _errors(at), _errors(at)
+
+
+def test_wrong_assessment_for_the_data_is_flagged() -> None:
+    """One Plan data with the NPS-FM assessment picked: say so instead of failing later."""
+    at = _app("one_plan", "4. Plots & Maps")
+    assert not any("looks like" in str(w.value) for w in at.warning)
+    _radio(at, "Assessment").set_value(DEMOS["npsfm"]).run()
+    assert not at.exception, [e.value for e in at.exception]
+    notes = [str(w.value) for w in at.warning if "looks like" in str(w.value)]
+    assert notes and "One Plan compliance" in notes[0]
