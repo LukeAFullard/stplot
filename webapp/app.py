@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import matplotlib
+import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
@@ -258,7 +259,19 @@ def _fetch_boundary(url: str) -> Any:
     )
     if gdf is None:
         raise ValueError("geopandas could not read the layer")
-    gdf = gdf.to_crs("EPSG:2193")
+    # Services in the settings ask for NZTM (outSR=2193), so the browser does not have to
+    # reproject: Pyodide's PROJ can return inf for WGS84 -> NZTM.
+    if gdf.crs is None or gdf.crs.to_epsg() != 2193:
+        gdf = gdf.to_crs("EPSG:2193")
+    bounds = gdf.total_bounds
+    if not np.isfinite(bounds).all():
+        raise ValueError(
+            "the layer could not be converted to NZTM here; add outSR=2193 to the service "
+            "URL, or download it as GeoJSON and upload it"
+        )
+    gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty].copy()
+    if not gdf.geometry.is_valid.all():  # e.g. self-touching coastline rings
+        gdf["geometry"] = gdf.geometry.make_valid()
     gdf["geometry"] = gdf.geometry.simplify(50)  # metres; plenty for regional maps
     return gdf
 
@@ -1261,6 +1274,124 @@ def _mode_mismatch(df: pd.DataFrame | None, cfg: stp.Config) -> str | None:
     )
 
 
+WHOLE_REGION = "Whole region"
+# Columns a chart can be grouped by instead of the FMU (config key -> label).
+GROUP_BY_KEYS = {
+    "zone": "FMU",
+    "subzone": "Water management subzone",
+    "catchment": "Catchment",
+    "water_body": "Water body",
+    "site_type": "Site type",
+    "site_status": "Site status (SoE / impact)",
+    "site_id": "Site",
+}
+# How each grouping reads in a chart title ("... by subzone").
+GROUP_TITLE = {
+    "zone": "FMU",
+    "subzone": "subzone",
+    "catchment": "catchment",
+    "water_body": "water body",
+    "site_type": "site type",
+    "site_status": "SoE / impact",
+    "site_id": "site",
+}
+# Charts whose FMU column names the FMU itself (polygons, one card per FMU), not a grouping.
+NOT_REGROUPABLE = {"one_plan_fmu_card", "fmu_choropleth_map"}
+# Charts that compare one FMU with the whole region: they always get every FMU's data.
+WHOLE_REGION_SPECS = {"style_summary_table", "build_fmu_vs_region_table"}
+
+
+def _area_picker(
+    df: pd.DataFrame | None, cfg: stp.Config, *, key: str, box: Any = st
+) -> str | None:
+    """'Area' select box: the whole region or one FMU. Returns the FMU, or None for all.
+
+    The choice is shared by the chart, table and export pages.
+    """
+    zone = cfg.columns.get("zone")
+    if df is None or not zone or zone not in df.columns:
+        return None
+    names = sorted(df[zone].dropna().astype(str).unique(), key=str.casefold)
+    if len(names) < 2:
+        return None
+    opts = [WHOLE_REGION, *names]
+    prev = st.session_state.get("area_choice")
+    pick = box.selectbox(
+        "Area",
+        opts,
+        index=opts.index(prev) if prev in opts else 0,
+        key=key,
+        help="Draw for the whole region or for one FMU. The choice carries across pages.",
+    )
+    st.session_state["area_choice"] = pick
+    return None if pick == WHOLE_REGION else pick
+
+
+def _area_title(area: str | None, cfg: stp.Config) -> str:
+    """'Manawatū FMU' for an FMU area ('' for the whole region)."""
+    if not area:
+        return ""
+    zone = str(cfg.columns.get("zone") or "")
+    return area if "fmu" in area.lower() or "fmu" not in zone.lower() else f"{area} FMU"
+
+
+# Charts with one bar per criterion that can instead draw one bar per FMU, water body, ...
+CRITERION_GROUP_SPECS = {"pass_fail_bar", "pass_fail_donuts"}
+BY_CRITERION = "(Criterion)"
+
+
+def _group_param(spec: Any) -> str | None:
+    """The chart's FMU grouping parameter (group_col / entity_col / fmu_col), if any."""
+    if spec.name in NOT_REGROUPABLE:
+        return None
+    if spec.name in CRITERION_GROUP_SPECS:
+        return "group_col"
+    for cp in spec.col_params:
+        if cp.config_key == "zone" and cp.param in ("group_col", "entity_col", "fmu_col"):
+            return cp.param
+    return None
+
+
+def _group_options(df: pd.DataFrame, cfg: stp.Config) -> dict[str, str]:
+    """Columns the chart can be grouped by: {column: label}, FMU first."""
+    out: dict[str, str] = {}
+    for key, label in GROUP_BY_KEYS.items():
+        col = cfg.columns.get(key)
+        if not col or col in out:
+            continue
+        if col in df.columns and df[col].notna().any():
+            out[col] = label
+        elif key == "water_body" and cfg.columns.get("site_type") in df.columns:
+            out[col] = label  # added on the fly (assign_water_body)
+    return out
+
+
+def _group_key(col: str, cfg: stp.Config) -> str | None:
+    """Config key (zone, subzone, ...) of a grouping column."""
+    return next((k for k in GROUP_BY_KEYS if cfg.columns.get(k) == col), None)
+
+
+def _area_boundary(gdf: Any, area: str | None, cfg: stp.Config) -> Any:
+    """The boundary polygons of ``area`` (all polygons for the region or when no name matches)."""
+    if gdf is None or not area:
+        return gdf
+    try:
+        name_col = stp.transform.guess_zone_name_column(gdf, cfg)
+        return stp.transform.select_area(gdf, area, zone_col=name_col, config=cfg)
+    except (KeyError, ValueError):
+        return gdf
+
+
+def _default_group(df: pd.DataFrame, cfg: stp.Config, area: str | None, opts: dict) -> str | None:
+    """FMU for the whole region; inside one FMU, the first finer grouping that varies."""
+    keys = ("zone",) if not area else ("subzone", "catchment", "site_type", "site_id")
+    for key in keys:
+        col = cfg.columns.get(key)
+        if col in opts and (col not in df.columns or df[col].nunique() > 1 or not area):
+            return col
+    return next(iter(opts), None)
+
+
 def _is_one_plan() -> bool:
     return st.session_state["preset_name"] == "horizons_one_plan"
 
@@ -1946,6 +2077,8 @@ elif step == "2. Data & Merging":
     mo1, mo2 = st.columns(2)
     with mo1:
         sources = {k: v for k, v in cfg.spatial_sources.items() if str(v).startswith("http")}
+        # FMU layers first: they are what the Area choice and FMU maps use.
+        sources = dict(sorted(sources.items(), key=lambda kv: "fmu" not in kv[0].lower()))
         if sources:
             src_name = st.selectbox(
                 "Boundary layer from the settings",
@@ -2479,23 +2612,77 @@ elif step == "4. Plots & Maps":
         else:
             chart_types = None
 
-    # River SoE (RepSite) and impact sites side by side on one chart, never combined.
+    # Area: the whole region or one FMU; charts grouped by FMU can group by something else.
+    area_box, group_box = st.columns(2)
+    area = _area_picker(df, cfg, key="area_explore", box=area_box)
+    zone_c = cfg.columns.get("zone")
+    if area and spec.name in WHOLE_REGION_SPECS:
+        area_box.caption(f"This table compares {area} with the whole region.")
+    elif area:
+        if zone_c in plot_df.columns:
+            df = stp.transform.select_area(df, area, config=cfg)
+            try:
+                plot_df = stp.transform.select_area(plot_df, area, config=cfg)
+            except ValueError:
+                plot_df = plot_df.iloc[0:0]
+                st.warning(f"No results in {area} for this chart's site types.")
+        else:
+            area_box.caption("This chart's data has no FMU column: it shows the whole region.")
+            area = None
+    group_param = _group_param(spec)
+    group_pick = None
+    if group_param:
+        g_opts = _group_options(plot_df, cfg)
+        if area:
+            g_opts.pop(zone_c, None)  # one FMU: grouping by FMU gives a single group
+        by_crit = spec.name in CRITERION_GROUP_SPECS
+        if by_crit:
+            g_opts = {BY_CRITERION: "Criterion", **g_opts}
+            g_opts.pop(cfg.columns.get("site_id"), None)
+        if g_opts:
+            g_optional = next(cp.optional for cp in spec.col_params if cp.param == group_param)
+            g_keys = (["(None)"] if g_optional else []) + list(g_opts)
+            g_default = BY_CRITERION if by_crit else _default_group(plot_df, cfg, area, g_opts)
+            group_pick = group_box.selectbox(
+                "Bars for" if by_crit else "Group by",
+                g_keys,
+                index=g_keys.index(g_default) if g_default in g_keys else 0,
+                format_func=lambda c: "(No grouping)" if c == "(None)" else g_opts[c],
+                key=f"group_by_{preset_key}_{spec.name}_{area or 'region'}",
+                help="FMU for the whole region; inside one FMU, e.g. subzone or site type.",
+            )
+            if group_pick not in ("(None)", BY_CRITERION, None) and group_pick not in plot_df:
+                plot_df = stp.transform.assign_water_body(plot_df, config=cfg)
+
+    # Groups drawn side by side for each criterion (never combined): river SoE (RepSite)
+    # and impact sites, FMUs, water bodies or site types.
     split_status = None
     import inspect
 
     plot_fn = getattr(stp.plots, spec.name, None)
-    if (
-        plot_fn is not None
-        and "split_by" in inspect.signature(plot_fn).parameters
-        and len(_river_statuses(plot_df, cfg)) > 1
-        and st.checkbox(
-            "Show SoE and impact sites side by side",
-            value=False,
-            key=f"split_status_{preset_key}_{spec.name}",
-            help="One bar per site status (SoE / Impact / Lake …) for each criterion.",
-        )
-    ):
-        split_status = "site_status"
+    if plot_fn is not None and "split_by" in inspect.signature(plot_fn).parameters:
+        split_opts: dict[str, str] = {"(None)": "(Nothing: one bar per criterion)"}
+        if len(_river_statuses(plot_df, cfg)) > 1:
+            split_opts["site_status"] = "River SoE and impact sites"
+        z_split = cfg.columns.get("zone")
+        if not area and z_split in plot_df.columns and plot_df[z_split].nunique() > 1:
+            split_opts[z_split] = "FMUs"
+        wb_split = cfg.columns.get("water_body")
+        st_split = cfg.columns.get("site_type")
+        if wb_split and st_split in plot_df.columns and plot_df[st_split].nunique() > 1:
+            split_opts[wb_split] = "Water bodies"
+        if len(split_opts) > 1:
+            split_pick = st.selectbox(
+                "Show side by side",
+                list(split_opts),
+                format_func=split_opts.get,
+                key=f"split_by_{preset_key}_{spec.name}_{area or 'region'}",
+                help="One bar per group (hatched) for each criterion, e.g. SoE vs impact.",
+            )
+            if split_pick != "(None)":
+                split_status = split_pick
+                if split_pick == wb_split and wb_split not in plot_df.columns:
+                    plot_df = stp.transform.assign_water_body(plot_df, config=cfg)
 
     sc1, sc2 = st.columns(2)
     # One Plan: pick a criterion by its display name (a variable such as E. coli has several
@@ -2605,6 +2792,9 @@ elif step == "4. Plots & Maps":
         col_box = st.expander("Columns used (filled in from the settings)", expanded=False)
         p_cols = col_box.columns(min(3, len(spec.col_params)))
         for idx, cp in enumerate(spec.col_params):
+            if group_pick not in (None, BY_CRITERION) and cp.param == group_param:
+                p_cols[idx % len(p_cols)].caption(f"{cp.label or cp.param}: set by Group by.")
+                continue
             fn_default = fn_params[cp.param].default if cp.param in fn_params else None
             default_col = suggest_column(cp, avail_cols, dict(cfg.columns), fn_default)
             options = (["(None)"] + avail_cols) if cp.optional else avail_cols
@@ -2618,14 +2808,32 @@ elif step == "4. Plots & Maps":
             if chosen != "(None)":
                 kwargs[cp.param] = chosen
 
+    if group_pick == "(None)":
+        kwargs.pop(group_param, None)
+    elif group_pick not in (None, BY_CRITERION):
+        kwargs[group_param] = group_pick
+        if spec.name in CRITERION_GROUP_SPECS and "xlabel" in fn_params:
+            kwargs["xlabel"] = GROUP_BY_KEYS.get(_group_key(group_pick, cfg) or "", "")
+
     # Common & extra parameters
     ec_title, ec_sub = st.columns(2)
-    auto_title = default_plot_title(
-        spec, indicator=pick_ind, period=pick_per, labels=dict(cfg.labels)
+    # "by <group>" when the grouping is not the chart's usual one (FMU, or criterion).
+    usual_group = BY_CRITERION if spec.name in CRITERION_GROUP_SPECS else zone_c
+    title_group = (
+        GROUP_TITLE.get(_group_key(group_pick, cfg) or "", "group")
+        if group_pick not in (None, "(None)", usual_group)
+        else None
     )
-    # Keyed on the slice so the default follows the chosen indicator / period.
+    auto_title = default_plot_title(
+        spec, indicator=pick_ind, period=pick_per, labels=dict(cfg.labels), group=title_group
+    )
+    if area and spec.name not in WHOLE_REGION_SPECS:
+        auto_title = f"{_area_title(area, cfg)}: {auto_title}"
+    # Keyed on the slice so the default follows the chosen indicator / period / area.
     plot_title = ec_title.text_input(
-        "Title", value=auto_title, key=f"title_{spec.name}_{pick_ind}_{pick_per}"
+        "Title",
+        value=auto_title,
+        key=f"title_{spec.name}_{pick_ind}_{pick_per}_{area}_{group_pick}",
     )
     plot_sub = ec_sub.text_input("Subtitle (optional)", value="", key=f"sub_{spec.name}")
 
@@ -2656,6 +2864,8 @@ elif step == "4. Plots & Maps":
                         default_ev = str(
                             plot_df[f_col].dropna().astype(str).value_counts().index[0]
                         )
+                if area and ek in ("fmu", "fmu_name"):
+                    default_ev = area
                 if picked_site is not None and ek == "site_name":
                     default_ev = picked_site
                 elif picked_site is not None and ek == "fmu_name":
@@ -2665,7 +2875,7 @@ elif step == "4. Plots & Maps":
                 kwargs[ek] = box.text_input(
                     nice,
                     value=default_ev,
-                    key=f"ex_{spec.name}_{ek}_{picked_site or ''}",
+                    key=f"ex_{spec.name}_{ek}_{picked_site or ''}_{area or ''}",
                     help=p_help,
                 )
 
@@ -2864,7 +3074,12 @@ elif step == "4. Plots & Maps":
             else []
         )
         if fmu_opts:
-            summary_fmu = st.selectbox("FMU to compare against Whole Region", fmu_opts)
+            summary_fmu = st.selectbox(
+                "FMU to compare against Whole Region",
+                fmu_opts,
+                index=fmu_opts.index(area) if area in fmu_opts else 0,
+                key=f"summary_fmu_{area}",
+            )
         else:
             st.warning(f"Zone/FMU column `{z_col_s}` not found in the data.")
 
@@ -2899,10 +3114,11 @@ elif step == "4. Plots & Maps":
                 if "site_types" in sig.parameters:
                     # The data is already limited to the chosen site types.
                     kwargs.setdefault("site_types", chart_types or "all")
-                if "boundary" in sig.parameters and st.session_state["boundary_gdf"] is not None:
-                    kwargs.setdefault("boundary", st.session_state["boundary_gdf"])
-                if "zones_gdf" in sig.parameters and st.session_state["boundary_gdf"] is not None:
-                    kwargs.setdefault("zones_gdf", st.session_state["boundary_gdf"])
+                area_gdf = _area_boundary(st.session_state["boundary_gdf"], area, cfg)
+                if "boundary" in sig.parameters and area_gdf is not None:
+                    kwargs.setdefault("boundary", area_gdf)
+                if "zones_gdf" in sig.parameters and area_gdf is not None:
+                    kwargs.setdefault("zones_gdf", area_gdf)
 
                 if heatmap_pass_values:
                     kwargs.setdefault("pass_values", heatmap_pass_values)
@@ -2964,7 +3180,7 @@ elif step == "4. Plots & Maps":
                     "fmu_factsheet_panel",
                     "regional_infographic_poster",
                 ):
-                    gdf = st.session_state["boundary_gdf"]
+                    gdf = _area_boundary(st.session_state["boundary_gdf"], area, cfg)
                     if gdf is None:
                         raise ValueError(
                             "This map/poster requires a Spatial Boundary (upload under Load data or load the NPS-FM demo)."
@@ -2996,6 +3212,13 @@ elif step == "4. Plots & Maps":
                 auto_caption = stp.reporting.generate_figure_caption(
                     plot_title or spec.label,
                     df=plot_df,
+                    scope=(
+                        _area_title(area, cfg)
+                        if area
+                        and area not in (plot_title or "")
+                        and spec.name not in WHOLE_REGION_SPECS
+                        else None
+                    ),
                     config=cfg,
                 )
 
@@ -3329,6 +3552,31 @@ elif step == "5. Summary Tables":
     z_col_t = cfg.columns.get("zone")
     p_col_t = cfg.columns.get("period")
     table_kwargs: dict[str, Any] = {}
+
+    # Area (whole region or one FMU) and what to group the table by.
+    import inspect as _inspect
+
+    ta_box, tg_box = st.columns(2)
+    t_area = _area_picker(df, cfg, key="area_tables", box=ta_box)
+    if t_area and table_choice not in WHOLE_REGION_SPECS:
+        df = stp.transform.select_area(df, t_area, config=cfg)
+    t_params = _inspect.signature(getattr(stp.transform, table_choice)).parameters
+    if "group_col" in t_params:
+        g_opts_t = _group_options(df, cfg)
+        if g_opts_t:
+            g_keys_t = list(g_opts_t)
+            g_def_t = _default_group(df, cfg, t_area, g_opts_t)
+            t_group = tg_box.selectbox(
+                "Group by",
+                g_keys_t,
+                index=g_keys_t.index(g_def_t) if g_def_t in g_keys_t else 0,
+                format_func=lambda c: g_opts_t[c],
+                key=f"tgroup_{table_choice}_{t_area or 'region'}",
+                help="FMU for the whole region; inside one FMU, e.g. subzone or site type.",
+            )
+            if t_group not in df.columns:
+                df = stp.transform.assign_water_body(df, config=cfg)
+            table_kwargs["group_col"] = t_group
     if table_choice == "build_fmu_vs_region_table":
         fmu_opts_t = (
             sorted(df[z_col_t].dropna().astype(str).unique().tolist())
@@ -3336,7 +3584,12 @@ elif step == "5. Summary Tables":
             else []
         )
         if fmu_opts_t:
-            table_kwargs["fmu"] = st.selectbox("FMU to compare against Whole Region", fmu_opts_t)
+            table_kwargs["fmu"] = st.selectbox(
+                "FMU to compare against Whole Region",
+                fmu_opts_t,
+                index=fmu_opts_t.index(t_area) if t_area in fmu_opts_t else 0,
+                key=f"fmu_vs_region_{t_area}",
+            )
             table_kwargs["fmu_col"] = z_col_t
     elif table_choice in ("build_grade_change_table", "build_grade_transition_matrix"):
         per_opts_t = (
@@ -3440,7 +3693,8 @@ elif step == "5. Summary Tables":
                 elif table_choice == "build_site_period_presence":
                     tbl_df = fn(df, config=cfg)
                 elif table_choice in ("build_top_movers_table", "select_top_bottom_sites"):
-                    res = fn(df, n=int(top_n), config=cfg)
+                    grp_kw = {k: v for k, v in table_kwargs.items() if k == "group_col"}
+                    res = fn(df, n=int(top_n), **grp_kw, config=cfg)
                     tbl_df = (
                         pd.concat(res.values(), ignore_index=True) if isinstance(res, dict) else res
                     )
@@ -3454,6 +3708,9 @@ elif step == "5. Summary Tables":
                     )
                     tbl_df.columns.name = None
                 st.session_state["last_table"] = (table_choice, tbl_df)
+                st.session_state["last_table_area"] = (
+                    None if table_choice in WHOLE_REGION_SPECS else t_area
+                )
             except Exception as exc:
                 st.error(f"Could not build `{table_choice}`: {exc}")
 
@@ -3484,10 +3741,13 @@ elif step == "5. Summary Tables":
             container=tc2,
         )
         if tc3.button("➕ Add Table to Word Report Basket"):
+            t_title = t_name.replace("build_", "").replace("_", " ").title()
+            if st.session_state.get("last_table_area"):
+                t_title = f"{_area_title(st.session_state['last_table_area'], cfg)}: {t_title}"
             st.session_state["report_tables"].append(
                 {
                     "id": _next_id("tbl"),
-                    "title": t_name.replace("build_", "").replace("_", " ").title(),
+                    "title": t_title,
                     "caption": f"Summary table generated by {t_name}.",
                     "df": t_df.copy(),
                 }
@@ -4093,6 +4353,9 @@ elif step == "7. Batch Export (ZIP)":
         format_func=lambda k: f"{PLOT_SPECS[k].label} [{PLOT_SPECS[k].backend}]",
     )
     b_spec = PLOT_SPECS[batch_plot]
+    b_area = _area_picker(df, cfg, key="area_batch")
+    if b_area:
+        df = stp.transform.select_area(df, b_area, config=cfg)
     batch_missing = _missing_data_reason(b_spec, df, cfg)
     if batch_missing:
         st.warning(batch_missing)
@@ -4122,7 +4385,10 @@ elif step == "7. Batch Export (ZIP)":
                     fn,
                     out_dir,
                     group_col=group_col,
-                    filename_template=f"{batch_plot}_{{slug}}.{fmt}",
+                    filename_template=(
+                        f"{batch_plot}_{stp.plots.slugify(b_area) + '_' if b_area else ''}"
+                        f"{{slug}}.{fmt}"
+                    ),
                     config=cfg,
                 )
                 if not paths:

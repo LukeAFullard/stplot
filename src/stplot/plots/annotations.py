@@ -90,16 +90,25 @@ def add_source_note(
         raise TypeError(f"add_source_note: unsupported figure type {type(fig).__name__}.")
     for old in [a for a in mfig.texts if a.get_gid() == _SOURCE_NOTE_GID]:
         old.remove()
+    # Below everything drawn so far (rotated tick labels and legends under the axes can
+    # reach past the figure's bottom edge), left-aligned with the leftmost artist.
+    x, y = 0.01, 0.0
+    try:
+        w_in, h_in = mfig.get_size_inches()
+        tight = mfig.get_tightbbox(mfig.canvas.get_renderer())
+        x = min(x, tight.x0 / w_in)
+        y = min(y, tight.y0 / h_in - 0.06 / h_in)
+    except Exception:  # pragma: no cover - backends without a renderer
+        pass
     mfig.text(
-        0.01,
-        0.0,
+        x,
+        y,
         note,
         ha="left",
         va="top",
         fontsize=t.caption_size,
         color=t.caption_color,
         gid=_SOURCE_NOTE_GID,
-        wrap=True,
     )
     return fig
 

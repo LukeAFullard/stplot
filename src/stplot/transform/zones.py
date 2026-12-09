@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import unicodedata
 import warnings
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -534,3 +536,59 @@ def summarise_zone_changes(
     if changed_only:
         table = table[table["Changed"]]
     return table.reset_index(drop=True)
+
+
+#: Values of ``area`` that mean "keep every FMU" in :func:`select_area`.
+WHOLE_REGION_ALIASES = ("whole region", "region", "all", "(all)", "")
+
+
+def _area_key(value: Any) -> str:
+    """Case-, whitespace- and macron-insensitive key, so "Manawatū" matches "Manawatu"."""
+    text = unicodedata.normalize("NFKD", " ".join(str(value).split()))
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+
+
+def select_area(
+    df: pd.DataFrame,
+    area: str | Sequence[str] | None = None,
+    *,
+    zone_col: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Limit results to one FMU / zone (or several), or keep the whole region.
+
+    Lets any chart or table be drawn for the whole region or for a single FMU from the
+    same data. Matching ignores case, extra spaces and macrons, so it also selects
+    boundary polygons (a ``GeoDataFrame`` with ``zone_col`` set to the polygon name
+    field) for the same FMU.
+
+    Required columns (config keys): ``zone_col`` (``"zone"``), unless ``area`` means the
+    whole region.
+
+    Args:
+        df: Results (or polygons) to filter.
+        area: FMU / zone name, a list of names, or ``None`` / ``"Whole region"`` for
+            every row.
+        zone_col: Column holding the FMU / zone name.
+        config: Config object or path.
+
+    Returns:
+        A filtered copy of ``df`` (same type, e.g. a ``GeoDataFrame`` stays one).
+
+    Raises:
+        KeyError: ``zone_col`` is missing.
+        ValueError: No row belongs to ``area``.
+    """
+    wanted = [area] if isinstance(area, str) or area is None else list(area)
+    wanted = [a for a in wanted if a is not None and _area_key(a) not in WHOLE_REGION_ALIASES]
+    if not wanted:
+        return df.copy()
+    cfg = ensure_config(config)
+    col = resolve_column(zone_col, cfg, "zone")
+    validate_columns(df, [col], context="select_area")
+    keys = {_area_key(a) for a in wanted}
+    mask = df[col].map(lambda v: pd.notna(v) and _area_key(v) in keys).astype(bool)
+    if not mask.any():
+        have = sorted(df[col].dropna().astype(str).unique())
+        raise ValueError(f"select_area: no rows with {col!r} in {wanted}. Available: {have[:20]}")
+    return df.loc[mask].copy()

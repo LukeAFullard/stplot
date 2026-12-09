@@ -104,6 +104,7 @@ Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](e
 - Loads One Plan workbooks, CSV / Excel / Parquet results, separate State + Trend files, several period files, custom YAML/TOML configs and spatial boundaries.
 - Checks run automatically on load; pick charts from a **gallery with previews** (recommended ones first), capture interactive Plotly charts as PNGs for Word, and download populated **`.docx` reports**, **HTML Companion Packs**, or **batch ZIPs**.
 - **One-click One Plan report**: the Word report, the HTML pack and a ZIP of every figure in one go (`stplot.reporting.build_one_plan_report`).
+- **Area**: every chart, table and batch export can be drawn for the **whole region** or for **one FMU**; the choice carries across pages, titles and captions name the FMU, and maps zoom to its boundary. Charts grouped by FMU can **Group by** subzone, catchment, water body, site type or SoE / impact instead, and the pass / fail bar can draw **one bar per FMU** (or subzone, water body ...) for the region.
 - **Site types** (River / Lake / Estuary / Beach) in the sidebar limit every chart, table and report; each chart can narrow them further (river profiles use rivers only). **River sites** chooses SoE and impact, SoE only or impact only; the pass / fail bar and the criteria ranking can show SoE and impact sites side by side.
 - FMU outlines can be fetched from the web layer named in the settings (`spatial_sources`) or uploaded.
 - Synthetic demo data for both assessments; "Show Python function names" reveals the `stplot` call behind each control.
@@ -177,6 +178,19 @@ chart_site_types:
   longitudinal_profile_plot: [River]   # One Plan preset default
 ```
 `stplot.transform.select_site_types(df, "River", config=cfg)` does the same for any data.
+
+### Whole region or one FMU (`select_area`)
+
+Any chart or table can be drawn for one FMU by filtering first; matching ignores case,
+spaces and macrons, so the same call picks that FMU's boundary polygons:
+
+```python
+fmu_df = stp.transform.select_area(df, "Manawatū", config=cfg)        # "Whole region" / None: all
+fmu_poly = stp.transform.select_area(fmus, "Manawatu", zone_col="Name", config=cfg)
+stp.plots.site_compliance_map(fmu_df, boundary=fmu_poly, config=cfg)
+stp.plots.pass_fail_bar(df, group_col=cfg.columns["zone"], config=cfg)  # one bar per FMU
+stp.plots.state_band_bar(fmu_df, group_col=cfg.columns["subzone"], config=cfg)
+```
 
 ### River SoE and impact sites (`split_by=`)
 `columns.site_status` (One Plan `Status`) splits river sites into State of Environment sites
@@ -338,7 +352,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - **One Plan compliance summaries** — `summarise_criteria_failures(...)` (per criterion: counted results met / not met per `result_filter`, plus Interim, Insufficient, excluded and flow-limited counts) and `summarise_site_compliance(...)` (the same per site, with coordinates). Only Final results count.
 - **Display order** — `ordered_levels(...)`, `apply_category_orders(...)`, `reorder_index(...)`, `site_order_template(...)`, `apply_site_order(...)` (see "Display order" above).
 - `merge_state_and_trends(...)` & `combine_period_dataframes(...)` — Join separate State & Trends tables (filtering to a target `trend_period`) and stack multi-period DataFrames.
-- `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping, per-site manual overrides, `site_types=` to leave some site types alone, `keep_existing=`, `original_col=` and `match_col=`). `guess_zone_name_column(...)` finds the polygon name field; `summarise_zone_changes(...)` lists each site's zone before and after.
+- `assign_zones(...)`, `assign_zones_spatial(...)`, `override_site_zones(...)` — Assign sites to FMUs/zones via lookup table or `geopandas` spatial join (with optional nearest-boundary snapping, per-site manual overrides, `site_types=` to leave some site types alone, `keep_existing=`, `original_col=` and `match_col=`). `select_area(...)` keeps one FMU (or several) or the whole region; `guess_zone_name_column(...)` finds the polygon name field; `summarise_zone_changes(...)` lists each site's zone before and after.
 - `derive_pass_fail(...)`, `derive_trend_direction_3level(...)`, `pair_upstream_downstream(...)`, `order_categories(...)`, `summarise_by_group(...)`, `standardize_columns(...)`.
 - **Report Tables & Site Selection**: `build_fmu_vs_region_table(...)`, `build_network_summary_table(...)`, `build_data_sufficiency_table(...)`, `build_indicator_coverage_table(...)`, `build_exceedance_watchlist_table(...)`, `build_site_master_table(...)`, `build_grade_change_table(...)`, `build_top_movers_table(...)`, `select_top_bottom_sites(...)`, `build_attribute_band_table(...)` (FMU × attribute A–E counts and % A/B), `build_trend_likelihood_table(...)` (indicator × IPCC likelihood counts, % improving / degrading), `build_grade_transition_matrix(...)`, `build_monitoring_coverage(...)`, `summarise_pass_rate(...)`, `normalize_trend_likelihood(...)`.
 

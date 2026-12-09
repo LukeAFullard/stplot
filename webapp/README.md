@@ -19,6 +19,11 @@
    below discharges, appendices), the HTML pack and a ZIP of every figure in one click; or
    build a report from your own basket of charts; and batch export.
 
+**Area** (on the chart, table and batch-export pages) draws for the whole region or one FMU;
+the choice carries across pages and maps zoom to the FMU's boundary. Charts grouped by FMU
+can **Group by** subzone, catchment, water body, site type or SoE / impact instead, and the
+pass / fail bar can draw **one bar per FMU** (or subzone, water body ...).
+
 **Site types** in the sidebar (River / Lake / Estuary / Beach) limit every chart, table and
 report; each chart can narrow them further. **River sites** picks SoE (RepSite) and impact
 sites, SoE only or impact only; the pass / fail bar and criteria ranking can show SoE and

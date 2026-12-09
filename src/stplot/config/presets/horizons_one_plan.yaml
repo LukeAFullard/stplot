@@ -204,8 +204,8 @@ valid_ranges:
 sentinel_values: {}
 
 spatial_sources:
-  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
-  horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=4326&f=geojson"
+  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=2193&f=geojson"
+  horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=2193&f=geojson"
 
 theme:
   # Calibri (Horizons brand), then metric-compatible Carlito, Arial and fallbacks; the

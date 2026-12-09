@@ -92,6 +92,7 @@ from stplot.transform.zones import (
     assign_zones_spatial,
     guess_zone_name_column,
     override_site_zones,
+    select_area,
     summarise_by_group,
     summarise_zone_changes,
 )
@@ -167,6 +168,7 @@ __all__ = [
     "merge_state_and_trends",
     "order_categories",
     "override_site_zones",
+    "select_area",
     "summarise_zone_changes",
     "PAIR_EFFECTS",
     "find_discharge_site_pairs",

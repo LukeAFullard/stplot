@@ -1143,6 +1143,7 @@ TRANSFORM_REGISTRY: dict[str, str] = {
     "site_order_template": "Step 3 — Display Order tab: download site order template",
     "apply_site_order": "Step 3 — Display Order tab: upload site order (upstream→downstream)",
     "select_site_types": "Sidebar — Site types (River / Lake / Estuary / Beach) for charts",
+    "select_area": "Explore / Tables / Batch export — Area: whole region or one FMU",
     "select_results": "Check data — Results to include in % met (statuses, flow-limited results)",
     "assign_water_body": "Report — River SoE / River impact / Lake / Estuary / Coastal groups",
     "find_discharge_site_pairs": "Report & Discharges — Sites above / below each discharge",
@@ -1341,18 +1342,22 @@ def default_plot_title(
     indicator: str | None = None,
     period: str | None = None,
     labels: dict[str, str] | None = None,
+    group: str | None = None,
 ) -> str:
     """Build a data-driven default title, e.g. ``"Dissolved Reactive Phosphorus — State Band
     Distribution, 2020-2025"``, from the current indicator / period slice.
 
     ``indicator`` / ``period`` of ``None`` or ``"(All)"`` are left out; ``labels`` maps raw
-    indicator codes to display names (``Config.labels``).
+    indicator codes to display names (``Config.labels``); ``group`` adds "by <group>"
+    (e.g. "subzone") before the period.
     """
     labels = labels or {}
     parts = [spec.label]
     if indicator and indicator != "(All)":
         parts.insert(0, labels.get(indicator, indicator))
     title = " — ".join(parts)
+    if group:
+        title += f" by {group}"
     if period and period != "(All)":
         title += f", {period}"
     return title

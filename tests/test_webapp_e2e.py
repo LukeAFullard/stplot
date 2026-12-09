@@ -358,9 +358,9 @@ def test_river_soe_and_impact_controls() -> None:
     """River SoE / impact: side by side on a chart, a sidebar choice and a report option."""
     at = _app("one_plan", "4. Plots & Maps")
     [s for s in at.selectbox if s.label == "Chart"][0].set_value("pass_fail_bar").run()
-    split = [c for c in at.checkbox if c.label == "Show SoE and impact sites side by side"]
-    assert split, [c.label for c in at.checkbox]
-    split[0].check().run()
+    split = [s for s in at.selectbox if s.label == "Show side by side"]
+    assert split and "River SoE and impact sites" in split[0].options, split
+    split[0].set_value("site_status").run()
     _button(at, "Generate Plot").click().run()
     assert not _errors(at), _errors(at)
     # Sidebar: SoE (RepSite) river sites only; other site types are kept.
@@ -368,8 +368,9 @@ def test_river_soe_and_impact_controls() -> None:
     assert river.value == "both"
     river.set_value("soe").run()
     assert any("rivers <b>SoE (RepSite) only</b>" in m.value for m in at.markdown)
-    # With impact sites hidden there is nothing to split.
-    assert not [c for c in at.checkbox if c.label == "Show SoE and impact sites side by side"]
+    # With impact sites hidden there is no SoE / impact split.
+    split = [s for s in at.selectbox if s.label == "Show side by side"]
+    assert not split or "River SoE and impact sites" not in split[0].options
     assert not _errors(at), _errors(at)
 
 
@@ -452,3 +453,63 @@ def test_wrong_assessment_for_the_data_is_flagged() -> None:
     assert not at.exception, [e.value for e in at.exception]
     notes = [str(w.value) for w in at.warning if "looks like" in str(w.value)]
     assert notes and "One Plan compliance" in notes[0]
+
+
+def _select(at: AppTest, label: str):
+    matches = [s for s in at.selectbox if s.label == label]
+    assert matches, f"No select box {label!r}; have {[s.label for s in at.selectbox]}"
+    return matches[0]
+
+
+@pytest.mark.parametrize("demo", list(DEMOS))
+def test_every_plot_template_for_one_fmu(demo: str) -> None:
+    """Every chart also renders (or explains) for a single FMU instead of the region."""
+    at = _app(demo, "4. Plots & Maps")
+    area = _select(at, "Area")
+    assert area.value == "Whole region" and len(area.options) > 2
+    fmu = area.options[1]
+    area.set_value(fmu).run()
+    failures: dict[str, str] = {}
+    for cat in registry.categories():
+        for spec in registry.specs_by_category(cat):
+            _select(at, "Chart group").set_value(cat).run()
+            _select(at, "Chart").set_value(spec.name).run()
+            assert _select(at, "Area").value == fmu  # the choice sticks across charts
+            gen = _button(at, "Generate Plot")
+            if gen.disabled:
+                continue
+            gen.click().run()
+            errs = _errors(at)
+            if errs and (demo, spec.name) not in EXPECTED_REFUSALS:
+                failures[spec.name] = errs[0][:300]
+    assert not failures, failures
+
+
+def test_area_and_grouping_controls() -> None:
+    at = _app("one_plan", "4. Plots & Maps")
+    fmu_col = "Freshwater.Management.Unit.FMU"
+    # Criterion charts can draw one bar per FMU for the region.
+    _select(at, "Chart").set_value("pass_fail_bar").run()
+    _select(at, "Bars for").set_value(fmu_col).run()
+    title = [t for t in at.text_input if t.label == "Title"][0]
+    assert " by FMU" in title.value
+    _button(at, "Generate Plot").click().run()
+    assert not _errors(at), _errors(at)
+    # One FMU: titles name it, and FMU is no longer offered as a grouping.
+    fmu = _select(at, "Area").options[2]
+    _select(at, "Area").set_value(fmu).run()
+    title = [t for t in at.text_input if t.label == "Title"][0]
+    assert title.value.startswith(f"{fmu} FMU: ")
+    assert "FMU" not in _select(at, "Bars for").options
+    _button(at, "Generate Plot").click().run()
+    assert not _errors(at), _errors(at)
+    assert f"{fmu} FMU" in at.session_state["last_output"]["caption"]
+    # The area carries over to the tables, which can group within it.
+    _goto(at, "5. Summary Tables")
+    assert _select(at, "Area").value == fmu
+    _select(at, "Table generator").set_value("build_network_summary_table").run()
+    _select(at, "Group by").set_value("Water.management.subzone.One.Plan").run()
+    _button(at, "Build Table").click().run()
+    assert not _errors(at), _errors(at)
+    _button(at, "➕ Add Table to Word Report Basket").click().run()
+    assert at.session_state["report_tables"][-1]["title"].startswith(f"{fmu} FMU: ")

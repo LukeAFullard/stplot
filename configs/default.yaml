@@ -162,9 +162,9 @@ palettes:
     line8: "#999999"
 
 spatial_sources:
-  nz_regional_councils: "https://services.arcgis.com/XTtANUDT8Va4DLwI/arcgis/rest/services/nz_regional_councils_2021/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
-  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
-  horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=4326&f=geojson"
+  nz_regional_councils: "https://services.arcgis.com/XTtANUDT8Va4DLwI/arcgis/rest/services/nz_regional_councils_2021/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=2193&f=geojson"
+  horizons_fmu: "https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/FMU_20210122/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=2193&f=geojson"
+  horizons_wms: "https://maps.horizons.govt.nz/arcgis/rest/services/LocalMapsPublic/Public_OnePlan/MapServer/3/query?where=1=1&outFields=*&returnGeometry=true&outSR=2193&f=geojson"
 
 theme:
   font_family: "DejaVu Sans"
