@@ -105,7 +105,7 @@ def test_compliance_dot_matrix_refuses_grades_without_pass_values() -> None:
     kw = {"site_col": "sID", "indicator_col": "npID", "result_col": "NOF_Grade"}
     with pytest.raises(ValueError, match="pass_values"):
         stp.plots.compliance_dot_matrix(df, **kw)
-    fig, ax = stp.plots.compliance_dot_matrix(df, pass_values=["A", "B"], **kw)
+    fig, ax = stp.plots.compliance_dot_matrix(df, pass_values=["A", "B"], pattern_cues=False, **kw)
     import matplotlib.colors as mcolors
 
     faces = [mcolors.to_hex(c.get_facecolors()[0]) for c in ax.collections]

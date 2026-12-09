@@ -86,23 +86,45 @@ def _crosstab_sites(
 
 
 def _fit_print_width(fig: Any, width_in: float) -> None:
-    """Resize a figure wider than its printed width to that width (same shape), so its
-    text prints at the theme's sizes instead of being shrunk when placed in Word."""
+    """Resize a figure wider than its printed width to that width, so its text prints at
+    the theme's sizes instead of being shrunk when placed in Word.
+
+    Scatter markers shrink with the figure (they are drawn at a size in points, so would
+    otherwise crowd each other), and grid-based figures are laid out again, growing in
+    height where needed so each plot keeps a usable height next to full-size labels."""
     import contextlib
 
     w, h = fig.get_size_inches()
     if width_in <= 0 or w <= width_in * 1.02:
         return
-    fig.set_size_inches(width_in, h * width_in / w)
+    f = width_in / w
     axes = fig.get_axes()
-    if (
+    ax_h = max((a.get_position().height * h for a in axes), default=0.0)
+    for a in axes:
+        for coll in a.collections:
+            sizes = coll.get_sizes() if hasattr(coll, "get_sizes") else None
+            if sizes is not None and len(sizes):
+                coll.set_sizes(sizes * f * f)
+    # Keep at least 70% of the height: wide charts squashed to the same shape leave too
+    # little room for their (now full-size) text.
+    new_h = h * max(f, 0.7)
+    fig.set_size_inches(width_in, new_h)
+    if not (
         fig.get_layout_engine() is None
         and axes
         and all(getattr(a, "get_subplotspec", lambda: None)() is not None for a in axes)
     ):
-        with contextlib.suppress(Exception), warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+        return
+    want = min(ax_h, 2.8)
+    with contextlib.suppress(Exception), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for _ in range(3):
             fig.tight_layout()
+            have = max(a.get_position().height for a in axes) * new_h
+            if have >= want * 0.97:
+                break
+            new_h += want - have
+            fig.set_size_inches(width_in, new_h)
 
 
 def build_one_plan_report(

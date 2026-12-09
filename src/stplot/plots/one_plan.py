@@ -250,7 +250,8 @@ def pass_fail_bar(
             ha="right" if x_rotation else "center",
         )
         ax.set_ylim(0, 108 if show_n else 102)
-        ax.set_yticks(range(0, 101, 10))
+        # 10% steps, or 20% / 25% when the axis is short (chosen when drawn).
+        ax.yaxis.set_major_locator(mtick.MaxNLocator(nbins="auto", steps=[1, 2, 2.5]))
         ax.yaxis.set_major_formatter(mtick.PercentFormatter(xmax=100, decimals=0))
 
         style_axes(ax, title=None, xlabel=xlabel, ylabel=ylabel, config=cfg)
@@ -268,42 +269,41 @@ def pass_fail_bar(
                     )
                 )
                 labels.append(resolve_label(level, cfg))
-        ax.legend(
+        # Legend, title and subtitle stacked above the "n =" labels, spaced in points
+        # (not axes fractions) so they keep clear of each other at any figure size.
+        n_pts = (font + 6) if show_n else 2
+        leg = ax.legend(
             handles,
             labels,
             title=legend_title,
-            loc="upper center",
-            bbox_to_anchor=(0.5, 1.15),
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1.0),
+            borderaxespad=n_pts / cfg.theme.legend_size,
             ncol=len(handles),
             frameon=False,
             fontsize=cfg.theme.legend_size,
             title_fontsize=cfg.theme.legend_size,
         )
-
-        if title or subtitle:
-            if title:
-                ax.text(
-                    0.5,
-                    1.24 if subtitle else 1.19,
-                    title,
-                    transform=ax.transAxes,
-                    ha="center",
-                    va="bottom",
-                    fontsize=cfg.theme.title_size,
-                    color=cfg.theme.text_color,
-                    fontweight=cfg.theme.title_weight,
-                )
-            if subtitle:
-                ax.text(
-                    0.5,
-                    1.18,
-                    subtitle,
-                    transform=ax.transAxes,
-                    ha="center",
-                    va="bottom",
-                    fontsize=cfg.theme.subtitle_size,
-                    color=cfg.theme.text_color,
-                )
+        anchor: Any = leg  # each line sits 4 pt above the one below, at draw time
+        for text, size, extra in (
+            (subtitle, cfg.theme.subtitle_size, {}),
+            (title, cfg.theme.title_size, {"fontweight": cfg.theme.title_weight}),
+        ):
+            if not text:
+                continue
+            anchor = ax.annotate(
+                text,
+                xy=(0.5, 1.0),
+                xycoords=anchor,
+                xytext=(0, 4),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=size,
+                color=cfg.theme.text_color,
+                annotation_clip=False,
+                **extra,
+            )
 
     return fig, ax
 

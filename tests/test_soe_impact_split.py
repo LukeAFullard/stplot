@@ -142,7 +142,11 @@ def test_ranking_split_count_and_percent(df, cfg, tmp_path) -> None:
         df, split_by="site_status", site_types="River", config=cfg
     )
     assert _legend(ax) == ["SoE", "Impact"]
-    soe = [p for p in ax.patches if p.get_facecolor()[:3] == matplotlib.colors.to_rgb("#22303c")]
+    soe = [
+        p
+        for p in ax.patches
+        if p.get_facecolor()[:3] == matplotlib.colors.to_rgb(cfg.palettes["site_status"]["RepSite"])
+    ]
     assert soe, "SoE bars use the site_status palette"
     fig.savefig(tmp_path / "rank.png")
     plt.close(fig)
