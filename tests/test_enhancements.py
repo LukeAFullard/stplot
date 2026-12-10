@@ -369,3 +369,14 @@ def test_small_multiples_shared_legend_is_union_in_canonical_order() -> None:
     labels = [t.get_text() for t in fig.legends[0].get_texts()]
     plt.close(fig)
     assert labels == ["A", "B", "C", "D"]
+
+
+def test_compliance_dot_matrix_first_site_on_top() -> None:
+    df = pd.DataFrame({"s": ["b", "a", "c"], "i": ["x", "x", "x"], "r": ["Pass", "Fail", "Pass"]})
+    order = ["c", "a", "b"]
+    fig, ax = stp.plots.compliance_dot_matrix(
+        df, site_col="s", indicator_col="i", result_col="r", site_order=order
+    )
+    ticks = {t.get_text(): y for t, y in zip(ax.get_yticklabels(), ax.get_yticks(), strict=True)}
+    plt.close(fig)
+    assert ticks["c"] > ticks["a"] > ticks["b"]  # first in the order is the top row

@@ -95,6 +95,8 @@ def _counts(work: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
             "n_final": (status == STATUS_FINAL) & has,
             "n_interim": interim,
             "n_interim_failed": interim & ~passed,
+            "n_interim_counted": counted & (status == STATUS_INTERIM),
+            "n_interim_met": counted & passed & (status == STATUS_INTERIM),
             "n_insufficient": (status == STATUS_INSUFFICIENT) & ~counted,
             "n_excluded": status == STATUS_EXCLUDED,
             "n_flow_limited": counted & work["_flow_limited"].astype(bool),
@@ -129,7 +131,9 @@ def summarise_criteria_failures(
     Returns:
         DataFrame with ``attribute_col``, ``Label``, ``n_counted``, ``n_met``,
         ``n_failed``, ``n_final``, ``n_interim``,
-        ``n_interim_failed`` (Interim not counted), ``n_insufficient``, ``n_excluded``
+        ``n_interim_failed`` (Interim not counted), ``n_interim_counted`` and
+        ``n_interim_met`` (Interim results that are counted, when ``count_statuses``
+        includes Interim), ``n_insufficient``, ``n_excluded``
         (flow rule), ``n_flow_limited`` (counted results with an insufficient flow
         record), ``pct_met`` and ``pct_failed`` (of counted results), sorted by
         ``n_failed`` (most first).
@@ -189,7 +193,9 @@ def summarise_site_compliance(
     Returns:
         DataFrame with ``site_col``, the extra columns, ``n_counted``, ``n_met``,
         ``n_failed``, ``n_final``, ``n_interim``,
-        ``n_interim_failed`` (Interim not counted), ``n_insufficient``, ``n_excluded``
+        ``n_interim_failed`` (Interim not counted), ``n_interim_counted`` and
+        ``n_interim_met`` (Interim results that are counted), ``n_insufficient``,
+        ``n_excluded``
         (flow rule), ``n_flow_limited`` (counted results with an insufficient flow
         record), ``pct_met`` and ``pct_failed`` (of counted results).
     """

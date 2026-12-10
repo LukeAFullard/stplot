@@ -158,3 +158,41 @@ def test_site_types_and_period(bundle, cfg, tmp_path) -> None:
         stp.reporting.build_one_plan_report(
             bundle["state_df"], tmp_path / "x", period="1999", config=cfg
         )
+
+
+def test_default_counts_final_only_wording(built) -> None:
+    import docx
+
+    assert "Interim met" not in built["tables"]["headline"].columns
+    doc = docx.Document(str(built["docx"]))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Only Final results are counted as met or not met." in text
+    assert "Interim and Insufficient results are listed but not counted." in text
+
+
+def test_final_and_interim_counted_together(bundle, cfg, tmp_path) -> None:
+    import docx
+
+    res = stp.reporting.build_one_plan_report(
+        bundle["state_df"],
+        tmp_path,
+        site_types="River",
+        count_statuses=["Final", "Interim"],
+        html=False,
+        figures_zip=False,
+        config=cfg,
+    )
+    head = res["tables"]["headline"].set_index("Water body")
+    assert {"Final met", "Interim met"} <= set(head.columns)
+    # Combined counts are the sum of the separate ones.
+    fin_n = int(head.loc["All sites", "Final met"].split(" of ")[1].replace(",", ""))
+    int_n = int(head.loc["All sites", "Interim met"].split(" of ")[1].replace(",", ""))
+    assert fin_n + int_n == head.loc["All sites", "Results counted"]
+    first = res["key_findings"][0]
+    assert "Final and Interim results met" in first and " Final and " in first
+    assert first.endswith(" Interim results.")
+    text = "\n".join(p.text for p in docx.Document(str(res["docx"])).paragraphs)
+    assert "Final and Interim results are counted together" in text
+    assert "Interim and Insufficient results are listed" not in text
+    # FMU summaries give the split too.
+    assert any("Interim results met their criteria" in e.get("summary", "") for e in res["fmus"])

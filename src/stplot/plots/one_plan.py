@@ -622,7 +622,8 @@ def compliance_dot_matrix(
         )
     )
 
-    site_to_y = {s: idx for idx, s in enumerate(sites)}
+    # First site in the order is the top row (reads top-down like a table).
+    site_to_y = {s: len(sites) - 1 - idx for idx, s in enumerate(sites)}
     ind_to_x = {ind: idx for idx, ind in enumerate(indicators)}
 
     ok_col = interim_col if interim_col is not None else cfg.columns.get("filter_ok")
@@ -725,7 +726,7 @@ def compliance_dot_matrix(
         ax.set_xticks(range(len(indicators)))
         ax.set_xticklabels(indicators, rotation=270, ha="center", va="top")
         ax.set_yticks(range(len(sites)))
-        ax.set_yticklabels(sites)
+        ax.set_yticklabels(sites[::-1])
         ax.set_xlim(-0.7, len(indicators) - 0.3)
         ax.set_ylim(-0.7, len(sites) - 0.3)
         ax.tick_params(length=0, pad=8)

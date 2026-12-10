@@ -82,7 +82,7 @@ def test_card_states_comparison_basis(cfg) -> None:
     df = _network_change().assign(**{"NZTM.X": 1.0, "NZTM.Y": 2.0})
     fig, ax = stp.plots.one_plan_fmu_card(df, "North", config=cfg)
     texts = " ".join(t.get_text() for t in ax.texts)
-    assert "no change" in texts and "same 1 sites" in texts
+    assert "no change" in texts and "same 1 site," in texts
     plt.close(fig)
     fig, ax = stp.plots.one_plan_fmu_card(df, "North", consistent_sites=False, config=cfg)
     texts = " ".join(t.get_text() for t in ax.texts)

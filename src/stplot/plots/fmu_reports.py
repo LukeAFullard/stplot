@@ -34,6 +34,10 @@ from stplot.transform.status import describe_result_selection, site_type_filter
 FMU_FIGURES = ("card", "ranking", "map")
 
 
+def _n(n: int, word: str) -> str:
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
 def _fmt_pct(v: Any) -> str:
     return "–" if pd.isna(v) else f"{float(v):.0f}%"
 
@@ -177,8 +181,14 @@ def export_one_plan_fmu_figures(
         when = f" in {period}" if period else ""
         summary = (
             f"{int(tot['n_met'])} of {int(tot['n_counted'])} {lbl} One Plan results met their "
-            f"criteria ({_fmt_pct(tot['pct_met'])}) at {cur[r_site].nunique()} sites{when}."
+            f"criteria ({_fmt_pct(tot['pct_met'])}) at {_n(cur[r_site].nunique(), 'site')}{when}."
         )
+        if int(tot["n_interim_counted"]):
+            n_int, m_int = int(tot["n_interim_counted"]), int(tot["n_interim_met"])
+            summary += (
+                f" Of these, {int(tot['n_met']) - m_int} of {int(tot['n_counted']) - n_int} "
+                f"Final and {m_int} of {n_int} Interim results met their criteria."
+            )
         if change_tab is not None and name in change_tab.index:
             ch = change_tab.loc[name]
             if pd.notna(ch["change_pts"]):
@@ -186,10 +196,10 @@ def export_one_plan_fmu_figures(
                 move = (
                     "unchanged"
                     if abs(d) < 0.5
-                    else f"{'up' if d > 0 else 'down'} {abs(d):.0f} points"
+                    else f"{'up' if d > 0 else 'down'} {_n(round(abs(d)), 'point')}"
                 )
                 basis = (
-                    f"on the same {int(ch['n_sites'])} sites"
+                    f"on the same {_n(int(ch['n_sites']), 'site')}"
                     if consistent_sites
                     else "across all results"
                 )
@@ -288,7 +298,12 @@ def export_one_plan_fmu_figures(
                 else "."
             ),
             "ranking": f"One Plan criteria most often not met in the {name} FMU{when} "
-            f"({basis_text}; results not counted shown separately).",
+            f"({basis_text}"
+            + (
+                "; Interim results not counted shown separately)."
+                if "Interim" not in counted
+                else ")."
+            ),
             "map": f"Criteria met and not met at each {name} FMU site{when} ({basis_text}).",
         }
         for key in figures:

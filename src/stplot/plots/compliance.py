@@ -1284,6 +1284,8 @@ def one_plan_fmu_card(
             "n_counted": n,
             "n_met": int(tot["n_met"]),
             "n_interim": int(tot["n_interim"]),
+            "n_interim_counted": int(tot["n_interim_counted"]),
+            "n_interim_met": int(tot["n_interim_met"]),
             "n_insufficient": int(tot["n_insufficient"]),
             "n_excluded": int(tot["n_excluded"]),
             "n_flow_limited": int(tot["n_flow_limited"]),
@@ -1372,7 +1374,8 @@ def one_plan_fmu_card(
         ax_head.text(
             0.0,
             0.22,
-            f"{h['n_met']} of {h['n_counted']} {lbl} results at {h['n_sites']} sites",
+            f"{h['n_met']} of {h['n_counted']} {lbl} results at {h['n_sites']} "
+            + ("site" if h["n_sites"] == 1 else "sites"),
             fontsize=t.label_size,
             color=colors["text"],
             transform=ax_head.transAxes,
@@ -1385,6 +1388,13 @@ def one_plan_fmu_card(
         if h["n_excluded"]:
             not_counted.append(f"{h['n_excluded']} flow-limited")
         notes = []
+        if h["n_interim_counted"]:
+            n_fin = h["n_counted"] - h["n_interim_counted"]
+            m_fin = h["n_met"] - h["n_interim_met"]
+            notes.append(
+                f"Final {m_fin} of {n_fin} met · Interim {h['n_interim_met']} of "
+                f"{h['n_interim_counted']} met"
+            )
         if not_counted:
             notes.append("Not counted: " + " · ".join(not_counted))
         if h["n_flow_limited"]:
@@ -1426,7 +1436,8 @@ def one_plan_fmu_card(
                 va="center",
             )
             basis = (
-                f"same {int(change['n_sites'])} sites, {int(change['n_results'])} results"
+                f"same {int(change['n_sites'])} site{'' if int(change['n_sites']) == 1 else 's'}, "
+                f"{int(change['n_results'])} results"
                 if consistent_sites
                 else "all results in each period"
             )

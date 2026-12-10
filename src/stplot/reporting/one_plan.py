@@ -55,13 +55,35 @@ def _change(n_met: int, n: int, p_met: int, p_n: int) -> str:
     if not (n and p_n):
         return "–"
     d = round(100 * (n_met / n - p_met / p_n))
-    return f"{d:+d} points" if d else "no change"
+    return f"{d:+d} point{'' if abs(d) == 1 else 's'}" if d else "no change"
 
 
 def _met_counts(w: pd.DataFrame) -> tuple[int, int]:
     counted = w["_counted"].astype(bool)
     met = counted & w["_pass"].map(lambda v: v is True)
     return int(met.sum()), int(counted.sum())
+
+
+def _met_of(w: pd.DataFrame, status: str) -> str:
+    """``"met of counted"`` for the counted results with one data status."""
+    n_met, n = _met_counts(w[w["_status"] == status])
+    return f"{n_met} of {n}" if n else "–"
+
+
+def _counting_note(statuses: list[str], present: set[str]) -> str:
+    """Which statuses are combined in the met / not met counts and which are only listed."""
+    counted = [s for s in statuses if s in present] or statuses
+    rest = [s for s in (*_ALL_STATUSES, "Excluded") if s in present and s not in statuses]
+    if len(counted) > 1:
+        text = (
+            f"{' and '.join(counted)} results are counted together as met or not met: "
+            "percentages combine them, and they are also given separately where shown."
+        )
+    else:
+        text = f"Only {counted[0]} results are counted as met or not met."
+    if rest:
+        text += f" {' and '.join(rest)} results are listed but not counted."
+    return text
 
 
 def _crosstab_sites(
@@ -230,7 +252,11 @@ def build_one_plan_report(
     from stplot.reporting.templates import create_one_plan_report_template
     from stplot.reporting.word import add_styled_table, render_docx_report
     from stplot.transform.checks import find_data_issues, summarise_data_issues
-    from stplot.transform.compliance import _with_status, summarise_criteria_failures
+    from stplot.transform.compliance import (
+        _with_status,
+        counted_statuses,
+        summarise_criteria_failures,
+    )
     from stplot.transform.filters import _to_pass_bool
     from stplot.transform.ordering import ordered_levels
     from stplot.transform.pairing import PAIR_EFFECTS, pair_discharge_sites
@@ -290,6 +316,8 @@ def build_one_plan_report(
     prev = _in_period(df, previous_period) if previous_period else cur.iloc[0:0]
     w_prev = _status(prev) if not prev.empty else None
     basis = describe_result_selection(count_statuses, flow_limited, cfg, df=df)
+    # Status names (Final, Interim) keep their capitals mid-sentence.
+    basis_lc = basis[0].lower() + basis[1:] if basis.startswith("All ") else basis
 
     print_w_in = float(cfg.document.figure_width_mm) / 25.4
     tracker = CaptionTracker()
@@ -348,6 +376,9 @@ def build_one_plan_report(
 
     # --- executive summary: headline table ------------------------------------------
     say("Summarising the data")
+    # Statuses counted together; with more than one, tables also show each separately.
+    counted_now = set(w_cur.loc[w_cur["_counted"].astype(bool), "_status"])
+    split_statuses = [s for s in _ALL_STATUSES if s in counted_now]
     rows = []
     for lvl in [*wb_levels, "All sites"]:
         sub = w_cur if lvl == "All sites" else w_cur[w_cur[wb] == lvl]
@@ -361,6 +392,9 @@ def build_one_plan_report(
             "Criteria met": n_met,
             f"% met {period or ''}".strip(): _pct(n_met, n),
         }
+        if len(split_statuses) > 1:
+            for st_ in split_statuses:
+                row[f"{st_} met"] = _met_of(sub, st_)
         if w_prev is not None:
             psub = w_prev if lvl == "All sites" else w_prev[w_prev[wb] == lvl]
             p_met, p_n = _met_counts(psub)
@@ -370,8 +404,13 @@ def build_one_plan_report(
     _table(
         "headline",
         pd.DataFrame(rows),
-        f"One Plan criteria met by water body{when} ({basis.lower()}; all sites monitored "
-        "in each period).",
+        f"One Plan criteria met by water body{when} ({basis_lc}"
+        + (
+            f" combined, and each shown separately in the {' / '.join(split_statuses)} met columns"
+            if len(split_statuses) > 1
+            else ""
+        )
+        + "; all sites monitored in each period).",
         "Summary",
     )
 
@@ -886,9 +925,16 @@ def build_one_plan_report(
             cur.assign(_all="Region"), group_col="_all", pass_values=["Pass"], config=cfg, **sel
         )
         row = whole.iloc[0]
+        split = ""
+        if len(split_statuses) > 1:
+            parts = []
+            for st_ in split_statuses:
+                n_met_s, n_s = _met_counts(w_cur[w_cur["_status"] == st_])
+                parts.append(f"{_pct(n_met_s, n_s)} of {n_s:,} {st_}")
+            split = f": {' and '.join(parts)} results"
         findings.append(
-            f"{row['pct_pass']:.0f}% of {int(row['n']):,} {basis.lower()} met their One Plan "
-            f"criteria across the region{when}."
+            f"{row['pct_pass']:.0f}% of {int(row['n']):,} {basis_lc} met their One Plan "
+            f"criteria across the region{when}{split}."
         )
     except Exception:  # noqa: BLE001 - findings are best-effort text
         pass
@@ -939,8 +985,11 @@ def build_one_plan_report(
             "executive_summary": executive_summary,
             "key_findings": findings,
             "data_sufficiency_notes": (
-                f"Results counted: {basis}. Interim and insufficient results are listed "
-                "but not counted as met or not met."
+                f"Results counted: {basis}. "
+                + _counting_note(
+                    list(counted_statuses(count_statuses, flow_limited, cfg)[0]),
+                    set(w_cur["_status"]),
+                )
             ),
             "fmus": fmus,
         }
