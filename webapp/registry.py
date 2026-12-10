@@ -1196,6 +1196,7 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "pass_fail_labels": "Helper: plots map boolean pass columns to Pass / Fail.",
         "FLOW_LIMITED_OPTIONS": "Constant: count / interim / exclude choices for FlowOK False.",
         "counts_results": "Decorator adding count_statuses / flow_limited to plots and tables.",
+        "describe_flow_rule": "Helper: the flow-rule sentence in report captions.",
         "describe_result_selection": "Helper: the 'Results counted' note under outputs.",
         "flow_limited_mask": "Helper used by select_results and the flow-limited markers.",
         "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
