@@ -45,6 +45,7 @@ EXPECTED_REFUSALS = {
     # One Plan Pass/Fail charts given NOF grades.
     ("npsfm", "pass_fail_bar"),
     ("npsfm", "pass_fail_donuts"),
+    ("npsfm", "compliance_period_dots"),
 }
 
 

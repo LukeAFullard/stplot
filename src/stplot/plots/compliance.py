@@ -788,6 +788,7 @@ def compliance_period_dots(
     df: pd.DataFrame,
     *,
     group_col: str | None = None,
+    attribute_col: str | None = None,
     period_col: str | None = None,
     result_col: str | None = None,
     filter_col: str | None = None,
@@ -822,6 +823,8 @@ def compliance_period_dots(
 
     Args:
         group_col: Column giving the rows, e.g. ``config.columns["zone"]`` for FMUs.
+        attribute_col: Criterion column (``"attribute"``), needed unless ``group_col``
+            is given; rows use the criterion label column when the data have one.
         periods: Periods to show, oldest first (default: every period, in the configured
             or sorted order).
         group_order: Row order, top first (default: worst first in the latest period).
@@ -847,6 +850,7 @@ def compliance_period_dots(
     table = summarise_compliance_by_period(
         df,
         group_col=group_col,
+        attribute_col=attribute_col,
         period_col=r_per,
         result_col=result_col,
         filter_col=filter_col,
@@ -855,7 +859,10 @@ def compliance_period_dots(
         config=cfg,
     )
     if table.empty:
-        raise ValueError("compliance_period_dots: no counted results to plot.")
+        raise ValueError(
+            "compliance_period_dots: no counted results to plot. It needs met / not met "
+            "results (Pass / Fail or True / False) with a counted status."
+        )
     r_grp = table.columns[0]
     have = table[r_per].unique().tolist()
     if periods is None:

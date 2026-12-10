@@ -957,6 +957,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             " the change since the previous period."
         ),
         col_params=(
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
             ColumnParam("period_col", "period", "Period column", optional=False),
             ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
         ),
@@ -1240,12 +1241,12 @@ RECOMMENDED: dict[str, list[str]] = {
     "horizons_one_plan": [
         "one_plan_fmu_card",
         "criteria_failure_ranking",
-        "compliance_period_dots",
         "site_compliance_map",
         "compliance_dot_matrix",
         "longitudinal_profile_plot",
         "criteria_ratio_plot",
         "pass_fail_bar",
+        "compliance_period_dots",
         "site_compliance_map_plotly",
         "discharge_effect_chart",
         "discharge_pair_matrix",

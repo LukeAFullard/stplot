@@ -223,6 +223,7 @@ def summarise_compliance_by_period(
     df: pd.DataFrame,
     *,
     group_col: str | None = None,
+    attribute_col: str | None = None,
     period_col: str | None = None,
     result_col: str | None = None,
     filter_col: str | None = None,
@@ -237,11 +238,13 @@ def summarise_compliance_by_period(
 
     Required columns (config keys): ``period_col`` (``"period"``), ``result_col``
     (``"state_band"``); ``group_col`` defaults to the criterion label column
-    (``"attribute_label"``) when present, else the criterion (``"attribute"``).
-    ``filter_col`` (``"filter_ok"``) is used when present.
+    (``"attribute_label"``) when present, else the criterion (``attribute_col``,
+    ``"attribute"``). ``filter_col`` (``"filter_ok"``) is used when present.
 
     Args:
         group_col: Column to group by, e.g. ``config.columns["zone"]`` for FMUs.
+        attribute_col: Criterion column, used when ``group_col`` is not given and the
+            data have no criterion label column.
         count_statuses: Statuses counted (default ``config.result_filter``, else Final).
         flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
 
@@ -256,7 +259,9 @@ def summarise_compliance_by_period(
     r_res = resolve_column(result_col, cfg, "state_band")
     if group_col is None:
         lab = cfg.columns.get("attribute_label")
-        group_col = lab if lab and lab in df.columns else resolve_column(None, cfg, "attribute")
+        r_attr = resolve_column(attribute_col, cfg, "attribute")
+        validate_columns(df, [r_attr], context="summarise_compliance_by_period")
+        group_col = lab if lab and lab in df.columns else r_attr
     validate_columns(df, [group_col, r_per, r_res], context="summarise_compliance_by_period")
     work = _with_status(
         df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
