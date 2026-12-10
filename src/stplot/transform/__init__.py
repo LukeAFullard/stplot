@@ -13,6 +13,7 @@ from stplot.transform.checks import (
 )
 from stplot.transform.columns import apply_display_labels, standardize_columns, validate_columns
 from stplot.transform.compliance import (
+    summarise_compliance_by_period,
     summarise_compliance_change,
     summarise_criteria_failures,
     summarise_site_compliance,
@@ -99,6 +100,7 @@ from stplot.transform.zones import (
 )
 
 __all__ = [
+    "summarise_compliance_by_period",
     "summarise_compliance_change",
     "summarise_criteria_failures",
     "summarise_site_compliance",

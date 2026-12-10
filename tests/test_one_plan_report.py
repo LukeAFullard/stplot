@@ -220,3 +220,15 @@ def test_flow_rule_is_a_separate_sentence(bundle, cfg, tmp_path) -> None:
     text = "\n".join(p.text for p in doc.paragraphs)
     text += "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
     assert "; Final results with an insufficient flow record" not in text
+
+
+def test_fmu_ranking_is_optional(bundle, cfg, tmp_path) -> None:
+    common = dict(site_types="River", html=False, figures_zip=False, config=cfg)
+    res = stp.reporting.build_one_plan_report(bundle["state_df"], tmp_path / "a", **common)
+    assert res["fmus"] and not any("ranking_fig" in e for e in res["fmus"])
+    caps = [c for e in res["fmus"] for k, c in e.items() if k.endswith("_caption")]
+    assert not any("most often not met in the" in c for c in caps)
+    res = stp.reporting.build_one_plan_report(
+        bundle["state_df"], tmp_path / "b", fmu_ranking=True, **common
+    )
+    assert all("ranking_fig" in e for e in res["fmus"])

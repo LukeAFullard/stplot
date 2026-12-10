@@ -12,6 +12,7 @@ from stplot.plots.barbell import barbell_plot, multi_node_barbell, slopegraph
 from stplot.plots.batch import batch_export_by_group, slugify
 from stplot.plots.choropleth import fmu_choropleth_map, small_multiple_maps
 from stplot.plots.compliance import (
+    compliance_period_dots,
     criteria_failure_ranking,
     longitudinal_profile_plot,
     one_plan_fmu_card,
@@ -106,6 +107,7 @@ __all__ = [
     "nz_regions",
     "FMU_FIGURES",
     "export_one_plan_fmu_figures",
+    "compliance_period_dots",
     "criteria_failure_ranking",
     "criteria_failure_ranking_plotly",
     "site_compliance_map_plotly",

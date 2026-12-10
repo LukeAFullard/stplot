@@ -31,6 +31,7 @@ from stplot.transform.compliance import (
     _counts,
     _with_status,
     counted_label,
+    summarise_compliance_by_period,
     summarise_compliance_change,
     summarise_criteria_failures,
     summarise_site_compliance,
@@ -756,6 +757,247 @@ def _criteria_failure_ranking_split(
         handles, names = ax.get_legend_handles_labels()
         ax.legend(handles, names, loc="lower right", frameon=False)
         style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# Change by period: one dot per period on each criterion's row
+# ---------------------------------------------------------------------------
+PERIOD_MARKERS = ("D", "s", "^", "o")
+
+
+def _period_colors(periods: list[str], palette: Any, cfg: Config) -> dict[str, str]:
+    """Period → colour: ``palette`` (dict or list), else ``config.palettes["periods"]``,
+    else a ramp from a tint of the theme text colour (oldest) to the text colour."""
+    from matplotlib.colors import LinearSegmentedColormap, to_hex, to_rgb
+
+    given = palette if palette is not None else cfg.palettes.get("periods")
+    if isinstance(given, dict) and all(p in given for p in periods):
+        return {p: given[p] for p in periods}
+    if isinstance(given, (list, tuple)) and len(given) >= len(periods):
+        return dict(zip(periods, given[-len(periods) :], strict=True))
+    dark = np.array(to_rgb(cfg.theme.text_color))
+    light = 0.45 * dark + 0.55 * np.array(to_rgb(cfg.theme.background_color))
+    cmap = LinearSegmentedColormap.from_list("periods", [tuple(light), tuple(dark)])
+    n = len(periods)
+    return {p: to_hex(cmap(i / max(n - 1, 1))) for i, p in enumerate(periods)}
+
+
+@site_type_filter
+def compliance_period_dots(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    period_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    periods: list[str] | None = None,
+    group_order: list[str] | None = None,
+    min_n: int = 5,
+    markers: list[str] | tuple[str, ...] | None = None,
+    latest_scale: float = 1.9,
+    show_change: bool = True,
+    palette: dict[str, str] | list[str] | None = None,
+    title: str | None = None,
+    xlabel: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Share of counted results meeting each criterion in every assessment period: one
+    row per criterion (or other group), one dot per period on the row's line.
+
+    Each period has its own shape and shade (oldest light, latest dark); the latest is
+    a larger circle drawn on top. The latest % met and the change since the previous
+    period are written at the right of each row. Rows are sorted worst first by the
+    latest period. Dots resting on fewer than ``min_n`` results are faded. Data come
+    from :func:`stplot.transform.summarise_compliance_by_period`.
+
+    Required columns (config keys): ``period_col`` (``"period"``), ``result_col``
+    (``"state_band"``); ``group_col`` defaults to the criterion label
+    (``"attribute_label"``) when present, else ``"attribute"``. ``filter_col``
+    (``"filter_ok"``) is used when present.
+
+    Args:
+        group_col: Column giving the rows, e.g. ``config.columns["zone"]`` for FMUs.
+        periods: Periods to show, oldest first (default: every period, in the configured
+            or sorted order).
+        group_order: Row order, top first (default: worst first in the latest period).
+        min_n: Dots resting on fewer counted results are faded.
+        markers: One marker per period, oldest first (default diamond, square,
+            triangle, circle; the latest period always gets the last).
+        latest_scale: Size of the latest period's dot relative to the others.
+        show_change: Write the latest % met and the change since the previous period.
+        palette: Period colours (dict or list, oldest first; default
+            ``config.palettes["periods"]``, else shades of the theme text colour).
+        count_statuses: Statuses counted (default ``config.result_filter``, else Final).
+        flow_limited: ``"count"`` / ``"interim"`` / ``"exclude"`` for flow-limited results.
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    import textwrap
+
+    from matplotlib.transforms import offset_copy
+
+    cfg = ensure_config(config)
+    r_per = resolve_column(period_col, cfg, "period")
+    table = summarise_compliance_by_period(
+        df,
+        group_col=group_col,
+        period_col=r_per,
+        result_col=result_col,
+        filter_col=filter_col,
+        count_statuses=count_statuses,
+        flow_limited=flow_limited,
+        config=cfg,
+    )
+    if table.empty:
+        raise ValueError("compliance_period_dots: no counted results to plot.")
+    r_grp = table.columns[0]
+    have = table[r_per].unique().tolist()
+    if periods is None:
+        periods = ordered_levels(
+            pd.Series(have), col=r_per, kind="periods", default="sorted", config=cfg
+        )
+    else:
+        periods = [str(p) for p in periods]
+    shown = [p for p in periods if p in set(have)]
+    if not shown:
+        raise ValueError(
+            f"compliance_period_dots: none of the periods {periods} has counted results."
+        )
+    table = table[table[r_per].isin(shown)]
+    latest = periods[-1]
+    prev = periods[-2] if len(periods) > 1 else None
+    pct = table.pivot(index=r_grp, columns=r_per, values="pct_met")
+    num = table.pivot(index=r_grp, columns=r_per, values="n_counted")
+    if group_order is not None:
+        groups = [g for g in group_order if g in pct.index]
+    else:
+        last = pct[latest] if latest in pct.columns else pd.Series(dtype=float)
+        groups = sorted(
+            pct.index,
+            key=lambda g: (pd.isna(last.get(g)), last.get(g, 0) or 0, str(g)),
+        )
+    mk = list(markers or PERIOD_MARKERS)
+    if len(mk) < len(periods):
+        mk = [mk[0]] * (len(periods) - len(mk)) + mk
+    marker_of = dict(zip(periods, mk[-len(periods) :], strict=True))
+    color_of = _period_colors(periods, palette, cfg)
+    colors = _colors(cfg)
+    t = cfg.theme
+    base = 56.0
+    n_rows = len(groups)
+    size = figsize or _figsize(cfg, "compliance_period_dots", (8.0, 1.6 + 0.42 * n_rows))
+    lbl = counted_label(count_statuses, cfg)
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        band = t.grid_color
+        for i, g in enumerate(groups):
+            if i % 2 == 0:
+                ax.axhspan(i - 0.5, i + 0.5, color=band, alpha=0.35, zorder=0, lw=0)
+            row = pct.loc[g]
+            xs = [row[p] for p in shown if pd.notna(row.get(p))]
+            if len(xs) > 1:
+                ax.plot([min(xs), max(xs)], [i, i], color=colors["line"], lw=1.6, zorder=1)
+            for p in shown:
+                if pd.isna(row.get(p)):
+                    continue
+                is_last = p == latest
+                ax.scatter(
+                    row[p],
+                    i,
+                    s=base * (latest_scale if is_last else 1.0),
+                    marker=marker_of[p],
+                    color=color_of[p],
+                    edgecolor=t.background_color,
+                    linewidth=1.2 if is_last else 0.6,
+                    alpha=1.0 if num.loc[g, p] >= min_n else 0.3,
+                    zorder=4 if is_last else 3,
+                )
+            if not show_change:
+                continue
+            text_kw = {"clip_on": False, "va": "center", "fontsize": t.caption_size}
+            if pd.notna(row.get(latest)):
+                ax.text(
+                    104,
+                    i - (0.14 if prev else 0),
+                    f"{row[latest]:.0f}% of {int(num.loc[g, latest])}",
+                    color=colors["text"],
+                    **text_kw,
+                )
+                if prev is not None and pd.notna(row.get(prev)):
+                    d = round(row[latest] - row[prev])
+                    word = "no change" if d == 0 else f"{d:+d} pt" + ("" if abs(d) == 1 else "s")
+                    ax.text(
+                        104,
+                        i + 0.22,
+                        f"{word} since {prev}",
+                        color=colors["muted"]
+                        if d == 0
+                        else colors["pass"]
+                        if d > 0
+                        else colors["fail"],
+                        **{**text_kw, "fontsize": t.caption_size * 0.85},
+                    )
+            else:
+                ax.text(104, i, f"none in {latest}", color=colors["muted"], **text_kw)
+        ax.set_yticks(
+            range(n_rows),
+            [textwrap.fill(resolve_label(str(g), cfg), 34) for g in groups],
+        )
+        ax.set_ylim(n_rows - 0.5, -0.5)
+        ax.set_xlim(-3, 103)
+        ax.set_xticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
+        handles = [
+            Line2D(
+                [],
+                [],
+                marker=marker_of[p],
+                ls="",
+                color=color_of[p],
+                markeredgecolor=t.background_color,
+                markersize=10 if p == latest else 7,
+                label=p,
+            )
+            for p in shown
+        ]
+        handles.append(
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ls="",
+                color=colors["muted"],
+                alpha=0.3,
+                ms=7,
+                label=f"Faded: fewer than {min_n} results",
+            )
+        )
+        ax.legend(
+            handles=handles,
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.0),
+            bbox_transform=offset_copy(
+                ax.transAxes, fig=fig, y=-2.6 * t.label_size, units="points"
+            ),
+            ncol=min(len(handles), 5),
+            frameon=False,
+            fontsize=t.legend_size,
+        )
+        style_axes(
+            ax,
+            title="Criteria met by period" if title is None else title,
+            xlabel=xlabel or f"Share of counted results meeting the criterion ({lbl})",
+            config=cfg,
+        )
+        ax.yaxis.grid(False)
     return fig, ax
 
 

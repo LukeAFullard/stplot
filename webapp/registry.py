@@ -946,6 +946,22 @@ PLOT_SPECS: dict[str, PlotSpec] = {
         ),
         extra_params={"top_n": 15, "measure": "count"},
     ),
+    "compliance_period_dots": PlotSpec(
+        name="compliance_period_dots",
+        label="Criteria Met by Period (Dots)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "Share of counted results meeting each criterion in every assessment period: one"
+            " shape per period on each criterion's row, the latest a larger dark circle, with"
+            " the change since the previous period."
+        ),
+        col_params=(
+            ColumnParam("period_col", "period", "Period column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"min_n": 5},
+    ),
     "longitudinal_profile_plot": PlotSpec(
         name="longitudinal_profile_plot",
         label="Longitudinal Profile (Upstream → Downstream)",
@@ -1197,6 +1213,7 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "FLOW_LIMITED_OPTIONS": "Constant: count / interim / exclude choices for FlowOK False.",
         "counts_results": "Decorator adding count_statuses / flow_limited to plots and tables.",
         "describe_flow_rule": "Helper: the flow-rule sentence in report captions.",
+        "summarise_compliance_by_period": "Helper: the data behind compliance_period_dots.",
         "describe_result_selection": "Helper: the 'Results counted' note under outputs.",
         "flow_limited_mask": "Helper used by select_results and the flow-limited markers.",
         "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
@@ -1223,6 +1240,7 @@ RECOMMENDED: dict[str, list[str]] = {
     "horizons_one_plan": [
         "one_plan_fmu_card",
         "criteria_failure_ranking",
+        "compliance_period_dots",
         "site_compliance_map",
         "compliance_dot_matrix",
         "longitudinal_profile_plot",

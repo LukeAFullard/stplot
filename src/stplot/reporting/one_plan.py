@@ -149,6 +149,12 @@ def _fit_print_width(fig: Any, width_in: float) -> None:
             fig.set_size_inches(width_in, new_h)
 
 
+_DOTS_NOTE = (
+    " One shape per period; the latest is the largest, darkest circle. Dots resting on "
+    "fewer than 5 results are faded."
+)
+
+
 def build_one_plan_report(
     df: pd.DataFrame,
     output_dir: str | Path,
@@ -167,6 +173,7 @@ def build_one_plan_report(
     river_sites: str = "separate",
     max_sites_per_figure: int = 30,
     appendix_results: bool = True,
+    fmu_ranking: bool = False,
     extra_figures: Sequence[dict[str, Any]] | None = None,
     extra_tables: Sequence[dict[str, Any]] | None = None,
     template: str | Path | None = None,
@@ -196,7 +203,8 @@ def build_one_plan_report(
       criterion matrix and the change by period.
     - **Rivers**: criteria met (SoE and impact side by side), by FMU, criteria most
       often not met and the change by period at SoE sites; then for each FMU its
-      card, criteria met, ranking, map and site × criterion matrices for SoE and
+      card, criteria met (and ranking with ``fmu_ranking``), map and site × criterion
+      matrices for SoE and
       impact sites (at most ``max_sites_per_figure`` sites per matrix).
     - **Above and below discharges**: river sites paired upstream / downstream of each
       discharge (:func:`stplot.transform.pair_discharge_sites`), their matrix and a
@@ -229,6 +237,9 @@ def build_one_plan_report(
             sites (the above / below discharge chapter still pairs both).
         max_sites_per_figure: Most sites in one site × criterion matrix.
         appendix_results: Include every result in appendix C (long for a full region).
+        fmu_ranking: Also give each FMU a 'criteria most often not met' chart. Off by
+            default: the FMU's criteria-met chart shows the same results (the
+            region-wide ranking is always included).
         extra_figures: More figures for the end of the report, each a dict with
             ``title``, ``caption`` and ``path`` (image file) or ``png_bytes``.
         extra_tables: Tables for the end of the report: dicts with ``title``,
@@ -578,9 +589,15 @@ def build_one_plan_report(
         if has_per and hist[per_col].nunique() > 1:
             _draw(
                 f"{key}_change",
-                f"Proportion of {what} meeting each One Plan criterion, by assessment period.",
-                lambda hist=hist, heading=heading: P.pass_fail_bar(
-                    hist, split_by=per_col, title=f"{heading}: change by period", config=cfg, **sel
+                f"Proportion of {what} meeting each One Plan criterion, by assessment period."
+                f"{_DOTS_NOTE}",
+                lambda hist=hist, heading=heading: P.compliance_period_dots(
+                    hist,
+                    period_col=per_col,
+                    site_types="all",
+                    title=f"{heading}: change by period",
+                    config=cfg,
+                    **sel,
                 ),
                 f"{heading}: change by period",
                 heading,
@@ -641,9 +658,14 @@ def build_one_plan_report(
             _draw(
                 "rivers_change",
                 f"Proportion of river {kind} sites meeting each One Plan criterion, by "
-                "assessment period.",
-                lambda: P.pass_fail_bar(
-                    trend, split_by=per_col, title="Rivers: change by period", config=cfg, **sel
+                f"assessment period.{_DOTS_NOTE}",
+                lambda: P.compliance_period_dots(
+                    trend,
+                    period_col=per_col,
+                    site_types="all",
+                    title="Rivers: change by period",
+                    config=cfg,
+                    **sel,
                 ),
                 "Rivers: change by period",
                 "Rivers",
@@ -707,7 +729,11 @@ def build_one_plan_report(
         )
         if got:
             entry["bar_fig"], entry["bar_caption"] = got
-        _renumber("ranking")
+        if fmu_ranking:
+            _renumber("ranking")
+        else:  # the FMU's criteria-met chart already shows the same results
+            entry.pop("ranking_fig", None)
+            entry.pop("ranking_caption", None)
         _renumber("map")
         for sub_key, body, what in groups:
             rows_g = rows_f if body is None else rows_f[rows_f[wb] == body]
