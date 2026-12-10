@@ -368,10 +368,14 @@ def describe_result_selection(
     config: str | Path | Config | None = None,
     *,
     df: pd.DataFrame | None = None,
+    flow_note: bool = True,
 ) -> str:
     """Short text for captions, e.g. ``"Final results; flow-limited results excluded"``.
 
     With ``df``, statuses or flow rules that the data cannot apply are left out.
+    ``flow_note=False`` leaves out the flow rule, so the text can sit inside a sentence
+    ("62% of 125 Final and Interim results met ..."); give the rule separately with
+    :func:`describe_flow_rule`.
     """
     cfg = ensure_config(config)
     cs, fl = resolve_result_selection(count_statuses, flow_limited, cfg)
@@ -385,11 +389,39 @@ def describe_result_selection(
     else:
         text = ", ".join(cs[:-1]) + f" and {cs[-1]} results"
     has_flow = df is None or bool(flow_limited_mask(df, config=cfg).any())
+    if not flow_note:
+        return text
     if has_flow and fl == "exclude":
         text += "; results with an insufficient flow record excluded"
     elif has_flow and fl == "interim":
         text += "; Final results with an insufficient flow record treated as Interim"
     return text
+
+
+def describe_flow_rule(
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+    *,
+    df: pd.DataFrame | None = None,
+) -> str:
+    """One sentence on how results with an insufficient flow record are treated, e.g.
+    ``"Final results with insufficient flow data are counted as Interim."``.
+
+    Empty when they keep their status (``flow_limited="count"``) or, with ``df``, when no
+    result has an insufficient flow record.
+    """
+    cfg = ensure_config(config)
+    cs, fl = resolve_result_selection(count_statuses, flow_limited, cfg)
+    if df is not None and not bool(flow_limited_mask(df, config=cfg).any()):
+        return ""
+    if fl == "exclude":
+        return "Results with insufficient flow data are left out."
+    if fl == "interim":
+        if cs is None or STATUS_INTERIM in cs:
+            return "Final results with insufficient flow data are counted as Interim."
+        return "Final results with insufficient flow data are treated as Interim, so not counted."
+    return ""
 
 
 def select_site_types(

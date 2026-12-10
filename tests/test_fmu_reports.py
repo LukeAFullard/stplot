@@ -139,3 +139,48 @@ def test_export_fmu_figures_zip_and_word(op, cfg, tmp_path) -> None:
     assert len(d.inline_shapes) == 3 * len(entries)
     text = "\n".join(p.text for p in d.paragraphs)
     assert first["summary"] in text
+
+
+def test_map_zooms_to_named_area(cfg) -> None:
+    gpd = pytest.importorskip("geopandas")
+    from shapely.geometry import box
+
+    boundary = gpd.GeoDataFrame(
+        {"Name": ["Big Ōtaki", "Other"]},
+        geometry=[box(0, 0, 100_000, 80_000), box(100_000, 0, 200_000, 80_000)],
+        crs="EPSG:2193",
+    )
+    df = pd.DataFrame(
+        {
+            "Site.Name": ["a", "b"],
+            "CriteriaName": ["DRP", "DRP"],
+            "SitePasses": [True, False],
+            "nOK": ["Final", "Final"],
+            "NZTM.X": [50_000.0, 50_500.0],
+            "NZTM.Y": [40_000.0, 40_200.0],
+        }
+    )
+    fig, ax = stp.plots.site_compliance_map(
+        df,
+        boundary=boundary,
+        background="none",
+        highlight_sites=["a", "b"],
+        zoom_to_highlight=True,
+        zoom_to_area="big otaki",
+        config=cfg,
+    )
+    x0, x1 = ax.get_xlim()
+    assert x0 < 0 and x1 > 100_000 and x1 < 150_000  # whole polygon, not its neighbour
+    plt.close(fig)
+    with pytest.warns(UserWarning, match="no boundary polygon"):
+        fig, ax = stp.plots.site_compliance_map(
+            df,
+            boundary=boundary,
+            background="none",
+            highlight_sites=["a", "b"],
+            zoom_to_highlight=True,
+            zoom_to_area="Nowhere",
+            config=cfg,
+        )
+    assert ax.get_xlim()[1] - ax.get_xlim()[0] < 20_000  # fell back to the sites
+    plt.close(fig)

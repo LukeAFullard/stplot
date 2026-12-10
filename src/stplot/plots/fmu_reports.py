@@ -29,7 +29,11 @@ from stplot.transform.compliance import (
     summarise_compliance_change,
 )
 from stplot.transform.ordering import ordered_levels
-from stplot.transform.status import describe_result_selection, site_type_filter
+from stplot.transform.status import (
+    describe_flow_rule,
+    describe_result_selection,
+    site_type_filter,
+)
 
 FMU_FIGURES = ("card", "ranking", "map")
 
@@ -126,7 +130,8 @@ def export_one_plan_fmu_figures(
     out_dir.mkdir(parents=True, exist_ok=True)
     counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
     sel = {"count_statuses": counted, "flow_limited": fl}
-    basis_text = describe_result_selection(counted, fl, cfg, df=df)
+    basis_text = describe_result_selection(counted, fl, cfg, df=df, flow_note=False)
+    flow_sentence = describe_flow_rule(counted, fl, cfg, df=df)
     lbl = counted_label(counted, cfg)
 
     has_per = bool(r_per and r_per in df.columns)
@@ -285,6 +290,7 @@ def export_one_plan_fmu_figures(
                 boundary=boundary,
                 highlight_sites=cur[r_site].dropna().astype(str).unique().tolist(),
                 zoom_to_highlight=True,
+                zoom_to_area=name if boundary is not None else None,
                 title=f"{name}: criteria met at each site",
                 config=cfg,
                 **sel,
@@ -296,7 +302,8 @@ def export_one_plan_fmu_figures(
                 "; the change since the previous period compares the same sites."
                 if consistent_sites
                 else "."
-            ),
+            )
+            + (f" {flow_sentence}" if flow_sentence else ""),
             "ranking": f"One Plan criteria most often not met in the {name} FMU{when} "
             f"({basis_text}"
             + (

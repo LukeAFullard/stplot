@@ -196,3 +196,27 @@ def test_final_and_interim_counted_together(bundle, cfg, tmp_path) -> None:
     assert "Interim and Insufficient results are listed" not in text
     # FMU summaries give the split too.
     assert any("Interim results met their criteria" in e.get("summary", "") for e in res["fmus"])
+
+
+def test_flow_rule_is_a_separate_sentence(bundle, cfg, tmp_path) -> None:
+    import docx
+
+    df = bundle["state_df"].copy()
+    df["FlowOK"] = True
+    df.iloc[: max(1, len(df) // 10), df.columns.get_loc("FlowOK")] = False
+    res = stp.reporting.build_one_plan_report(
+        df,
+        tmp_path,
+        count_statuses=["Final", "Interim"],
+        flow_limited="interim",
+        html=False,
+        figures_zip=False,
+        config=cfg,
+    )
+    first = res["key_findings"][0]
+    assert "insufficient flow record" not in first
+    assert first.endswith("Final results with insufficient flow data are counted as Interim.")
+    doc = docx.Document(str(res["docx"]))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    text += "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
+    assert "; Final results with an insufficient flow record" not in text

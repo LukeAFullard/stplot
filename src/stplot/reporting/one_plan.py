@@ -260,7 +260,7 @@ def build_one_plan_report(
     from stplot.transform.filters import _to_pass_bool
     from stplot.transform.ordering import ordered_levels
     from stplot.transform.pairing import PAIR_EFFECTS, pair_discharge_sites
-    from stplot.transform.status import describe_result_selection
+    from stplot.transform.status import describe_flow_rule, describe_result_selection
     from stplot.transform.summaries import summarise_pass_rate
 
     if river_sites not in RIVER_SITE_MODES:
@@ -315,7 +315,9 @@ def build_one_plan_report(
     w_cur = _status(cur)
     prev = _in_period(df, previous_period) if previous_period else cur.iloc[0:0]
     w_prev = _status(prev) if not prev.empty else None
-    basis = describe_result_selection(count_statuses, flow_limited, cfg, df=df)
+    # The counted statuses fit inside a sentence; the flow rule is its own sentence.
+    basis = describe_result_selection(count_statuses, flow_limited, cfg, df=df, flow_note=False)
+    flow_sentence = describe_flow_rule(count_statuses, flow_limited, cfg, df=df)
     # Status names (Final, Interim) keep their capitals mid-sentence.
     basis_lc = basis[0].lower() + basis[1:] if basis.startswith("All ") else basis
 
@@ -935,6 +937,7 @@ def build_one_plan_report(
         findings.append(
             f"{row['pct_pass']:.0f}% of {int(row['n']):,} {basis_lc} met their One Plan "
             f"criteria across the region{when}{split}."
+            + (f" {flow_sentence}" if flow_sentence else "")
         )
     except Exception:  # noqa: BLE001 - findings are best-effort text
         pass
@@ -986,6 +989,7 @@ def build_one_plan_report(
             "key_findings": findings,
             "data_sufficiency_notes": (
                 f"Results counted: {basis}. "
+                + (f"{flow_sentence} " if flow_sentence else "")
                 + _counting_note(
                     list(counted_statuses(count_statuses, flow_limited, cfg)[0]),
                     set(w_cur["_status"]),

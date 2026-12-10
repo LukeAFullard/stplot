@@ -183,3 +183,23 @@ def test_restore_pass_flags(cfg) -> None:
     assert raw["SitePasses"].dtype == float  # copy
     same = stp.io.restore_pass_flags(raw, cols=["Value"])
     assert same["Value"].dtype == float  # 2.0 is not a pass flag
+
+
+def test_flow_rule_is_its_own_sentence(df, cfg) -> None:
+    from stplot.transform import describe_flow_rule
+
+    both = ["Final", "Interim"]
+    basis = describe_result_selection(both, "interim", cfg, df=df, flow_note=False)
+    assert basis == "Final and Interim results"
+    assert "flow" not in basis
+    assert describe_flow_rule(both, "interim", cfg, df=df) == (
+        "Final results with insufficient flow data are counted as Interim."
+    )
+    assert "not counted" in describe_flow_rule(["Final"], "interim", cfg, df=df)
+    assert describe_flow_rule(both, "exclude", cfg, df=df).startswith("Results with")
+    assert describe_flow_rule(both, "count", cfg, df=df) == ""
+    # No flow-limited rows: nothing to say.
+    clean = df.assign(FlowOK=True)
+    assert describe_flow_rule(both, "interim", cfg, df=clean) == ""
+    # The default keeps the old combined wording.
+    assert "flow" in describe_result_selection(both, "interim", cfg, df=df)

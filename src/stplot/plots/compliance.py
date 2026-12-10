@@ -780,6 +780,31 @@ def _load_boundary(boundary: Any, cfg: Config) -> Any:
     return gdf
 
 
+def _boundary_area(gdf: Any, area: str | None, name_col: str | None, cfg: Config) -> Any:
+    """Polygons of ``gdf`` named ``area`` (``None`` when not asked for or not found)."""
+    if area is None:
+        return None
+    if gdf is None:
+        warnings.warn(
+            f"zoom_to_area={area!r} needs a boundary; using the usual map extent.",
+            stacklevel=3,
+        )
+        return None
+    from stplot.transform.zones import guess_zone_name_column, select_area
+
+    col = name_col
+    try:
+        col = col or guess_zone_name_column(gdf, cfg)
+        return select_area(gdf, area, zone_col=col, config=cfg)
+    except (KeyError, ValueError):
+        warnings.warn(
+            f"zoom_to_area: no boundary polygon has {col!r} = {area!r}; "
+            "using the usual map extent.",
+            stacklevel=3,
+        )
+        return None
+
+
 def _ring(
     ax: Axes,
     x: float,
@@ -831,6 +856,8 @@ def site_compliance_map(
     background: str | Path | None = None,
     highlight_sites: list[str] | None = None,
     zoom_to_highlight: bool = False,
+    zoom_to_area: str | None = None,
+    boundary_name_col: str | None = None,
     ring_size: float = 0.018,
     label_sites: bool = False,
     title: str | None = None,
@@ -863,6 +890,13 @@ def site_compliance_map(
             (used by the FMU card's locator map).
         zoom_to_highlight: Fit the map to the highlighted sites (others still drawn grey
             where they fall inside), e.g. for a per-FMU map.
+        zoom_to_area: Name of a polygon in ``boundary`` (e.g. an FMU) to fit the map to;
+            the whole polygon is framed and its outline drawn darker. Names match
+            ignoring case, spaces and macrons. With ``zoom_to_highlight`` the frame
+            also takes in the highlighted sites. Warns and falls back to the usual
+            extent when no polygon has that name.
+        boundary_name_col: Polygon attribute holding the names for ``zoom_to_area``
+            (default ``config.columns["boundary_name"]``, else guessed).
         ring_size: Ring radius as a fraction of the larger map extent.
         label_sites: Write each site name next to its ring.
         count_statuses: Statuses counted (default ``config.result_filter``, else Final).
@@ -908,6 +942,11 @@ def site_compliance_map(
             fig = ax.figure
         if gdf is not None:
             gdf.plot(ax=ax, facecolor="none", edgecolor=colors["muted"], linewidth=0.8, zorder=1)
+        area_gdf = _boundary_area(gdf, zoom_to_area, boundary_name_col, cfg)
+        if area_gdf is not None:
+            area_gdf.plot(
+                ax=ax, facecolor="none", edgecolor=colors["text"], linewidth=1.4, zorder=1
+            )
         hl_mask = (
             sites[r_site].astype(str).isin({str(s) for s in highlight_sites})
             if zoom_to_highlight and highlight_sites is not None
@@ -917,14 +956,19 @@ def site_compliance_map(
             xs, ys = sites.loc[hl_mask, "_x"], sites.loc[hl_mask, "_y"]
         else:
             xs, ys = sites["_x"], sites["_y"]
-        if gdf is not None and not (hl_mask is not None and hl_mask.any()):
+        if area_gdf is not None:
+            minx, miny, maxx, maxy = area_gdf.total_bounds
+            if hl_mask is not None and hl_mask.any():
+                minx, maxx = min(minx, xs.min()), max(maxx, xs.max())
+                miny, maxy = min(miny, ys.min()), max(maxy, ys.max())
+        elif gdf is not None and not (hl_mask is not None and hl_mask.any()):
             minx, miny, maxx, maxy = gdf.total_bounds
             minx, maxx = min(minx, xs.min()), max(maxx, xs.max())
             miny, maxy = min(miny, ys.min()), max(maxy, ys.max())
         else:
             minx, maxx, miny, maxy = xs.min(), xs.max(), ys.min(), ys.max()
         span = max(maxx - minx, maxy - miny, 1.0)
-        if hl_mask is not None and hl_mask.any():
+        if area_gdf is None and hl_mask is not None and hl_mask.any():
             # Keep a sensible minimum extent around a small FMU (10 km in NZTM metres).
             span = max(span, 10_000.0)
             cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
