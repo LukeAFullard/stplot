@@ -24,10 +24,17 @@ from matplotlib.patches import Patch, Wedge
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.plots.background import add_map_background
-from stplot.theme.colors import INTERIM_TINT, category_hatches, tint_color
+from stplot.theme.colors import (
+    INTERIM_TINT,
+    MARKER_AREA_SCALE,
+    WATER_BODY_MARKERS,
+    category_hatches,
+    tint_color,
+)
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
+    _column_or_key,
     _counts,
     _limit_ratio,
     _with_status,
@@ -1296,6 +1303,258 @@ def criteria_met_bars(
     return fig, ax
 
 
+def _met_donut(
+    ax: Axes, row: pd.Series | None, shades: dict[str, str], cfg: Config, *, big: bool
+) -> None:
+    """One ring (Final met, Interim met, Interim not met, Final not met) with % met inside."""
+    t = cfg.theme
+    colors = _colors(cfg)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ring = {"width": 0.28, "edgecolor": t.background_color, "linewidth": 1.2}
+    n = 0 if row is None else int(row["n_counted"])
+    if n == 0:
+        ax.pie([1], colors=[t.grid_color], radius=1, wedgeprops=ring)
+        ax.text(
+            0,
+            0,
+            "no\nresults",
+            ha="center",
+            va="center",
+            fontsize=t.caption_size - 1,
+            color=colors["muted"],
+        )
+        return
+    segs = [(v, c) for v, c in _met_segments(row, shades) if v > 0]
+    ax.pie(
+        [v for v, _ in segs],
+        colors=[c for _, c in segs],
+        startangle=90,
+        counterclock=False,
+        radius=1,
+        wedgeprops=ring,
+    )
+    met = int(row["n_met"])
+    ax.text(
+        0,
+        0.13 if big else 0.1,
+        f"{100 * met / n:.0f}%",
+        ha="center",
+        va="center",
+        fontsize=t.title_size + 4 if big else t.label_size + 1,
+        fontweight="bold",
+        color=colors["text"],
+    )
+    n_i = int(row["n_interim_counted"])
+    sub = (f"{met:,} of {n:,}" + (f"\nincl. {n_i} interim" if n_i else "")) if big else f"n = {n:,}"
+    ax.text(
+        0,
+        -0.33 if big else -0.3,
+        sub,
+        ha="center",
+        va="center",
+        fontsize=t.caption_size if big else t.caption_size - 1.5,
+        color=colors["muted"],
+        linespacing=1.1,
+    )
+
+
+@site_type_filter
+def criteria_met_donuts(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    column_col: str | None = None,
+    order: list[str] | None = None,
+    columns: list[str] | None = None,
+    total: str | None = "All results",
+    ncols: int = 3,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    interim_shade: bool = True,
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, list[Axes]]:
+    """Donuts of the share of counted results meeting their criteria: one per group (e.g.
+    water body) plus an overall donut, or a grid of groups (rows) × ``column_col`` (e.g.
+    period) when that is given.
+
+    Each ring reads Final met, Interim met (lighter), Interim not met (lighter), Final not
+    met, clockwise from the top. The % met is written large in the centre with "x of n"
+    and how many were Interim underneath (matrix cells show "n = ..."). Counts come from
+    :func:`stplot.transform.summarise_met_by_status`.
+
+    Required columns (config keys): ``group_col`` (a column or config key, default the
+    water body ``"water_body"``, added with :func:`stplot.transform.assign_water_body`
+    when missing) and ``result_col`` (``"state_band"``); ``filter_col`` (``"filter_ok"``)
+    is used when present.
+
+    Args:
+        column_col: Matrix columns (a column or config key, e.g. ``"period"``).
+        order: Groups in order (default ``config.category_orders``, else sorted).
+        columns: Matrix columns in order (default sorted).
+        total: Title of the extra donut over every result (grid mode); ``None`` for none.
+        ncols: Donuts per row (grid mode).
+        interim_shade: ``False`` draws Interim results in the Final colours.
+        palette: ``{"Pass": colour, "Fail": colour}`` (default: the state-band colours).
+
+    Returns:
+        Tuple of ``(fig, axes)`` (the visible donut axes, row by row).
+    """
+    import textwrap
+
+    from stplot.transform.status import assign_water_body
+
+    cfg = ensure_config(config)
+    work = df
+    if group_col is None:
+        group_col = cfg.columns.get("water_body") or "Water body"
+        if group_col not in work.columns:
+            work = assign_water_body(work, out_col=group_col, config=cfg)
+    else:
+        group_col = _column_or_key(group_col, work, cfg)
+    if column_col is not None:
+        column_col = _column_or_key(column_col, work, cfg)
+        work = work.assign(**{column_col: work[column_col].astype(str)})
+    kw = {
+        "result_col": result_col,
+        "filter_col": filter_col,
+        "count_statuses": count_statuses,
+        "flow_limited": flow_limited,
+        "site_types": "all",
+        "config": cfg,
+    }
+    by = [column_col] if column_col else None
+    table = summarise_met_by_status(work, group_col=group_col, by=by, **kw)
+    if table.empty:
+        raise ValueError(
+            "criteria_met_donuts: no counted results to plot. It needs met / not met results "
+            "(Pass / Fail or True / False) with a counted status."
+        )
+    present = list(dict.fromkeys(table[group_col]))
+    if order is not None:
+        wanted = [" ".join(str(g).split()) for g in order]
+        groups = [g for g in wanted if g in present]
+    else:
+        keys = [k for k, v in cfg.columns.items() if v == group_col]
+        groups = ordered_levels(
+            pd.Series(present),
+            col=group_col,
+            kind=keys[0] if keys else group_col,
+            default="sorted",
+            config=cfg,
+        )
+    colors = _colors(cfg)
+    pal = palette or {}
+    shades = _met_shades(pal.get("Pass", colors["pass"]), pal.get("Fail", colors["fail"]))
+    if not interim_shade:
+        shades["interim_met"], shades["interim_failed"] = (
+            shades["final_met"],
+            shades["final_failed"],
+        )
+    show_interim = interim_shade and bool(table["n_interim_counted"].sum())
+    t = cfg.theme
+    width = 160 / 25.4  # the print width of a report figure
+    head = 0.85  # inches above the donuts for the title and legend
+    with mpl_theme(cfg):
+        if column_col is None:
+            idx = table.set_index(group_col)
+            items: list[tuple[str, pd.Series | None]] = [
+                (resolve_label(g, cfg), idx.loc[g]) for g in groups
+            ]
+            if total:
+                allrow = summarise_met_by_status(
+                    work.assign(_all="all"), group_col="_all", **kw
+                ).iloc[0]
+                items.append((total, allrow))
+            nc = max(1, min(ncols, len(items)))
+            nr = int(np.ceil(len(items) / nc))
+            size = figsize or _figsize(cfg, "criteria_met_donuts", (width, 2.25 * nr + head))
+            fig, grid = plt.subplots(nr, nc, figsize=size, squeeze=False)
+            axes = list(grid.ravel()[: len(items)])
+            for ax, (name, row) in zip(axes, items, strict=True):
+                _met_donut(ax, row, shades, cfg, big=True)
+                ax.set_title(
+                    name, fontsize=t.label_size, fontweight="bold", color=colors["text"], pad=3
+                )
+            for ax in grid.ravel()[len(items) :]:
+                ax.set_visible(False)
+            h = size[1]
+            fig.subplots_adjust(
+                left=0.02, right=0.98, top=1 - head / h, bottom=0.02, hspace=0.3, wspace=0.1
+            )
+        else:
+            idx = table.set_index([group_col, column_col])
+            cols = list(columns) if columns is not None else sorted(set(table[column_col]))
+            cols = [str(c) for c in cols]
+            label_in = 1.25
+            cell = min(1.2, (width - label_in) / max(len(cols), 1))
+            size = figsize or _figsize(
+                cfg, "criteria_met_donuts_matrix", (width, cell * len(groups) + head + 0.3)
+            )
+            fig, grid = plt.subplots(len(groups), len(cols), figsize=size, squeeze=False)
+            axes = list(grid.ravel())
+            for i, g in enumerate(groups):
+                for j, c in enumerate(cols):
+                    row = idx.loc[(g, c)] if (g, c) in idx.index else None
+                    _met_donut(grid[i, j], row, shades, cfg, big=False)
+                    if i == 0:
+                        grid[i, j].set_title(
+                            c, fontsize=t.label_size, fontweight="bold", color=colors["text"], pad=4
+                        )
+            h = size[1]
+            fig.subplots_adjust(
+                left=label_in / size[0],
+                right=0.99,
+                top=1 - (head + 0.3) / h,
+                bottom=0.01,
+                hspace=0.1,
+                wspace=0.05,
+            )
+            for i, g in enumerate(groups):
+                box = grid[i, 0].get_position()
+                fig.text(
+                    box.x0 - 0.01,
+                    (box.y0 + box.y1) / 2,
+                    textwrap.fill(resolve_label(g, cfg), 12) or g,
+                    ha="right",
+                    va="center",
+                    fontsize=t.label_size,
+                    fontweight="bold",
+                    color=colors["text"],
+                )
+        h = fig.get_figheight()
+        fig.text(
+            0.0,
+            1 - 0.04 / h,
+            "Criteria met" if title is None else title,
+            ha="left",
+            va="top",
+            fontsize=t.title_size,
+            fontweight="bold",
+            color=colors["text"],
+        )
+        handles = _met_handles(shades, interim=show_interim)
+        fig.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(0.0, 1 - 0.38 / h),
+            ncol=len(handles),
+            frameon=False,
+            fontsize=t.legend_size,
+            handlelength=1.2,
+            handletextpad=0.4,
+            columnspacing=1.3,
+            borderaxespad=0,
+            borderpad=0,
+        )
+    return fig, axes
+
+
 # ---------------------------------------------------------------------------
 # Site compliance map
 # ---------------------------------------------------------------------------
@@ -1626,6 +1885,7 @@ def site_network_map(
     boundary: Any = None,
     background: str | Path | None = None,
     palette: dict[str, str] | None = None,
+    markers: dict[str, str] | None = None,
     marker_size: float = 34.0,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
@@ -1699,26 +1959,31 @@ def site_network_map(
             minx, maxx = sites["_x"].min(), sites["_x"].max()
             miny, maxy = sites["_y"].min(), sites["_y"].max()
         pad = 0.04 * max(maxx - minx, maxy - miny, 1.0)
+        shapes = dict(WATER_BODY_MARKERS) if key == "water_body" else {}
+        shapes.update(markers or {})
         handles = []
-        for lvl in levels:
+        for z, lvl in enumerate(levels):
             sub = sites[sites["_cat"] == lvl]
+            mk = shapes.get(lvl) or shapes.get(resolve_label(lvl, cfg)) or "o"
             ax.scatter(
                 sub["_x"],
                 sub["_y"],
-                s=marker_size,
+                s=marker_size * MARKER_AREA_SCALE.get(mk, 1.0),
+                marker=mk,
                 color=pal[lvl],
                 edgecolor=t.background_color,
                 linewidth=0.6,
-                zorder=3,
+                zorder=3 + z,
             )
             handles.append(
                 Line2D(
                     [],
                     [],
-                    marker="o",
+                    marker=mk,
                     ls="",
                     color=pal[lvl],
-                    ms=7,
+                    markeredgecolor=t.background_color,
+                    ms=8,
                     label=f"{resolve_label(lvl, cfg)} ({len(sub)})",
                 )
             )

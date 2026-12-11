@@ -75,6 +75,12 @@ def test_site_network_map(latest, cfg, tmp_path) -> None:
     labels = [t.get_text() for t in ax.get_legend().get_texts()]
     assert labels[0].startswith("River SoE (")  # configured water-body order
     assert any(lab.startswith("Coastal (") for lab in labels)
+    # A shape per water body, so the map reads without colour.
+    shapes = {
+        t.get_text().split(" (")[0]: h.get_marker()
+        for t, h in zip(ax.get_legend().get_texts(), ax.get_legend().legend_handles, strict=True)
+    }
+    assert shapes["River SoE"] == "o" and shapes["River impact"] == "^" and shapes["Lake"] == "s"
     stp.plots.save_figure(fig, tmp_path / "network.png", config=cfg)
     assert (tmp_path / "network.png").exists()
     plt.close(fig)
@@ -91,6 +97,16 @@ def test_site_network_map_custom_column_and_errors(latest, cfg) -> None:
     river = next(h for k, h in handles.items() if k.startswith("River ("))
     assert matplotlib.colors.to_hex(river.get_color()) == "#ff0000"
     assert "Lake (" in " ".join(handles)
+    assert {h.get_marker() for h in handles.values()} == {"o"}  # circles for other columns
+    plt.close(fig)
+    fig, ax = stp.plots.site_network_map(
+        latest, category_col="SiteType", markers={"Lake": "*"}, config=cfg
+    )
+    marks = {
+        t.get_text().split(" (")[0]: h.get_marker()
+        for t, h in zip(ax.get_legend().get_texts(), ax.get_legend().legend_handles, strict=True)
+    }
+    assert marks["Lake"] == "*" and marks["River"] == "o"
     plt.close(fig)
     with pytest.raises(KeyError):
         stp.plots.site_network_map(latest.drop(columns="NZTM.X"), config=cfg)

@@ -1,6 +1,7 @@
 """Shared visual theme adapters for Matplotlib, Seaborn, Plotly, and Folium."""
 
 from stplot.theme.colors import (
+    WATER_BODY_MARKERS,
     category_hatches,
     contrast_ratio,
     contrast_text_color,
@@ -19,6 +20,7 @@ from stplot.theme.mpl import (
 from stplot.theme.plotly import build_plotly_log_axis, build_plotly_template
 
 __all__ = [
+    "WATER_BODY_MARKERS",
     "apply_mpl_theme",
     "build_legend_html",
     "build_mpl_rcparams",

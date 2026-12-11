@@ -55,6 +55,17 @@ def category_hatches(n: int) -> list[str]:
 # How much lighter Interim results are drawn than Final ones (see tint_color).
 INTERIM_TINT = 0.5
 
+# A different shape per water body on network maps (with the colour, so the map reads in
+# greyscale and for colour-blind readers), and the marker area that makes them look equal.
+WATER_BODY_MARKERS: dict[str, str] = {
+    "River SoE": "o",
+    "River impact": "^",
+    "Lake": "s",
+    "Estuary": "D",
+    "Coastal": "P",
+}
+MARKER_AREA_SCALE: dict[str, float] = {"o": 1.0, "^": 1.35, "s": 1.0, "D": 0.88, "P": 1.75}
+
 
 def tint_color(color: str, amount: float = 0.5) -> str:
     """Mix ``color`` with white: ``amount`` 0 keeps it, 1 gives white.
