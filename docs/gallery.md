@@ -1,6 +1,6 @@
 # stplot gallery
 
-Every chart, map and infographic template in stplot 0.1.12, drawn from the
+Every chart, map and infographic template in stplot 0.1.13, drawn from the
 synthetic demo data of the [web app](https://lukeafullard.github.io/stplot/) (`webapp/sample_data.py`).
 Each heading is the function name in `stplot.plots`; see the
 [examples](../examples/README.md) for code, and the [README](../README.md) for the
@@ -230,7 +230,7 @@ Regenerate with `python webapp/make_gallery.py`.
 
 ![NOF Grade Matrix (Interactive Plotly)](gallery/grade_matrix.png)
 
-*From [example 10](../examples/10_grade_matrix_faceted/README.md)*
+*NPS-FM demo · Interactive Plotly chart (still picture)*
 
 ### `grade_summary_over_time`
 
@@ -669,4 +669,4 @@ Regenerate with `python webapp/make_gallery.py`.
 
 ![Estuary / Coastal Health Card](gallery/estuary_coastal_card.png)
 
-*NPS-FM demo*
+*One Plan demo*

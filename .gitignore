@@ -33,6 +33,7 @@ outputs/
 !examples/**/*.png
 !examples/**/*.html
 !webapp/index.html
+!docs/gallery/*.png
 
 # OS / IDE
 .DS_Store

@@ -31,9 +31,6 @@ EXTRA_KWARGS = {
     name: {"basemap": False}
     for name in ("site_compliance_map_plotly", "fmu_state_map_plotly", "state_trend_map_plotly")
 }
-# Templates the demos cannot show well (they need one site's rolling periods): use the
-# picture from their example instead.
-FROM_EXAMPLES = {"grade_matrix": "10_grade_matrix_faceted/grade_matrix_faceted.png"}
 DEMO_NAMES = {"horizons_one_plan": "One Plan demo", "npsfm_lawa": "NPS-FM demo"}
 
 
@@ -161,19 +158,6 @@ def build(pngs: dict[str, dict[str, bytes]]) -> str:
         lines += ["", f"## {cat}", ""]
         for spec in specs:
             lines += [f"### `{spec.name}`", "", f"**{spec.label}**. {spec.description}", ""]
-            if spec.name in FROM_EXAMPLES:
-                src = REPO / "examples" / FROM_EXAMPLES[spec.name]
-                path = IMG_DIR / f"{spec.name}.png"
-                path.write_bytes(_optimise(src.read_bytes()))
-                n_img += 1
-                folder = FROM_EXAMPLES[spec.name].split("/")[0]
-                lines += [
-                    f"![{spec.label}](gallery/{path.name})",
-                    "",
-                    f"*From [example {folder[:2]}](../examples/{folder}/README.md)*",
-                    "",
-                ]
-                continue
             order = [recommended.get(spec.name), "npsfm_lawa", "horizons_one_plan"]
             demo = next((d for d in order if d and spec.name in pngs.get(d, {})), None)
             if demo is None:

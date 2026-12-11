@@ -207,6 +207,28 @@ def test_grade_matrix_single_and_faceted(tmp_path: Path) -> None:
     assert out2.exists() and out2.stat().st_size > 0
 
 
+def test_grade_matrix_axes_wrap_and_repeated_cells() -> None:
+    # Site B has no "A" grade, so its first trace is empty: the axes must still be
+    # category axes (Plotly would otherwise guess numeric and hide the tiles).
+    rows = []
+    for i, site in enumerate(["Site A", "Site B", "Site C", "Site D", "Site E"]):
+        for period in ["2015-2020", "2020-2025"]:
+            for attr in ["DRP", "NO3"]:
+                rows.append({"sID": site, "yearz": period, "Attr": attr, "NOF_Grade": "ABCDE"[i]})
+    df = pd.DataFrame(rows)
+    fig = grade_matrix(df, facet_col="sID")
+    used = ["xaxis", "yaxis"] + [f"{a}axis{i}" for a in "xy" for i in range(2, 6)]
+    assert all(fig.layout[k].type == "category" for k in used)
+    assert fig.layout["xaxis8"].visible is False  # empty slot in the second row
+    # Five sites wrap onto two rows of four by default; facet_wrap overrides.
+    assert len([k for k in fig.layout if k.startswith("xaxis")]) == 8
+    fig2 = grade_matrix(df, facet_col="sID", facet_wrap=5)
+    assert len([k for k in fig2.layout if k.startswith("xaxis")]) == 5
+    # Several rows for one tile (no facet): a clear error instead of overlapping text.
+    with pytest.raises(ValueError, match="Set facet_col"):
+        grade_matrix(df)
+
+
 def test_trend_timeseries_and_save_html(tmp_path: Path) -> None:
     dates = pd.date_range("2015-01-01", "2024-12-01", freq="MS")
     obs = pd.DataFrame(

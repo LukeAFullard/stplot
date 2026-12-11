@@ -3050,6 +3050,26 @@ elif step == "4. Plots & Maps":
                 key=f"pass_values_{spec.name}",
             )
 
+    if spec.name == "grade_matrix":
+        # One Plan: a variable can have several criteria; give each its own row of tiles.
+        cell = [
+            c
+            for c in (kwargs.get("period_col"), kwargs.get("facet_col"))
+            if c and c in plot_df.columns
+        ]
+        attr_c = kwargs.get("attribute_col") or cfg.columns.get("indicator")
+        for alt_key in ("attribute_label", "attribute"):
+            alt = cfg.columns.get(alt_key)
+            if (
+                attr_c in plot_df.columns
+                and plot_df.duplicated([*cell, attr_c]).any()
+                and alt in plot_df.columns
+                and not plot_df.duplicated([*cell, alt]).any()
+            ):
+                kwargs["attribute_col"] = alt
+                st.caption(f"Several criteria per indicator: rows use `{alt}`.")
+                break
+
     if spec.name == "site_report_card":
         # One Plan: a variable can have several criteria; label card rows by criterion.
         ind_c4 = kwargs.get("indicator_col") or cfg.columns.get("indicator")
