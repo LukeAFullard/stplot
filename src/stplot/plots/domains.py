@@ -552,6 +552,17 @@ def discharge_impact_card(
 
 
 @counts_results
+def _one_row_per(df: pd.DataFrame, col: str, context: str, what: str) -> None:
+    """Cards show one row per indicator: refuse several sites / periods at once."""
+    dup = df[col][df[col].duplicated()].astype(str).unique().tolist()
+    if dup:
+        raise ValueError(
+            f"{context}: give one {what}'s results for one period (one row per "
+            f"'{col}'); {', '.join(dup[:3])}{' ...' if len(dup) > 3 else ''} appear more "
+            "than once. Filter the data to one site and period first."
+        )
+
+
 def lake_health_card(
     attributes_df: pd.DataFrame,
     *,
@@ -585,6 +596,7 @@ def lake_health_card(
     work = attributes_df.copy().reset_index(drop=True)
     if work.empty:
         raise ValueError("lake_health_card: attributes_df is empty.")
+    _one_row_per(work, r_ind, "lake_health_card", "lake")
 
     pal = resolve_palette(palette, cfg, "state_bands")
     t_pal = resolve_palette(None, cfg, "trend_directions")
@@ -895,6 +907,7 @@ def estuary_coastal_card(
     work = metrics_df.copy().reset_index(drop=True)
     if work.empty:
         raise ValueError("estuary_coastal_card: metrics_df is empty.")
+    _one_row_per(work, metric_col, "estuary_coastal_card", "site")
 
     pal = resolve_palette(palette, cfg, "state_bands")
     swim_pal = resolve_palette(None, cfg, "recreational_swim")

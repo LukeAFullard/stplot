@@ -1200,6 +1200,7 @@ ALL_CRITERIA_SPECS = {
     "site_network_map",
     "discharge_pair_matrix",
     "discharge_pair_dots",
+    "criteria_met_donuts",
 }
 
 
@@ -2772,11 +2773,20 @@ elif step == "4. Plots & Maps":
     # Per-site cards need exactly one site's rows (one row per indicator).
     picked_site = None
     site_c = cfg.columns.get("site_id")
-    if spec.name == "site_report_card" and site_c in plot_df.columns:
-        site_opts = sorted(plot_df[site_c].dropna().astype(str).unique().tolist())
+    card_types = {"lake_health_card": ["Lake"], "estuary_coastal_card": ["Estuary", "Beach"]}
+    if spec.name in ("site_report_card", *card_types) and site_c in plot_df.columns:
+        card_df = plot_df
+        stype_c = cfg.columns.get("site_type")
+        if spec.name in card_types and stype_c in plot_df.columns:
+            of_type = plot_df[plot_df[stype_c].astype(str).isin(card_types[spec.name])]
+            card_df = of_type if not of_type.empty else plot_df
+        site_opts = sorted(card_df[site_c].dropna().astype(str).unique().tolist())
         if site_opts:
-            picked_site = st.selectbox("Site", site_opts, key="site_card_site")
+            picked_site = st.selectbox("Site", site_opts, key=f"site_card_site_{spec.name}")
             plot_df = plot_df[plot_df[site_c].astype(str) == picked_site]
+            per_c = cfg.columns.get("period")
+            if per_c in plot_df.columns and plot_df[per_c].nunique() > 1:
+                plot_df = plot_df[plot_df[per_c].astype(str) == str(plot_df[per_c].max())]
 
     # Build dynamic parameter form
     kwargs: dict[str, Any] = {}
@@ -3245,8 +3255,10 @@ elif step == "4. Plots & Maps":
                 if spec.backend == "matplotlib":
                     fig = result[0] if isinstance(result, tuple) else result
                     _apply_annotations(fig, annot, cfg)
-                    if st.session_state.get("thumb_mode"):  # make_thumbnails.py
-                        out["png_bytes"] = _fig_to_bytes(fig, "png", dpi=70)
+                    thumb = st.session_state.get("thumb_mode")  # make_thumbnails.py / gallery
+                    if thumb:
+                        thumb_dpi = 70 if thumb is True else int(thumb)
+                        out["png_bytes"] = _fig_to_bytes(fig, "png", dpi=thumb_dpi)
                     else:
                         out["png_bytes"] = _fig_to_bytes(fig, "png", dpi=int(cfg.export.dpi))
                         out["svg_bytes"] = _fig_to_bytes(fig, "svg", dpi=int(cfg.export.dpi))

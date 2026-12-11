@@ -2,6 +2,8 @@
 
 Self-contained examples for every plot, map, infographic, summary table, QA helper, and report template in `stplot`. Each folder contains a runnable `example.py` using synthetic data, its generated output, and a `README.md` with the embedded preview.
 
+For one picture of every chart with its function name, see the [Gallery](../docs/gallery.md).
+
 ## Contents
 - [1. Regional Overview & Multi-Domain](#1-regional-overview--multi-domain)
 - [2. Sub-Regional / FMU & Catchment](#2-sub-regional--fmu--catchment)

@@ -92,7 +92,7 @@ fig, ax = stp.plots.state_band_bar(
 stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
 ```
 
-Browse **61 runnable scripts and rendered previews** in the [Examples Gallery](examples/README.md).
+See **every chart, map and infographic** stplot can draw, with its function name, in the [Gallery](docs/gallery.md). Browse **75 runnable scripts and rendered previews** in the [Examples](examples/README.md).
 
 ---
 

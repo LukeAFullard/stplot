@@ -152,3 +152,18 @@ def test_default_plot_title_follows_slice() -> None:
         spec, indicator="DRP", period="2020-2025", labels={"DRP": "Dissolved Reactive P"}
     )
     assert title == f"Dissolved Reactive P — {spec.label}, 2020-2025"
+
+
+def test_gallery_lists_every_template() -> None:
+    """docs/gallery.md has a heading and a picture for every chart in the app."""
+    gallery = REPO_ROOT / "docs" / "gallery.md"
+    assert gallery.exists(), "docs/gallery.md is missing; run `python webapp/make_gallery.py`"
+    text = gallery.read_text(encoding="utf-8")
+    missing = [name for name in registry.PLOT_SPECS if f"### `{name}`" not in text]
+    assert not missing, (
+        f"Not in docs/gallery.md: {missing}; run `python webapp/make_gallery.py`"
+    )
+    for line in text.splitlines():
+        if line.startswith("![") and "](gallery/" in line:
+            img = line.split("](", 1)[1].rstrip(")")
+            assert (gallery.parent / img).exists(), f"Missing gallery picture {img}"

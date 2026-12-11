@@ -134,3 +134,16 @@ def test_estuary_coastal_card(tmp_path: Path) -> None:
     out = save_figure(fig, tmp_path / "estuary.png")
     plt.close(fig)
     assert out.exists() and out.stat().st_size > 1000
+
+
+def test_cards_refuse_several_rows_per_indicator() -> None:
+    many = pd.DataFrame(
+        {"Indicator": ["TN", "TN", "TP"], "StateBand": ["A", "B", "C"], "Metric": ["a", "a", "b"],
+         "Score": [10, 20, 30]}
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="one row per 'Indicator'"):
+        lake_health_card(
+            many, lake_name="L", tli_score=4.0, indicator_col="Indicator", band_col="StateBand"
+        )
+    with pytest.raises(ValueError, match="one row per 'Metric'"):
+        estuary_coastal_card(many, site_name="E")
