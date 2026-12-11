@@ -333,3 +333,53 @@ def test_numeric_pass_flags_read_as_pass_fail(cfg, tmp_path) -> None:
     assert flags.tolist()[:2] == [True, False] and pd.isna(flags.iloc[2])
     assert stp.transform.is_pass_fail_like(flags)
     assert pd.api.types.is_numeric_dtype(wb["state"]["n"])  # other 0/1 columns untouched
+
+
+def _bbox(fig, artist):
+    fig.canvas.draw()
+    return artist.get_window_extent(renderer=fig.canvas.get_renderer())
+
+
+def test_ranking_legend_sits_below_the_bars(op, cfg) -> None:
+    for kwargs in ({}, {"split_by": "site_status"}):
+        fig, ax = stp.plots.criteria_failure_ranking(op, config=cfg, **kwargs)
+        legend = ax.get_legend()
+        assert legend is not None
+        # the legend is clear of the plotting area, so it cannot cover a bar
+        assert _bbox(fig, legend).y1 <= _bbox(fig, ax.patch).y0
+        # counts of sites: whole-number ticks only
+        ticks = [t for t in ax.get_xticks() if t >= 0]
+        assert all(float(t).is_integer() for t in ticks)
+        plt.close(fig)
+
+
+def test_fmu_card_says_site_for_one(op, cfg) -> None:
+    fmu_col = "Freshwater.Management.Unit.FMU"
+    fmu = op[fmu_col].dropna().iloc[0]
+    sub = op[op[fmu_col] == fmu]
+    one = sub[sub["Site.Name"] == sub["Site.Name"].iloc[0]]
+    fig, ax = stp.plots.one_plan_fmu_card(one, fmu, config=cfg)
+    texts = [t.get_text() for t in ax.figure.findobj(lambda a: hasattr(a, "get_text"))]
+    assert any(t.endswith(" of 1 site") for t in texts)
+    assert not any(t.endswith(" of 1 sites") for t in texts)
+    plt.close(fig)
+
+
+def test_longitudinal_profile_reads_as_multiples(op, cfg) -> None:
+    cat = op["CatName"].value_counts().index[0]
+    sub = op[(op["CatName"] == cat) & (op["SiteType"] == "River")]
+    fig, ax = stp.plots.longitudinal_profile_plot(sub, catchment=cat, config=cfg)
+    fig.canvas.draw()
+    labels = [t.get_text() for t in ax.get_yticklabels() if t.get_text()]
+    assert labels and all(lab.endswith("×") for lab in labels)
+    assert not any("10^" in lab or "times10" in lab for lab in labels)
+    plt.close(fig)
+
+
+def test_ratio_note_clears_the_axis_title(op, cfg) -> None:
+    cur = op[op["Period"] == "2020-2025"]
+    fig, ax = stp.plots.criteria_ratio_plot(cur, config=cfg)
+    notes = [t for t in ax.texts if "not shown" in t.get_text()]
+    assert notes, [t.get_text() for t in ax.texts]
+    assert _bbox(fig, notes[0]).y1 <= _bbox(fig, ax.xaxis.label).y0
+    plt.close(fig)

@@ -62,6 +62,26 @@ def _colors(cfg: Config) -> dict[str, str]:
     }
 
 
+def _legend_below(ax: Axes, fig: Figure, cfg: Config, handles=None, labels=None) -> None:
+    """Legend under the axis title, clear of the bars (bars can fill the whole axis)."""
+    from matplotlib.transforms import offset_copy
+
+    if handles is None:
+        handles, labels = ax.get_legend_handles_labels()
+    ax.legend(
+        handles,
+        labels,
+        loc="upper center",
+        bbox_to_anchor=(0.5, 0.0),
+        bbox_transform=offset_copy(
+            ax.transAxes, fig=fig, y=-2.8 * cfg.theme.label_size, units="points"
+        ),
+        ncol=max(len(handles), 1),
+        frameon=False,
+        fontsize=cfg.theme.legend_size,
+    )
+
+
 def _figsize(cfg: Config, key: str, fallback: tuple[float, float]) -> tuple[float, float]:
     return tuple(cfg.figure_sizes.get(key, fallback))  # type: ignore[return-value]
 
@@ -253,6 +273,11 @@ def longitudinal_profile_plot(
                     zorder=4,
                 )
         ax.set_yscale("log")
+        # 0.5×, 1×, 2× rather than 2×10⁰; minor ticks labelled at 2 and 5 only
+        ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.2g}×"))
+        ax.yaxis.set_minor_formatter(
+            plt.FuncFormatter(lambda v, _: f"{v:.2g}×" if f"{v:.1e}"[0] in "25" and v > 0 else "")
+        )
         ax.axhline(1.0, color=colors["text"], ls="--", lw=1.1, zorder=3)
         ax.text(
             1.0,
@@ -632,7 +657,11 @@ def criteria_failure_ranking(
         ax.set_yticks(y)
         ax.set_yticklabels(table["Label"].map(lambda v: resolve_label(str(v), cfg)))
         ax.margins(x=0.15)
-        ax.legend(loc="lower right", frameon=False)
+        if measure == "count":
+            from matplotlib.ticker import MaxNLocator
+
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))  # whole sites only
+        _legend_below(ax, fig, cfg)
         style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
     return fig, ax
 
@@ -755,7 +784,11 @@ def _criteria_failure_ranking_split(
         ax.set_yticklabels([resolve_label(str(v), cfg) for v in order])
         ax.margins(x=0.18)
         handles, names = ax.get_legend_handles_labels()
-        ax.legend(handles, names, loc="lower right", frameon=False)
+        if measure == "count":
+            from matplotlib.ticker import MaxNLocator
+
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))  # whole sites only
+        _legend_below(ax, fig, cfg, handles, names)
         style_axes(ax, title=title or "Criteria most often not met", xlabel=xlabel, config=cfg)
     return fig, ax
 
@@ -1799,7 +1832,8 @@ def one_plan_fmu_card(
             ax_top.text(
                 0.77,
                 yy - 0.055,
-                f"{int(row['n_failed'])} of {int(row['n_counted'])} sites",
+                f"{int(row['n_failed'])} of {int(row['n_counted'])} "
+                + ("site" if int(row["n_counted"]) == 1 else "sites"),
                 fontsize=t.caption_size,
                 color=colors["text"],
                 va="center",

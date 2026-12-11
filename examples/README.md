@@ -37,6 +37,9 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 45 | State × Trend Management Risk Matrix | `stplot.plots.state_trend_risk_matrix` | `matplotlib` | [45_state_trend_risk_matrix](45_state_trend_risk_matrix/README.md) |
 | 46 | FMU × Indicator State + Trend Overlay Heatmap | `stplot.plots.state_trend_heatmap` | `matplotlib` | [46_state_trend_heatmap](46_state_trend_heatmap/README.md) |
 | 48 | Multi-Domain Regional Overview Strip | `stplot.plots.domain_summary_strip` | `matplotlib` | [48_domain_summary_strip](48_domain_summary_strip/README.md) |
+| 62 | One Plan Criteria Met by Period (Dot Chart) | `stplot.plots.compliance_period_dots` | `matplotlib` | [62_compliance_period_dots](62_compliance_period_dots/README.md) |
+| 65 | One Plan Criteria Most Often Not Met | `stplot.plots.criteria_failure_ranking` | `matplotlib` | [65_criteria_failure_ranking](65_criteria_failure_ranking/README.md) |
+| 66 | Results as a Multiple of Their One Plan Limit | `stplot.plots.criteria_ratio_plot` | `matplotlib` | [66_criteria_ratio_plot](66_criteria_ratio_plot/README.md) |
 
 ---
 
@@ -52,6 +55,10 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 31 | Catchment / FMU Report Card Infographic | `stplot.plots.catchment_report_card` | `matplotlib` | [31_catchment_report_card](31_catchment_report_card/README.md) |
 | 35 | Ecosystem Health Flower / Petal Plot | `stplot.plots.ecosystem_flower_plot` | `matplotlib` | [35_ecosystem_flower](35_ecosystem_flower/README.md) |
 | 38 | Beeswarm Distribution with NOF Bands | `stplot.plots.beeswarm_nof_plot` | `matplotlib` | [38_beeswarm_nof_plot](38_beeswarm_nof_plot/README.md) |
+| 63 | One Plan FMU Summary Card | `stplot.plots.one_plan_fmu_card` | `matplotlib` | [63_one_plan_fmu_card](63_one_plan_fmu_card/README.md) |
+| 64 | Site Compliance Map (Region and Zoomed FMU) | `stplot.plots.site_compliance_map` | `geopandas` | [64_site_compliance_map](64_site_compliance_map/README.md) |
+| 67 | Upstream-to-Downstream Longitudinal Profile | `stplot.plots.longitudinal_profile_plot` | `matplotlib` | [67_longitudinal_profile_plot](67_longitudinal_profile_plot/README.md) |
+| 69 | Monitoring Network Map | `stplot.plots.site_network_map` | `geopandas` | [69_site_network_map](69_site_network_map/README.md) |
 
 ---
 
@@ -89,6 +96,8 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 49 | Point-Source Discharge Impact Card | `stplot.plots.discharge_impact_card` | `matplotlib` | [49_discharge_impact_card](49_discharge_impact_card/README.md) |
 | 57 | Multi-Site State Over Time Comparison | `stplot.plots.state_over_time_comparison` | `plotly` | [57_state_over_time_comparison](57_state_over_time_comparison/README.md) |
 | 60 | Best N & Worst N Sites Spotlight Plot | `stplot.plots.top_bottom_sites_plot` | `matplotlib` | [60_top_bottom_sites_plot](60_top_bottom_sites_plot/README.md) |
+| 68 | Above vs Below Discharge Pairs | `stplot.plots.discharge_pair_matrix` / `discharge_effect_chart` | `matplotlib` | [68_discharge_charts](68_discharge_charts/README.md) |
+| 70 | Range of Results at Each Site (Summary Stats) | `stplot.plots.summary_stats_range_plot` | `matplotlib` | [70_summary_stats_range_plot](70_summary_stats_range_plot/README.md) |
 
 ---
 
@@ -104,3 +113,4 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 58 | Automated Captions & Monitoring Network Tables | `stplot.reporting.CaptionTracker` | `pandas` / `docxtpl` | [58_captions_and_network_tables](58_captions_and_network_tables/README.md) |
 | 59 | Report Summary Tables (Watchlist, Master, Shifts, Movers) | `stplot.transform.build_exceedance_watchlist_table` | `pandas` | [59_report_summary_tables](59_report_summary_tables/README.md) |
 | 61 | Merging State + Trends & Multi-Period Historical Files | `stplot.io.merge_period_files` / `merge_state_and_trends` | `pandas` / `openpyxl` | [61_merge_state_trends_and_periods](61_merge_state_trends_and_periods/README.md) |
+| 71 | Export Every FMU's One Plan Figures at Once | `stplot.plots.export_one_plan_fmu_figures` | `matplotlib` | [71_export_one_plan_fmu_figures](71_export_one_plan_fmu_figures/README.md) |

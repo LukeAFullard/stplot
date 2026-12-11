@@ -281,11 +281,17 @@ def criteria_ratio_plot(
             pad=18,
         )
         if note_bits:
+            from matplotlib.transforms import offset_copy
+
+            note = "; ".join(note_bits)
             ax.text(
                 0.0,
-                -0.14 if len(rows) < 8 else -0.08,
-                "; ".join(note_bits).capitalize() + ".",
-                transform=ax.transAxes,
+                0.0,
+                note[0].upper() + note[1:] + ".",
+                # below the tick labels and the axis title, whatever the figure height
+                transform=offset_copy(
+                    ax.transAxes, fig=fig, y=-3.4 * cfg.theme.label_size, units="points"
+                ),
                 va="top",
                 fontsize=cfg.theme.caption_size,
                 color=cfg.theme.caption_color,
