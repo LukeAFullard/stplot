@@ -187,7 +187,9 @@ def test_lollipop_site_order_and_statuses(latest, cfg) -> None:
     sub = sub[sub["VarName"].astype(str) == var].copy()
     keep = sorted(sub["Site.Name"].unique())[:3]
     sub["nOK"] = (
-        sub["Site.Name"].map(dict(zip(keep, ["Final", "Interim", "Insufficient"]))).fillna("Final")
+        sub["Site.Name"]
+        .map(dict(zip(keep, ["Final", "Interim", "Insufficient"], strict=False)))
+        .fillna("Final")
     )
     fig, axes = stp.plots.result_limit_lollipop(sub, site_order=keep[::-1], config=cfg)
     assert [t.get_text() for t in axes[0][0].get_yticklabels()] == [
@@ -239,3 +241,31 @@ def test_data_rules_final_only_no_flow(df, cfg) -> None:
     assert "hollow" not in text and "Discharge consent" not in text
     assert "compared with 2010-2015" in text and "River, Lake sites" in text
     assert "Lists longer than 20 sites" in text
+
+
+def test_data_rules_discharges_notes_and_rivers(df, dis, cfg) -> None:
+    rules = stp.reporting.one_plan_data_rules(
+        df,
+        period="2020-2025",
+        discharge_df=dis,
+        river_sites="soe",
+        notes={"Source data": ["My workbook note."], "Extra": ["Something else."]},
+        config=cfg,
+        **SEL,
+    )
+    by_head = dict(rules)
+    assert by_head["Source data"][-1] == "My workbook note."
+    assert list(by_head)[-1] == "Extra" and by_head["Extra"] == ["Something else."]
+    text = " ".join(b for _, bullets in rules for b in bullets)
+    assert "Discharge results are " in text
+    assert "using SoE sites only" in text
+    assert "uses river SoE sites only" not in text  # only when SoE and impact are both shown
+    # Insufficient is the only status left out, so it is named plainly.
+    assert "grey = insufficient data (not counted)" in text
+
+
+def test_not_counted_text(cfg) -> None:
+    from stplot.reporting.data_rules import not_counted_text
+
+    assert not_counted_text(["Final", "Interim"], config=cfg) == "insufficient data (not counted)"
+    assert not_counted_text(["Final"], config=cfg) == "not counted (Interim / Insufficient)"

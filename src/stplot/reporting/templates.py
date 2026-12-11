@@ -495,7 +495,9 @@ def create_one_plan_report_template(
         (``executive_summary``, ``key_findings``, ``headline_table``).
       - **1 Methods**: ``methods_network``, ``methods_targets``, ``methods_data``,
         ``methods_sufficiency`` (+ ``data_sufficiency_notes``), ``methods_fmu``,
-        ``methods_limitations``.
+        ``methods_limitations``; 1.7 the assumptions and data rules (``data_rules``: a
+        list of ``{"heading": ..., "bullets": [...]}``, see
+        :func:`stplot.reporting.one_plan_data_rules`; left out when empty).
       - **2 Data Summary**: ``data_summary_text``; ``network_table``,
         ``sites_by_fmu_table``, ``sites_by_period_table``; ``network_map_fig``,
         ``data_status_fig``.
@@ -516,10 +518,14 @@ def create_one_plan_report_template(
       - **9 Conclusions** (``conclusions``, ``recommendations``), **References**
         (``references``).
       - **Appendices**: A sites (``appendix_sites_table``), B criteria
-        (``appendix_criteria_table``), C results by site (``appendix_results_table``),
-        D above / below discharge results (``appendix_pairs_table``), E discharge
-        consent results (``appendix_discharge_table``), F data checks
-        (``appendix_qa_table``, ``data_sufficiency_notes``).
+        (``appendix_criteria_table``), C results (``appendix_results_heading``,
+        ``appendix_results_text``; figures by FMU in ``appendix_results_groups``: a list
+        of ``{"name": ..., "figs": [...]}``, each FMU on a new page, and / or
+        ``appendix_results_table``), D above / below discharge results
+        (``appendix_pairs_figs`` / ``appendix_pairs_table``), E discharge consent
+        results (``appendix_discharge_figs`` / ``appendix_discharge_table``), F data
+        checks (``appendix_qa_table``; only when it or ``appendix_qa_text`` is given).
+        Each FMU chapter in section 7 starts on a new page.
 
     Returns:
         Resolved :class:`pathlib.Path` to the written ``.docx`` template.
@@ -598,6 +604,25 @@ def create_one_plan_report_template(
         _add_text_slot(doc, var, hint)
         if var == "methods_sufficiency":
             doc.add_paragraph("{{ data_sufficiency_notes }}")
+    # 1.7 the assumptions and data rules (stplot.reporting.one_plan_data_rules)
+    from docx.shared import Pt
+
+    doc.add_paragraph("{%p if data_rules %}")
+    _add_h2(doc, "1.7 Assumptions and Data Rules")
+    doc.add_paragraph(
+        "{{ data_rules_intro or 'Working list of every assumption and data rule used in this "
+        "assessment.' }}"
+    )
+    doc.add_paragraph("{%p for rule in data_rules %}")
+    para = doc.add_paragraph()
+    para.add_run("{{ rule.heading }}").bold = True
+    para.paragraph_format.space_before = Pt(6)
+    para.paragraph_format.keep_with_next = True
+    doc.add_paragraph("{%p for item in rule.bullets %}")
+    doc.add_paragraph(style="List Bullet").add_run("{{ item }}")
+    doc.add_paragraph("{%p endfor %}")
+    doc.add_paragraph("{%p endfor %}")
+    doc.add_paragraph("{%p endif %}")
     doc.add_page_break()
 
     # 2 Data summary
@@ -639,6 +664,7 @@ def create_one_plan_report_template(
         fig(doc, f"{base}_fig", f"{base}_caption")
     doc.add_paragraph("{%p for fmu in fmus %}")
     _add_h2(doc, "7.{{ loop.index }} {{ fmu.name }} FMU")
+    doc.paragraphs[-1].paragraph_format.page_break_before = True  # each FMU on a new page
     doc.add_paragraph("{%p if fmu.summary %}")
     doc.add_paragraph("{{ fmu.summary }}")
     doc.add_paragraph("{%p endif %}")
@@ -687,18 +713,45 @@ def create_one_plan_report_template(
     for letter, key, heading, hint in [
         ("A", "appendix_sites", "Monitoring Sites", "Sites, their type, status and FMU"),
         ("B", "appendix_criteria", "One Plan Criteria Assessed", "Criteria and their limits"),
-        ("C", "appendix_results", "Results by Site", "Every result against its limit"),
-        ("D", "appendix_pairs", "Results Above and Below Discharges", "Paired results"),
-        ("E", "appendix_discharge", "Discharge Consent Results", "Consent condition results"),
-        ("F", "appendix_qa", "Data Checks", "Data checks and notes"),
     ]:
         _add_h1(doc, f"Appendix {letter}: {heading}")
         _add_text_slot(doc, f"{key}_text", hint)
         _add_table_slot(doc, f"{key}_table")
-        if letter == "F":
-            doc.add_paragraph("{{ data_sufficiency_notes }}")
-        if letter != "F":
-            doc.add_page_break()
+        doc.add_page_break()
+    # C: figures by FMU (``appendix_results_groups``: ``name`` + ``figs``) or a table.
+    _add_h1(
+        doc,
+        "Appendix C: {{ appendix_results_heading or 'Results by FMU and Water Quality Variable' }}",
+    )
+    _add_text_slot(doc, "appendix_results_text", "Every result against its limit")
+    _add_table_slot(doc, "appendix_results_table")
+    doc.add_paragraph("{%p for group in appendix_results_groups or [] %}")
+    doc.add_paragraph("{%p if loop.first %}")
+    _add_h2(doc, "{{ group.name }}")
+    doc.add_paragraph("{%p else %}")
+    _add_h2(doc, "{{ group.name }}")
+    doc.paragraphs[-1].paragraph_format.page_break_before = True  # each FMU on a new page
+    doc.add_paragraph("{%p endif %}")
+    _add_fig_list(doc, "group.figs")
+    doc.add_paragraph("{%p endfor %}")
+    # D, E: one figure per variable / consent condition, or a table.
+    for letter, key, heading, hint in [
+        ("D", "appendix_pairs", "Results Above and Below Discharges", "Paired results"),
+        ("E", "appendix_discharge", "Discharge Consent Results", "Consent condition results"),
+    ]:
+        _add_h1(doc, f"Appendix {letter}: {heading}")
+        doc.paragraphs[-1].paragraph_format.page_break_before = True
+        _add_text_slot(doc, f"{key}_text", hint)
+        _add_table_slot(doc, f"{key}_table")
+        _add_fig_list(doc, f"{key}_figs or []")
+    # F: data checks, only when filled in.
+    doc.add_paragraph("{%p if appendix_qa_table or appendix_qa_text %}")
+    _add_h1(doc, "Appendix F: Data Checks")
+    doc.paragraphs[-1].paragraph_format.page_break_before = True
+    _add_text_slot(doc, "appendix_qa_text", "Data checks and notes")
+    _add_table_slot(doc, "appendix_qa_table")
+    doc.add_paragraph("{{ data_sufficiency_notes }}")
+    doc.add_paragraph("{%p endif %}")
 
     doc.save(str(out_path))
     return out_path

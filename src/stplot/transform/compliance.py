@@ -312,7 +312,6 @@ def summarise_site_compliance(
     return out
 
 
-@site_type_filter
 def _merge_label_variants(values: pd.Series, config: Config) -> pd.Series:
     """Map names that differ only by spacing or spelling (two names with the same display
     label, e.g. "Phosphorous" / "Phosphorus") onto one of them, so they count as one group.
@@ -324,6 +323,7 @@ def _merge_label_variants(values: pd.Series, config: Config) -> pd.Series:
     return shown.map(keep)
 
 
+@site_type_filter
 def summarise_compliance_by_period(
     df: pd.DataFrame,
     *,

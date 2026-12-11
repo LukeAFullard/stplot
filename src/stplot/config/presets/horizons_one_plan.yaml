@@ -253,6 +253,9 @@ document:
   logo_background: "#243746"
   page_numbers: true
   figure_width_mm: 160
+  # Taller pictures are shrunk to fit an A4 page; PNGs are stored with fewer colours.
+  max_figure_height_mm: 220
+  compress_images: true
   caption_align: "left"
   # Standard table treatment: title row, grey header row, banded body rows
   table_title_row: true

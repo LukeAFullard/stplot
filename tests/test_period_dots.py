@@ -112,3 +112,9 @@ def test_spelling_variants_merge(df, cfg) -> None:
     labels = [t.get_text() for t in ax.get_yticklabels()]
     assert labels.count("Lake Total Phosphorus") == 1
     plt.close(fig)
+
+
+def test_site_types_filter_kept(df, cfg) -> None:
+    # The table takes site_types= like the chart (the site_type_filter decorator).
+    t = summarise_compliance_by_period(df, site_types="all", config=cfg)
+    assert not t.empty

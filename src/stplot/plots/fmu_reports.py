@@ -136,6 +136,8 @@ def export_one_plan_fmu_figures(
     basis_text = describe_result_selection(counted, fl, cfg, df=df, flow_note=False)
     flow_sentence = describe_flow_rule(counted, fl, cfg, df=df)
     lbl = counted_label(counted, cfg)
+    several = len(counted) > 1  # e.g. Final and Interim, counted together
+    combined = f"{basis_text} combined" if several else basis_text
 
     has_per = bool(r_per and r_per in df.columns)
     periods = (
@@ -301,7 +303,8 @@ def export_one_plan_fmu_figures(
             ),
         }
         captions = {
-            "card": f"{name} FMU One Plan summary{when}. Counted: {basis_text}"
+            "card": f"{name} FMU One Plan summary{when}. Counted: {combined}"
+            + (" (the card also gives Final and Interim separately)" if several else "")
             + (
                 "; the change since the previous period compares the same sites."
                 if consistent_sites
@@ -309,13 +312,13 @@ def export_one_plan_fmu_figures(
             )
             + (f" {flow_sentence}" if flow_sentence else ""),
             "ranking": f"One Plan criteria most often not met in the {name} FMU{when} "
-            f"({basis_text}"
+            f"({combined}"
             + (
                 "; Interim results not counted shown separately)."
                 if "Interim" not in counted
-                else ")."
+                else "; Interim shown in a lighter shade)."
             ),
-            "map": f"Criteria met and not met at each {name} FMU site{when} ({basis_text}).",
+            "map": f"Criteria met and not met at each {name} FMU site{when} ({combined}).",
         }
         for key in figures:
             try:

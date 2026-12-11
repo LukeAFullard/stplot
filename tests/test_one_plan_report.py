@@ -45,6 +45,7 @@ def built(bundle, cfg, tmp_path_factory) -> dict:
         extra_tables=[{"title": "Extra", "caption": "An extra table.", "df": df.head(3)}],
         abstract="A short abstract.",
         text={"conclusions": "Water quality is mixed."},
+        data_rules={"Source data": ["One workbook per period."]},
         progress=msgs.append,
         config=cfg,
     )
@@ -108,34 +109,82 @@ def test_site_groups_and_findings(built) -> None:
 
 def test_tables(built) -> None:
     t = built["tables"]
-    for key in ("headline", "network", "sites_by_fmu", "appendix_sites", "appendix_results"):
+    for key in ("headline", "network", "sites_by_fmu", "appendix_sites"):
         assert key in t and not t[key].empty, key
+    assert "appendix_results" not in t  # Appendix C is figures by default
     assert t["headline"]["Water body"].iloc[-1] == "All sites"
     bodies = set(t["network"]["Water body"])
     assert {"River SoE", "River impact", "Lake", "Estuary", "Coastal"} <= bodies
     net = t["network"].set_index("Water body")
     assert (net[["Final", "Interim", "Insufficient"]].sum(axis=1) <= net["Results"]).all()
     assert t["sites_by_fmu"]["FMU"].iloc[-1] == "Total"
-    assert set(t["appendix_results"]["Result"]) <= {
+    # The above / below summary leaves out the site names (they repeat the row).
+    assert "Upstream site" not in t["stp_summary"].columns
+    assert "appendix_qa" in t  # computed, but Appendix F is off by default
+
+
+def test_default_report_sections(built) -> None:
+    import docx
+
+    doc = docx.Document(str(built["docx"]))
+    paras = doc.paragraphs
+    text = "\n".join(p.text for p in paras)
+    heads = [p.text for p in paras if p.style.name.startswith("Heading")]
+    # Methods 1.7 from one_plan_data_rules, as bold sub-headings and bullets.
+    assert "1.7 Assumptions and Data Rules" in heads
+    assert "Which results are counted" in text
+    assert "One workbook per period." in text  # data_rules={heading: [bullets]} adds notes
+    assert "Discharge results are " in text  # statuses of the discharge sheet
+    # Appendix C: plots by FMU (each FMU a Heading 2, on a new page after the first).
+    i = heads.index("Appendix C: Results by FMU and Water Quality Variable")
+    groups = [p for p in paras if p.style.name == "Heading 2" and p.text.endswith(" FMU")]
+    assert groups and "Figure C1:" in text
+    assert "Figure D1:" in text and "Figure E1:" in text
+    assert not any(h.startswith("Appendix F") for h in heads)
+    # Each FMU chapter (7.x) starts on a new page.
+    fmu_heads = [p for p in paras if p.style.name == "Heading 2" and p.text.startswith("7.")]
+    assert fmu_heads and all(p.paragraph_format.page_break_before for p in fmu_heads)
+    assert i > 0
+    names = {p.parent.name for p in built["figures"]}
+    assert {"appendix_c", "appendix_d", "appendix_e"} <= names
+    # Captions say which results they count.
+    assert "Final results." in text or "Final results combined" in text
+
+
+def test_appendix_results_optional(bundle, cfg, tmp_path) -> None:
+    import docx
+
+    res = stp.reporting.build_one_plan_report(
+        bundle["state_df"],
+        tmp_path,
+        appendix_results="table",
+        appendix_pairs="none",
+        appendix_discharge="table",
+        appendix_qa=True,
+        data_rules=[("My rule", ["One bullet."])],
+        discharge_df=bundle["discharge_df"],
+        max_sites_per_figure=2,
+        html=False,
+        figures_zip=False,
+        config=cfg,
+    )
+    assert set(res["tables"]["appendix_results"]["Result"]) <= {
         "Met",
         "Not met",
         "No result",
         "Met (not counted)",
         "Not met (not counted)",
     }
-
-
-def test_appendix_results_optional(bundle, cfg, tmp_path) -> None:
-    res = stp.reporting.build_one_plan_report(
-        bundle["state_df"],
-        tmp_path,
-        appendix_results=False,
-        max_sites_per_figure=2,
-        html=False,
-        figures_zip=False,
-        config=cfg,
-    )
-    assert "appendix_results" not in res["tables"]
+    assert "appendix_pairs" not in res["tables"] and "appendix_discharge" in res["tables"]
+    doc = docx.Document(str(res["docx"]))
+    heads = [p.text for p in doc.paragraphs if p.style.name.startswith("Heading")]
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Appendix C: Results by Site" in heads and "Appendix F: Data Checks" in heads
+    assert "My rule" in text and "One bullet." in text and "Figure C1" not in text
+    with pytest.raises(ValueError, match="appendix_pairs"):
+        stp.reporting.build_one_plan_report(
+            bundle["state_df"], tmp_path / "x", appendix_pairs="maybe", config=cfg
+        )
     parts = [e for e in res["fmus"] if len(e.get("soe_figs", [])) > 1]
     assert parts and "(part 1 of" in parts[0]["soe_figs"][0]["caption"]
 

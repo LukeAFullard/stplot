@@ -249,7 +249,7 @@ def test_fit_figures_to_page(tmp_path, cfg) -> None:
     import docx
 
     path = _doc_with_pictures(tmp_path)
-    assert stp.reporting.fit_figures_to_page(path, config=cfg) == 0  # no limit set
+    assert stp.reporting.fit_figures_to_page(path, config=stp.Config()) == 0  # no limit set
     assert stp.reporting.fit_figures_to_page(path, 200) == 1
     shapes = docx.Document(str(path)).inline_shapes
     assert shapes[0].height.mm == pytest.approx(200, abs=0.1)

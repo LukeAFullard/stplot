@@ -630,6 +630,20 @@ PAIR_EFFECT_STYLE: dict[str, tuple[str, str]] = {
 }
 
 
+def _fit_column_labels(labels: list[str], col_in: float, fontsize: float) -> list[str]:
+    """Wrap rotated column labels into as many lines as fit across one column."""
+    import textwrap
+
+    fit = max(1, int(col_in / (fontsize * 1.15 / 72)))
+    out = []
+    for lab in labels:
+        w = 14
+        while len(textwrap.wrap(lab, w)) > fit and w < len(lab):
+            w += 2
+        out.append(textwrap.fill(lab, w))
+    return out
+
+
 def discharge_pair_matrix(
     df: pd.DataFrame,
     *,
@@ -669,7 +683,6 @@ def discharge_pair_matrix(
     Returns:
         Tuple of ``(fig, ax)``.
     """
-    import textwrap
 
     from matplotlib.patches import Patch, Rectangle
 
@@ -734,8 +747,16 @@ def discharge_pair_matrix(
     n_r, n_c = len(rows), len(cols)
     width = REPORT_FIGURE_WIDTH_IN
     head, col_label, row_label = HEADER_HEIGHT_IN + 0.45, 1.3, 2.25  # inches
+    col_fs = cfg.theme.caption_size - 0.5
     with mpl_theme(cfg):
         own = ax is None
+        if own:
+            col_in = ((figsize or (width,))[0] - row_label - 0.1) / max(n_c, 1)
+        else:
+            col_in = ax.get_position().width * ax.figure.get_figwidth() / max(n_c, 1)
+        col_text = _fit_column_labels([str(c) for c in cols], col_in, col_fs)
+        longest = max((len(line) for c in col_text for line in c.split("\n")), default=0)
+        col_label = max(col_label, longest * col_fs * 0.44 / 72 + 0.1)
         if own:
             size = figsize or (width, head + col_label + 0.2 * n_r)
             fig, ax = plt.subplots(figsize=size)
@@ -771,9 +792,9 @@ def discharge_pair_matrix(
         ax.xaxis.tick_top()
         ax.set_xticks(
             np.arange(n_c) + 0.5,
-            [textwrap.fill(str(c), 20) for c in cols],
+            col_text,
             rotation=90,
-            fontsize=t.caption_size - 0.5,
+            fontsize=col_fs,
             va="bottom",
             ha="center",
             linespacing=1.0,
