@@ -54,6 +54,8 @@ def category_hatches(n: int) -> list[str]:
 
 # How much lighter Interim results are drawn than Final ones (see tint_color).
 INTERIM_TINT = 0.5
+# Lighter still: the "partly" shades of a met / not-met colour (e.g. pair effects).
+LIGHT_TINT = 0.6
 
 # A different shape per water body on network maps (with the colour, so the map reads in
 # greyscale and for colour-blind readers), and the marker area that makes them look equal.

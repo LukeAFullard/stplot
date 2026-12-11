@@ -539,12 +539,22 @@ def discharge_effect_chart(
 __all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart", "discharge_pair_dots"]
 
 
+# Effect of a discharge on one criterion -> (colour key, legend label), in legend order.
+PAIR_EFFECT_STYLE: dict[str, tuple[str, str]] = {
+    "Not met below only": ("fail", "Met above, not met below"),
+    "Not met above and below": ("fail_light", "Not met above or below"),
+    "Not met above only": ("pass_light", "Not met above, met below"),
+    "Met above and below": ("pass", "Met above and below"),
+    "Not compared": ("none", "Not compared (Insufficient data)"),
+}
+
+
 def discharge_pair_matrix(
     df: pd.DataFrame,
     *,
     pairs: pd.DataFrame | None = None,
     criteria: list[str] | None = None,
-    max_criteria: int = 12,
+    max_criteria: int | None = None,
     palette: dict[str, str] | None = None,
     title: str | None = None,
     figsize: tuple[float, float] | None = None,
@@ -554,28 +564,35 @@ def discharge_pair_matrix(
     pattern_cues: bool | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, Axes]:
-    """Each discharge's upstream and downstream site side by side for every criterion.
+    """What each discharge does to each criterion: one cell per discharge (rows) and
+    criterion (columns), coloured by comparing the sites above and below it.
 
-    Rows are discharges (e.g. "PNCC STP (Manawatu)"), columns criteria. Each cell holds
-    ▲ for the site above the discharge and ▼ for the site below, coloured met / not met;
-    hollow markers are results that are not counted (Interim, by default), and cells
-    where only the downstream site fails are shaded. Sites are paired by name with
-    :func:`stplot.transform.pair_discharge_sites` (or pass ``pairs``); ``df`` may also
-    be its output. Filter to one period first.
+    Cells: dark not-met colour = met above, not met below (the discharge may be the
+    cause); light not-met = not met above or below; light met = not met above, met below;
+    met colour = met above and below; grey = not compared (a site has no counted result);
+    blank = not measured at both sites. Rows are alphabetical; criteria are ordered by how
+    many discharges fail them below (met above or not). Sites are paired by name with
+    :func:`stplot.transform.pair_discharge_sites` (or pass ``pairs``); ``df`` may also be
+    its output. Filter to one period first.
 
     Required columns (config keys): as :func:`stplot.transform.pair_discharge_sites`.
 
     Args:
-        criteria: Criterion codes or labels to show (default: the ``max_criteria`` measured
-            at the most pairs).
+        criteria: Criterion codes or labels to show (default: all).
+        max_criteria: Show only the first n criteria (default: all).
         palette: ``{"Met": colour, "Not met": colour}`` (default ``state_bands`` Pass /
-            Fail).
-        pattern_cues: Mark not-met triangles with a cross as well as their colour
+            Fail); the light shades are tints of these.
+        pattern_cues: Hatch the "met above, not met below" cells as well as colouring them
             (default ``config.theme.pattern_cues``).
 
     Returns:
         Tuple of ``(fig, ax)``.
     """
+    import textwrap
+
+    from matplotlib.patches import Patch, Rectangle
+
+    from stplot.theme.colors import LIGHT_TINT, tint_color
     from stplot.transform.pairing import pair_discharge_sites
 
     cfg = ensure_config(config)
@@ -603,130 +620,142 @@ def discharge_pair_matrix(
         paired = paired[paired["Criterion"].astype(str).isin(want) | paired["Label"].isin(want)]
         if paired.empty:
             raise ValueError(f"discharge_pair_matrix: none of {list(criteria)} found.")
-        cols = [c for c in dict.fromkeys(paired["Label"])]
-    else:
-        measured = paired[paired["Effect"] != "Not compared"]
-        counts = (measured if not measured.empty else paired)["Label"].value_counts()
-        cols = counts.index[:max_criteria].tolist()
-        paired = paired[paired["Label"].isin(cols)]
+    bad = paired["Effect"].isin(["Not met below only", "Not met above and below"])
+    rank = (
+        paired.assign(_bad=bad)
+        .groupby("Label")["_bad"]
+        .sum()
+        .sort_values(ascending=False, kind="stable")
+    )
+    cols = rank.index.tolist()[:max_criteria]
+    paired = paired[paired["Label"].isin(cols)]
     rivers = paired.get("River", pd.Series("", index=paired.index)).fillna("").astype(str)
     paired["RowLabel"] = [
         f"{d} ({r})" if r and r.lower() not in str(d).lower() else str(d)
         for d, r in zip(paired["Discharge"], rivers, strict=True)
     ]
-    rows = list(dict.fromkeys(paired.sort_values(["RowLabel"])["RowLabel"]))
+    rows = sorted(paired["RowLabel"].unique(), key=str.casefold)
     pass_c, fail_c = _pass_fail_colors(cfg)
     pal = {"Met": pass_c, "Not met": fail_c, **(palette or {})}
-    shade = cfg.theme.grid_color
-    cues = cfg.theme.pattern_cues if pattern_cues is None else bool(pattern_cues)
-    m_size = 95 if cues else 70
-
+    t = cfg.theme
+    colours = {
+        "fail": pal["Not met"],
+        "fail_light": tint_color(pal["Not met"], LIGHT_TINT),
+        "pass_light": tint_color(pal["Met"], LIGHT_TINT),
+        "pass": pal["Met"],
+        "none": t.grid_color,
+    }
+    cues = t.pattern_cues if pattern_cues is None else bool(pattern_cues)
+    effect = {
+        (r.RowLabel, r.Label): str(r.Effect)
+        for r in paired.drop_duplicates(["RowLabel", "Label"]).itertuples()
+    }
     n_r, n_c = len(rows), len(cols)
-    size = figsize or (max(6.5, 2.8 + 0.62 * n_c), max(3.0, 1.6 + 0.36 * n_r))
+    width = 160 / 25.4  # the print width of a report figure
+    head, col_label, row_label = 0.85 + 0.45, 1.3, 2.25  # inches
     with mpl_theme(cfg):
-        if ax is None:
+        own = ax is None
+        if own:
+            size = figsize or (width, head + col_label + 0.2 * n_r)
             fig, ax = plt.subplots(figsize=size)
         else:
             fig = ax.figure
-        ri = {r: i for i, r in enumerate(rows)}
-        ci = {c: j for j, c in enumerate(cols)}
-        for rec in paired.itertuples():
-            y, x = ri[rec.RowLabel], ci[rec.Label]
-            if rec.Effect == "Not met below only":
+        for i, r in enumerate(rows):
+            for j, c in enumerate(cols):
+                eff = effect.get((r, c))
+                key = PAIR_EFFECT_STYLE.get(eff, ("none", ""))[0] if eff else None
                 ax.add_patch(
-                    plt.Rectangle(
-                        (x - 0.45, y - 0.45), 0.9, 0.9, color=fail_c, alpha=0.16, lw=0, zorder=1
+                    Rectangle(
+                        (j + 0.06, i + 0.08),
+                        0.88,
+                        0.84,
+                        facecolor=colours[key] if key else t.background_color,
+                        edgecolor=t.background_color if key else t.grid_color,
+                        lw=0.6,
                     )
                 )
-            for dx, marker, side in ((-0.17, "^", rec.Upstream), (0.17, "v", rec.Downstream)):
-                if side in pal:
-                    ax.scatter(x + dx, y, marker=marker, s=m_size, color=pal[side], zorder=3)
-                    if cues and side == "Not met":
-                        ax.scatter(
-                            x + dx,
-                            y + (0.04 if marker == "^" else -0.04),
-                            marker="x",
-                            s=m_size * 0.22,
-                            c=cfg.theme.background_color,
-                            linewidths=1.3,
-                            zorder=4,
-                        )
-                elif side == "Not counted":
+                if cues and key == "fail":
                     ax.scatter(
-                        x + dx,
-                        y,
-                        marker=marker,
-                        s=m_size,
-                        facecolor="none",
-                        edgecolor=cfg.theme.caption_color,
-                        linewidth=1.1,
+                        j + 0.5,
+                        i + 0.5,
+                        marker="x",
+                        s=22,
+                        c=t.background_color,
+                        linewidths=1.2,
                         zorder=3,
                     )
-        ax.set_xlim(-0.6, n_c - 0.4)
-        ax.set_ylim(n_r - 0.5, -0.5)
-        ax.set_xticks(range(n_c))
-        ax.set_xticklabels(cols, rotation=40, ha="right")
-        ax.set_yticks(range(n_r))
-        ax.set_yticklabels(rows)
-        ax.set_xticks(np.arange(-0.5, n_c, 1), minor=True)
-        ax.set_yticks(np.arange(-0.5, n_r, 1), minor=True)
-        ax.grid(which="minor", color=shade, linewidth=0.8)
-        ax.grid(which="major", visible=False)
-        ax.tick_params(which="both", length=0)
+        ax.set_xlim(0, n_c)
+        ax.set_ylim(n_r, 0)
+        ax.set_yticks(np.arange(n_r) + 0.5, rows, fontsize=t.caption_size)
+        ax.xaxis.tick_top()
+        ax.set_xticks(
+            np.arange(n_c) + 0.5,
+            [textwrap.fill(str(c), 20) for c in cols],
+            rotation=90,
+            fontsize=t.caption_size - 0.5,
+            va="bottom",
+            ha="center",
+            linespacing=1.0,
+        )
+        ax.tick_params(length=0)
         for spine in ax.spines.values():
             spine.set_visible(False)
-        handles = [
-            Line2D([], [], marker="^", ls="", color=cfg.theme.text_color, label="Above (u/s)"),
-            Line2D([], [], marker="v", ls="", color=cfg.theme.text_color, label="Below (d/s)"),
-            Line2D([], [], marker="s", ls="", color=pass_c, label="Met"),
-            (
-                (
-                    Line2D([], [], marker="s", ls="", color=fail_c, ms=8),
-                    Line2D(
-                        [], [], marker="x", ls="", mec=cfg.theme.background_color, ms=5, mew=1.3
-                    ),
-                )
-                if cues
-                else Line2D([], [], marker="s", ls="", color=fail_c, label="Not met")
-            ),
-            Line2D(
-                [],
-                [],
-                marker="s",
-                ls="",
-                markerfacecolor="none",
-                markeredgecolor=cfg.theme.caption_color,
-                label="Not counted",
-            ),
-            plt.Rectangle((0, 0), 1, 1, color=fail_c, alpha=0.16, label="Not met below only"),
-        ]
+        ax.grid(False)
         from matplotlib.legend_handler import HandlerTuple
 
-        labels = [
-            "Above (u/s)",
-            "Below (d/s)",
-            "Met",
-            "Not met",
-            "Not counted",
-            "Not met below only",
-        ]
-        ax.legend(
-            handles=handles,
-            labels=labels,
-            handler_map={tuple: HandlerTuple(ndivide=1)},
-            loc="lower center",
-            bbox_to_anchor=(0.5, 1.0),
-            ncol=6,
-            frameon=False,
-            fontsize=cfg.theme.legend_size,
-        )
-        ax.set_title(
-            title or "Sites above and below discharges",
-            pad=34,
-            fontsize=cfg.theme.title_size,
-            fontweight=cfg.theme.title_weight,
-            color=cfg.theme.text_color,
-        )
+        handles: list = []
+        labels: list[str] = []
+        for k, lab in PAIR_EFFECT_STYLE.values():
+            patch = Patch(facecolor=colours[k], edgecolor=t.background_color)
+            if cues and k == "fail":
+                cross = Line2D([], [], marker="x", ls="", mec=t.background_color, ms=4.5, mew=1.2)
+                handles.append((patch, cross))
+            else:
+                handles.append(patch)
+            labels.append(lab)
+        handles.append(Patch(facecolor=t.background_color, edgecolor=t.spine_color))
+        labels.append("Not measured at both sites")
+        name = "Sites above and below discharges" if title is None else title
+        legend_kw = {
+            "handles": handles,
+            "labels": labels,
+            "handler_map": {tuple: HandlerTuple(ndivide=1)},
+            "ncol": 3,
+            "frameon": False,
+            "fontsize": t.caption_size,
+            "handlelength": 1.2,
+            "columnspacing": 1.2,
+            "borderaxespad": 0,
+        }
+        if own:
+            h = fig.get_figheight()
+            fig.subplots_adjust(
+                left=row_label / fig.get_figwidth(),
+                right=0.99,
+                top=1 - (head + col_label) / h,
+                bottom=0.05 / h,
+            )
+            fig.text(
+                0.0,
+                1 - 0.04 / h,
+                name,
+                ha="left",
+                va="top",
+                fontsize=t.title_size,
+                fontweight="bold",
+                color=t.text_color,
+            )
+            fig.legend(loc="upper left", bbox_to_anchor=(0.0, 1 - 0.36 / h), **legend_kw)
+        else:
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), **legend_kw)
+            ax.set_title(
+                name,
+                fontsize=t.title_size,
+                fontweight="bold",
+                color=t.text_color,
+                loc="left",
+                pad=8,
+            )
     return fig, ax
 
 

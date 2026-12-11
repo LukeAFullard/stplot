@@ -85,3 +85,45 @@ def test_met_donuts_errors(df, cfg) -> None:
         stp.plots.criteria_met_donuts(df.assign(SitePasses=None, State=None), config=cfg)
     with pytest.raises(KeyError):
         stp.plots.criteria_met_donuts(df, group_col="nope", config=cfg)
+
+
+# --- discharge_pair_matrix (effect grid) ------------------------------------------------
+@pytest.fixture(scope="module")
+def latest(df) -> pd.DataFrame:
+    return df[df["Period"] == "2020-2025"]
+
+
+def test_pair_matrix_effect_grid(latest, cfg) -> None:
+    paired = stp.transform.pair_discharge_sites(latest, config=cfg, **SEL)
+    fig, ax = stp.plots.discharge_pair_matrix(paired, pattern_cues=False, config=cfg)
+    rows = [t.get_text() for t in ax.get_yticklabels()]
+    assert rows == sorted(rows, key=str.casefold)
+    cols = [t.get_text().replace("\n", " ") for t in ax.get_xticklabels()]
+    bad = paired["Effect"].isin(["Not met below only", "Not met above and below"])
+    worst = paired.assign(_b=bad).groupby("Label")["_b"].sum().max()
+    first = paired[paired["Label"].map(lambda v: stp.config.resolve_label(v, cfg)) == cols[0]]
+    assert first["Effect"].isin(["Not met below only", "Not met above and below"]).sum() == worst
+    legend = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert legend[0] == "Met above, not met below" and legend[-1] == "Not measured at both sites"
+    # One coloured cell per discharge and criterion; key cells in the fail colour.
+    fail = matplotlib.colors.to_rgba(cfg.palettes["state_bands"]["Fail"])
+    n_fail = sum(p.get_facecolor() == fail for p in ax.patches)
+    assert (
+        n_fail
+        == (paired.drop_duplicates(["Discharge", "Label"])["Effect"] == "Not met below only").sum()
+    )
+    assert not ax.collections  # no cue crosses
+    plt.close(fig)
+    fig, ax = stp.plots.discharge_pair_matrix(paired, pattern_cues=True, config=cfg)
+    assert len(ax.collections) == n_fail
+    plt.close(fig)
+
+
+def test_pair_matrix_on_given_axes(latest, cfg) -> None:
+    fig, ax = plt.subplots()
+    out_fig, out_ax = stp.plots.discharge_pair_matrix(
+        latest, ax=ax, title="Pairs", max_criteria=3, config=cfg
+    )
+    assert out_ax is ax and ax.get_title(loc="left") == "Pairs"
+    assert len(ax.get_xticklabels()) == 3
+    plt.close(fig)
