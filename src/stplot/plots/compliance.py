@@ -24,19 +24,20 @@ from matplotlib.patches import Patch, Wedge
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.plots.background import add_map_background
-from stplot.theme.colors import category_hatches
+from stplot.theme.colors import INTERIM_TINT, category_hatches, tint_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
     _counts,
+    _limit_ratio,
     _with_status,
     counted_label,
     summarise_compliance_by_period,
     summarise_compliance_change,
     summarise_criteria_failures,
+    summarise_met_by_status,
     summarise_site_compliance,
 )
-from stplot.transform.filters import _to_pass_bool
 from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import (
     STATUS_EXCLUDED,
@@ -68,6 +69,8 @@ def _legend_below(ax: Axes, fig: Figure, cfg: Config, handles=None, labels=None)
 
     if handles is None:
         handles, labels = ax.get_legend_handles_labels()
+    elif labels is None:
+        labels = [h.get_label() for h in handles]
     ax.legend(
         handles,
         labels,
@@ -86,18 +89,7 @@ def _figsize(cfg: Config, key: str, fallback: tuple[float, float]) -> tuple[floa
     return tuple(cfg.figure_sizes.get(key, fallback))  # type: ignore[return-value]
 
 
-def _ratio(work: pd.DataFrame, r_val: str, r_crit: str, r_below: str | None) -> pd.Series:
-    """Result as a multiple of its limit; >1 fails whichever direction the limit runs."""
-    v = pd.to_numeric(work[r_val], errors="coerce")
-    c = pd.to_numeric(work[r_crit], errors="coerce")
-    lower_better = (
-        work[r_below].map(_to_pass_bool).fillna(True).astype(bool)
-        if r_below and r_below in work.columns
-        else pd.Series(True, index=work.index)
-    )
-    with np.errstate(divide="ignore", invalid="ignore"):
-        r = pd.Series(np.where(lower_better, v / c, c / v), index=work.index)
-    return r.where(np.isfinite(r) & (r > 0))
+_ratio = _limit_ratio  # result as a multiple of its limit (>1 fails)
 
 
 # ---------------------------------------------------------------------------
@@ -1038,6 +1030,206 @@ def compliance_period_dots(
             config=cfg,
         )
         ax.yaxis.grid(False)
+    return fig, ax
+
+
+# ---------------------------------------------------------------------------
+# Met / not met bars with Interim in a lighter shade
+# ---------------------------------------------------------------------------
+
+
+def _met_shades(pass_color: str, fail_color: str) -> dict[str, str]:
+    """Colours of the four segments: Final met, Interim met, Interim not met, Final not met."""
+    return {
+        "final_met": pass_color,
+        "interim_met": tint_color(pass_color, INTERIM_TINT),
+        "interim_failed": tint_color(fail_color, INTERIM_TINT),
+        "final_failed": fail_color,
+    }
+
+
+def _met_segments(row: pd.Series, shades: dict[str, str]) -> list[tuple[float, str]]:
+    """(count, colour) in drawing order for one row of ``summarise_met_by_status``."""
+    i_met = float(row["n_interim_met"])
+    i_failed = float(row["n_interim_counted"]) - i_met
+    f_met = float(row["n_final_met"])
+    f_failed = float(row["n_final_counted"]) - f_met
+    return [
+        (f_met, shades["final_met"]),
+        (i_met, shades["interim_met"]),
+        (i_failed, shades["interim_failed"]),
+        (f_failed, shades["final_failed"]),
+    ]
+
+
+def _met_handles(
+    shades: dict[str, str], *, interim: bool, met: str = "Met", not_met: str = "Not met"
+) -> list[Patch]:
+    if not interim:
+        return [
+            Patch(facecolor=shades["final_met"], label=met),
+            Patch(facecolor=shades["final_failed"], label=not_met),
+        ]
+    return [
+        Patch(facecolor=shades["final_met"], label=f"{met} (Final)"),
+        Patch(facecolor=shades["interim_met"], label=f"{met} (Interim)"),
+        Patch(facecolor=shades["interim_failed"], label=f"{not_met} (Interim)"),
+        Patch(facecolor=shades["final_failed"], label=f"{not_met} (Final)"),
+    ]
+
+
+@site_type_filter
+def criteria_met_bars(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    split_by: str | None = None,
+    attribute_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    group_order: list[str] | None = None,
+    interim_shade: bool = True,
+    wrap_width: int = 34,
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    xlabel: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    ax: Axes | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, Axes]:
+    """Horizontal 100% bars of counted results met / not met, one row per criterion (or
+    FMU, water body, ...), worst at the top.
+
+    Interim results are drawn in a lighter shade of the met / not-met colour, so a bar
+    reads Final met, Interim met, Interim not met, Final not met from left to right. The
+    % met, the number of results and how many were Interim are written at the right.
+    Interim results only appear when they are counted (``count_statuses=["Final",
+    "Interim"]`` or ``config.result_filter``). Data come from
+    :func:`stplot.transform.summarise_met_by_status`.
+
+    Required columns (config keys): ``result_col`` (``"state_band"``); ``group_col`` (a
+    column or config key) defaults to the criterion label (``"attribute_label"``) when
+    present, else ``"attribute"``. ``filter_col`` (``"filter_ok"``) is used when present.
+
+    Args:
+        group_col: Rows, e.g. ``"zone"`` for one bar per FMU.
+        split_by: Draw a thin bar per group inside each row, e.g. ``"site_status"``
+            (SoE / impact sites) or ``"period"``; order from ``config.category_orders``.
+        group_order: Row order, top first (default: lowest % met first).
+        interim_shade: ``False`` draws Interim results in the Final colours.
+        wrap_width: Characters per line of the row labels.
+        palette: ``{"Pass": colour, "Fail": colour}`` (default: the state-band colours).
+
+    Returns:
+        Tuple of ``(fig, ax)``.
+    """
+    import textwrap
+
+    cfg = ensure_config(config)
+    work = df
+    by: list[str] = []
+    levels: list[str] = []
+    if split_by:
+        work = df.copy()
+        work["_split"], levels = _split_levels(work, split_by, cfg, context="criteria_met_bars")
+        by = ["_split"]
+    kw = {
+        "attribute_col": attribute_col,
+        "result_col": result_col,
+        "filter_col": filter_col,
+        "count_statuses": count_statuses,
+        "flow_limited": flow_limited,
+        "site_types": "all",
+        "config": cfg,
+    }
+    table = summarise_met_by_status(work, group_col=group_col, by=by or None, **kw)
+    if table.empty:
+        raise ValueError(
+            "criteria_met_bars: no counted results to plot. It needs met / not met results "
+            "(Pass / Fail or True / False) with a counted status."
+        )
+    r_grp = table.columns[0]
+    overall = summarise_met_by_status(work, group_col=r_grp, **kw)
+    if group_order is not None:
+        wanted = [" ".join(str(g).split()) for g in group_order]
+        groups = [g for g in wanted if g in set(overall[r_grp])]
+    else:
+        groups = overall.sort_values(["pct_met", r_grp], kind="stable")[r_grp].tolist()
+    if split_by:
+        levels = [lv for lv in levels if lv in set(table["_split"])]
+    splits: list[str | None] = list(levels) if len(levels) > 1 else [None]
+    if split_by and len(levels) == 1:
+        table = table[table["_split"] == levels[0]]
+
+    colors = _colors(cfg)
+    pal = palette or {}
+    shades = _met_shades(pal.get("Pass", colors["pass"]), pal.get("Fail", colors["fail"]))
+    if not interim_shade:
+        shades["interim_met"], shades["interim_failed"] = (
+            shades["final_met"],
+            shades["final_failed"],
+        )
+    show_interim = interim_shade and bool(table["n_interim_counted"].sum())
+    t = cfg.theme
+    lbl = counted_label(count_statuses, cfg)
+    k = len(splits)
+    bar_h = 0.8 / k
+    n_rows = len(groups)
+    size = figsize or _figsize(cfg, "criteria_met_bars", (8.0, 1.6 + (0.21 * k + 0.14) * n_rows))
+    with mpl_theme(cfg):
+        if ax is None:
+            fig, ax = plt.subplots(figsize=size)
+        else:
+            fig = ax.figure
+        text_kw = {"clip_on": False, "va": "center", "ha": "left", "fontsize": t.caption_size}
+        for i, g in enumerate(groups):
+            if i % 2 == 0:
+                ax.axhspan(i - 0.5, i + 0.5, color=t.grid_color, alpha=0.35, zorder=0, lw=0)
+            for j, level in enumerate(splits):
+                y = i + (j - (k - 1) / 2) * bar_h
+                sel = table[table[r_grp] == g]
+                if level is not None:
+                    sel = sel[sel["_split"] == level]
+                prefix = f"{resolve_label(level, cfg)}: " if level is not None else ""
+                if sel.empty:
+                    ax.text(101.5, y, f"{prefix}none", color=colors["muted"], **text_kw)
+                    continue
+                row = sel.iloc[0]
+                n = float(row["n_counted"])
+                left = 0.0
+                for count, colour in _met_segments(row, shades):
+                    width = 100.0 * count / n
+                    if width > 0:
+                        ax.barh(y, width, left=left, height=bar_h * 0.84, color=colour, zorder=2)
+                    left += width
+                n_i = int(row["n_interim_counted"])
+                note = f" ({n_i} interim)" if n_i and show_interim else ""
+                ax.text(
+                    101.5,
+                    y,
+                    f"{prefix}{row['pct_met']:.0f}% of {int(n)}{note}",
+                    color=colors["text"],
+                    **text_kw,
+                )
+        ax.set_yticks(
+            range(n_rows),
+            [textwrap.fill(resolve_label(str(g), cfg), wrap_width) for g in groups],
+        )
+        ax.set_ylim(n_rows - 0.5, -0.5)
+        ax.set_xlim(0, 100)
+        ax.set_xticks([0, 25, 50, 75, 100], ["0%", "25%", "50%", "75%", "100%"])
+        ax.axvline(50, color=t.background_color, lw=0.8, ls=":", zorder=3)
+        _legend_below(ax, fig, cfg, _met_handles(shades, interim=show_interim))
+        style_axes(
+            ax,
+            title="Criteria met" if title is None else title,
+            xlabel=xlabel or f"Share of counted results meeting the criterion ({lbl})",
+            config=cfg,
+        )
+        ax.grid(False)
+        ax.tick_params(axis="y", length=0)
     return fig, ax
 
 

@@ -62,7 +62,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
             ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
         ),
-        extra_params={"show_n": True},
+        extra_params={"show_n": True, "split_interim": False},
     ),
     "pass_fail_donuts": PlotSpec(
         name="pass_fail_donuts",
@@ -74,7 +74,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("group_col", "indicator", "Group / Indicator column", optional=False),
             ColumnParam("result_col", "state_band", "Pass/Fail column", optional=False),
         ),
-        extra_params={"ncols": 3},
+        extra_params={"ncols": 3, "split_interim": False},
     ),
     "compliance_dot_matrix": PlotSpec(
         name="compliance_dot_matrix",
@@ -929,7 +929,7 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("stat_col", "discharge_stat", "Statistic column", optional=False),
             ColumnParam("limit_col", "discharge_limit", "Limit column", optional=False),
         ),
-        extra_params={"ncols": 2},
+        extra_params={"ncols": 2, "annotate": False},
     ),
     "criteria_failure_ranking": PlotSpec(
         name="criteria_failure_ranking",
@@ -962,6 +962,22 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
         ),
         extra_params={"min_n": 5},
+    ),
+    "criteria_met_bars": PlotSpec(
+        name="criteria_met_bars",
+        label="Criteria Met (Final and Interim Shades)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "Share of counted results meeting each criterion as a 100% bar, worst first;"
+            " Interim results in a lighter shade when they are counted (Step 4 → Results"
+            " counted: Final + Interim)."
+        ),
+        col_params=(
+            ColumnParam("attribute_col", "attribute", "Criterion column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"interim_shade": True},
     ),
     "longitudinal_profile_plot": PlotSpec(
         name="longitudinal_profile_plot",
@@ -1023,6 +1039,18 @@ PLOT_SPECS: dict[str, PlotSpec] = {
             " met above is not met below. One period at a time."
         ),
         extra_params={"max_criteria": 12},
+    ),
+    "discharge_pair_dots": PlotSpec(
+        name="discharge_pair_dots",
+        label="Above vs Below Discharges (Values vs Limit)",
+        category="Discharges",
+        backend="matplotlib",
+        description=(
+            "The result above (circle) and below (diamond) each discharge against the limit,"
+            " one panel per criterion; hollow markers are Interim, grey Insufficient. One"
+            " period at a time."
+        ),
+        extra_params={"max_criteria": 4},
     ),
     "criteria_failure_ranking_plotly": PlotSpec(
         name="criteria_failure_ranking_plotly",
@@ -1215,6 +1243,8 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "counts_results": "Decorator adding count_statuses / flow_limited to plots and tables.",
         "describe_flow_rule": "Helper: the flow-rule sentence in report captions.",
         "summarise_compliance_by_period": "Helper: the data behind compliance_period_dots.",
+        "summarise_met_by_status": "Helper: the data behind criteria_met_bars.",
+        "order_sites_by_compliance": "Helper for scripts: a best-to-worst site_order= list.",
         "describe_result_selection": "Helper: the 'Results counted' note under outputs.",
         "flow_limited_mask": "Helper used by select_results and the flow-limited markers.",
         "resolve_result_selection": "Helper: resolves the Step 4 selection against config.",
@@ -1231,6 +1261,8 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
     },
     "reporting": {
         "apply_document_styles": "Applied automatically to the Word report templates.",
+        "fit_figures_to_page": "Applied by the report builders (config.document).",
+        "compress_docx_images": "Applied by the report builders (config.document).",
     },
 }
 
@@ -1247,9 +1279,11 @@ RECOMMENDED: dict[str, list[str]] = {
         "criteria_ratio_plot",
         "pass_fail_bar",
         "compliance_period_dots",
+        "criteria_met_bars",
         "site_compliance_map_plotly",
         "discharge_effect_chart",
         "discharge_pair_matrix",
+        "discharge_pair_dots",
         "summary_stats_range_plot",
     ],
     "npsfm_lawa": [

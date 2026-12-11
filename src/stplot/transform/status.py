@@ -13,6 +13,7 @@ by ``config.status_values``:
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -606,6 +607,17 @@ def site_type_filter(func: Any = None, *, default_config: str | None = None) -> 
     return wrapper
 
 
+_ACTIVE_SELECTION: ContextVar[tuple[Any, Any] | None] = ContextVar(
+    "stplot_active_selection", default=None
+)
+
+
+def active_result_selection() -> tuple[Any, Any]:
+    """``(count_statuses, flow_limited)`` given to the :func:`counts_results` chart that is
+    running now (``(None, None)`` outside one), so it can label statuses the same way."""
+    return _ACTIVE_SELECTION.get() or (None, None)
+
+
 def counts_results(func: Any = None, *, default_config: str | None = None) -> Any:
     """Decorator: give a chart / table ``count_statuses=`` and ``flow_limited=`` and filter
     its data (first argument) with :func:`select_results` before it counts anything.
@@ -649,7 +661,11 @@ def counts_results(func: Any = None, *, default_config: str | None = None) -> An
                 filter_col=bound.arguments.get("filter_col") if has_filter else None,
                 config=cfg,
             )
-        return func(*bound.args, **bound.kwargs)
+        token = _ACTIVE_SELECTION.set((count_statuses, flow_limited))
+        try:
+            return func(*bound.args, **bound.kwargs)
+        finally:
+            _ACTIVE_SELECTION.reset(token)
 
     extra = [
         inspect.Parameter("count_statuses", inspect.Parameter.KEYWORD_ONLY, default=None),

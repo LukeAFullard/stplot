@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from stplot.config import Config, ensure_config, resolve_column
@@ -107,6 +108,99 @@ def _counts(work: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
     out["pct_met"] = (100.0 * out["n_met"] / out["n_counted"].where(out["n_counted"] > 0)).round(1)
     out["pct_failed"] = (100.0 - out["pct_met"]).round(1)
     return out.reset_index()
+
+
+def _limit_ratio(work: pd.DataFrame, r_val: str, r_crit: str, r_below: str | None) -> pd.Series:
+    """Result as a multiple of its limit; >1 fails whichever direction the limit runs.
+
+    ``r_below`` (config key ``"below_passes"``) is True where results below the limit
+    pass (the default) and False where they must be above it (e.g. clarity, MCI).
+    Non-positive values or limits give NaN.
+    """
+    v = pd.to_numeric(work[r_val], errors="coerce")
+    c = pd.to_numeric(work[r_crit], errors="coerce")
+    lower_better = (
+        work[r_below].map(_to_pass_bool).fillna(True).astype(bool)
+        if r_below and r_below in work.columns
+        else pd.Series(True, index=work.index)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = pd.Series(np.where(lower_better, v / c, c / v), index=work.index)
+    return r.where(np.isfinite(r) & (r > 0))
+
+
+@site_type_filter
+def order_sites_by_compliance(
+    df: pd.DataFrame,
+    *,
+    site_col: str | None = None,
+    result_col: str | None = None,
+    value_col: str | None = None,
+    criteria_col: str | None = None,
+    below_passes_col: str | None = None,
+    filter_col: str | None = None,
+    worst_first: bool = False,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> list[str]:
+    """Sites from best to worst: share of counted criteria met, then how far the results
+    sit from their limits.
+
+    The tie-break is the average of log10(limit / result) over the site's results (signs
+    flipped where results must be above the limit), so a site well inside its limits
+    ranks above one just inside them. It is used only where ``value_col`` and
+    ``criteria_col`` are present. Sites with no counted result come last, by name. Use
+    the list as ``site_order=`` for charts that take one, or with
+    :func:`stplot.transform.apply_site_order`.
+
+    Required columns (config keys): ``site_col`` (``"site_id"``) and ``result_col``
+    (``"state_band"``: boolean / Pass / Fail). Optional: ``value_col``
+    (``"state_value"``), ``criteria_col`` (``"criteria_value"``), ``below_passes_col``
+    (``"below_passes"``) and ``filter_col`` (``"filter_ok"``).
+
+    Args:
+        worst_first: Reverse the order (worst site first).
+
+    Returns:
+        List of site names.
+    """
+    cfg = ensure_config(config)
+    r_site = resolve_column(site_col, cfg, "site_id")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_site, r_res], context="order_sites_by_compliance")
+    work = _with_status(
+        df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
+    work = work[work[r_site].notna()].copy()
+    r_val = value_col or cfg.columns.get("state_value")
+    r_crit = criteria_col or cfg.columns.get("criteria_value")
+    if r_val in work.columns and r_crit in work.columns:
+        r_below = below_passes_col or cfg.columns.get("below_passes")
+        ratio = _limit_ratio(work, r_val, r_crit, r_below)
+        work["_margin"] = -np.log10(ratio)  # + = on the passing side of the limit
+    else:
+        work["_margin"] = np.nan
+    counted = work[work["_counted"]]
+    met = counted.groupby(r_site, sort=False)["_pass"].agg(
+        lambda s: float(np.mean([v is True for v in s]))
+    )
+    margin = counted.groupby(r_site, sort=False)["_margin"].mean()
+    sites = pd.unique(work[r_site].astype(str))
+    met.index = met.index.astype(str)
+    margin.index = margin.index.astype(str)
+
+    def key(site: str) -> tuple:
+        if site not in met.index:
+            return (1, 0.0, 0.0, site.casefold())
+        m = margin.get(site, np.nan)
+        return (0, -met[site], -(m if pd.notna(m) else -np.inf), site.casefold())
+
+    ranked = sorted((s for s in sites if s in met.index), key=key)
+    if worst_first:
+        ranked.reverse()
+    rest = sorted((s for s in sites if s not in met.index), key=str.casefold)
+    return ranked + rest
 
 
 @site_type_filter
@@ -272,6 +366,82 @@ def summarise_compliance_by_period(
     out = _counts(work, [group_col, r_per])
     out = out[out["n_counted"] > 0]
     return out.sort_values([group_col, r_per], kind="stable").reset_index(drop=True)
+
+
+def _column_or_key(name: str, df: pd.DataFrame, cfg: Config) -> str:
+    """A column name, or a config column key (``"site_status"``) mapped to its column."""
+    if name in df.columns:
+        return name
+    return cfg.columns.get(name, name)
+
+
+@site_type_filter
+def summarise_met_by_status(
+    df: pd.DataFrame,
+    *,
+    group_col: str | None = None,
+    by: str | list[str] | None = None,
+    attribute_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> pd.DataFrame:
+    """Counted results met / not met per group, split into Final and Interim.
+
+    The table behind the four-shade charts (Final met, Interim met, Interim not met, Final
+    not met): :func:`stplot.plots.criteria_met_bars` and ``pass_fail_donuts(...,
+    split_interim=True)``. Count Interim results with ``count_statuses=["Final",
+    "Interim"]`` (or ``config.result_filter``); otherwise the Interim columns stay 0.
+
+    Required columns (config keys): ``result_col`` (``"state_band"``: boolean / Pass /
+    Fail) and the group column. ``group_col`` (a column name or config key) defaults to
+    ``"attribute_label"`` when present, else ``"attribute"``. ``by`` adds further grouping
+    columns (names or config keys, e.g. ``"period"`` or ``"site_status"``). The status
+    comes from ``filter_col`` (``"filter_ok"``) after the flow rule.
+
+    Returns:
+        DataFrame with the group column(s), ``n_counted``, ``n_met``, ``n_failed``,
+        ``n_final_counted``, ``n_final_met``, ``n_interim_counted``, ``n_interim_met``,
+        ``n_insufficient``, ``n_excluded`` and ``pct_met`` (of all counted results).
+        Groups without a counted result are dropped.
+    """
+    cfg = ensure_config(config)
+    r_res = resolve_column(result_col, cfg, "state_band")
+    if group_col is None:
+        lab = cfg.columns.get("attribute_label")
+        r_attr = resolve_column(attribute_col, cfg, "attribute")
+        group_col = lab if lab and lab in df.columns else r_attr
+    else:
+        group_col = _column_or_key(group_col, df, cfg)
+    extra = [by] if isinstance(by, str) else list(by or [])
+    keys = [group_col] + [_column_or_key(k, df, cfg) for k in extra]
+    validate_columns(df, [*keys, r_res], context="summarise_met_by_status")
+    work = _with_status(
+        df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
+    )
+    work = work[work[keys].notna().all(axis=1)].copy()
+    for k in keys:
+        work[k] = work[k].map(lambda v: " ".join(str(v).split()))
+    out = _counts(work, keys)
+    out = out[out["n_counted"] > 0].copy()
+    out["n_final_counted"] = out["n_counted"] - out["n_interim_counted"]
+    out["n_final_met"] = out["n_met"] - out["n_interim_met"]
+    cols = [
+        *keys,
+        "n_counted",
+        "n_met",
+        "n_failed",
+        "n_final_counted",
+        "n_final_met",
+        "n_interim_counted",
+        "n_interim_met",
+        "n_insufficient",
+        "n_excluded",
+        "pct_met",
+    ]
+    return out[cols].sort_values(keys, kind="stable").reset_index(drop=True)
 
 
 @site_type_filter

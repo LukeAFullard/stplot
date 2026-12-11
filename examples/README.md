@@ -40,6 +40,7 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 62 | One Plan Criteria Met by Period (Dot Chart) | `stplot.plots.compliance_period_dots` | `matplotlib` | [62_compliance_period_dots](62_compliance_period_dots/README.md) |
 | 65 | One Plan Criteria Most Often Not Met | `stplot.plots.criteria_failure_ranking` | `matplotlib` | [65_criteria_failure_ranking](65_criteria_failure_ranking/README.md) |
 | 66 | Results as a Multiple of Their One Plan Limit | `stplot.plots.criteria_ratio_plot` | `matplotlib` | [66_criteria_ratio_plot](66_criteria_ratio_plot/README.md) |
+| 72 | Final and Interim Results in Two Shades | `stplot.plots.criteria_met_bars` | `matplotlib` | [72_final_interim_shades](72_final_interim_shades/README.md) |
 
 ---
 
@@ -98,6 +99,7 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 60 | Best N & Worst N Sites Spotlight Plot | `stplot.plots.top_bottom_sites_plot` | `matplotlib` | [60_top_bottom_sites_plot](60_top_bottom_sites_plot/README.md) |
 | 68 | Above vs Below Discharge Pairs | `stplot.plots.discharge_pair_matrix` / `discharge_effect_chart` | `matplotlib` | [68_discharge_charts](68_discharge_charts/README.md) |
 | 70 | Range of Results at Each Site (Summary Stats) | `stplot.plots.summary_stats_range_plot` | `matplotlib` | [70_summary_stats_range_plot](70_summary_stats_range_plot/README.md) |
+| 73 | Above vs Below Discharges Against the Limit | `stplot.plots.discharge_pair_dots` | `matplotlib` | [73_discharge_pair_dots](73_discharge_pair_dots/README.md) |
 
 ---
 
@@ -114,3 +116,4 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 59 | Report Summary Tables (Watchlist, Master, Shifts, Movers) | `stplot.transform.build_exceedance_watchlist_table` | `pandas` | [59_report_summary_tables](59_report_summary_tables/README.md) |
 | 61 | Merging State + Trends & Multi-Period Historical Files | `stplot.io.merge_period_files` / `merge_state_and_trends` | `pandas` / `openpyxl` | [61_merge_state_trends_and_periods](61_merge_state_trends_and_periods/README.md) |
 | 71 | Export Every FMU's One Plan Figures at Once | `stplot.plots.export_one_plan_fmu_figures` | `matplotlib` | [71_export_one_plan_fmu_figures](71_export_one_plan_fmu_figures/README.md) |
+| 74 | Best-to-Worst Site Order & Smaller Word Reports | `stplot.transform.order_sites_by_compliance` / `stplot.reporting.compress_docx_images` | `pandas` / `docx` | [74_site_order_and_word_cleanup](74_site_order_and_word_cleanup/README.md) |

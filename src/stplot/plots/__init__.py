@@ -14,6 +14,7 @@ from stplot.plots.choropleth import fmu_choropleth_map, small_multiple_maps
 from stplot.plots.compliance import (
     compliance_period_dots,
     criteria_failure_ranking,
+    criteria_met_bars,
     longitudinal_profile_plot,
     one_plan_fmu_card,
     site_compliance_map,
@@ -27,6 +28,7 @@ from stplot.plots.compliance_plotly import (
 from stplot.plots.criteria import (
     criteria_ratio_plot,
     discharge_effect_chart,
+    discharge_pair_dots,
     discharge_pair_matrix,
 )
 from stplot.plots.domains import (
@@ -108,6 +110,7 @@ __all__ = [
     "FMU_FIGURES",
     "export_one_plan_fmu_figures",
     "compliance_period_dots",
+    "criteria_met_bars",
     "criteria_failure_ranking",
     "criteria_failure_ranking_plotly",
     "site_compliance_map_plotly",
@@ -123,6 +126,7 @@ __all__ = [
     "relabel",
     "criteria_ratio_plot",
     "discharge_effect_chart",
+    "discharge_pair_dots",
     "discharge_pair_matrix",
     "fmu_choropleth_map",
     "small_multiple_maps",

@@ -87,6 +87,12 @@ class DocumentConfig:
     # Width figures are placed at; report figures are drawn at this width so their text
     # prints at its set size.
     figure_width_mm: float = 155.0
+    # Pictures taller than this are shrunk (keeping their shape) to fit the page;
+    # 0 = no limit.
+    max_figure_height_mm: float = 0.0
+    # Store PNG pictures with a reduced palette (charts look the same, files are about a
+    # third of the size).
+    compress_images: bool = False
     caption_align: str = "center"
     # Tables: optional title row, header row, banded body rows, thin borders.
     table_title_row: bool = False

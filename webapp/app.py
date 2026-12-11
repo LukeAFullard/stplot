@@ -442,7 +442,7 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
             return "`one_plan_fmu_card` needs an FMU column (config key `zone`)."
     if spec.name == "site_network_map" and not {cfg.columns.get("x"), cfg.columns.get("y")} <= cols:
         return "`site_network_map` needs site coordinates (config keys `x` / `y`)."
-    if spec.name == "discharge_pair_matrix":
+    if spec.name in ("discharge_pair_matrix", "discharge_pair_dots"):
         site_c = cfg.columns.get("site_id")
         pairs = (
             stp.transform.find_discharge_site_pairs(plot_df[site_c].dropna().astype(str).unique())
@@ -451,12 +451,12 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
         )
         if pairs.empty:
             return (
-                "`discharge_pair_matrix` needs river sites named above and below a discharge "
+                f"`{spec.name}` needs river sites named above and below a discharge "
                 "(e.g. `Oroua at u/s Feilding STP` / `Oroua at d/s Feilding STP`)."
             )
         per_c = cfg.columns.get("period")
         if per_c in cols and plot_df[per_c].nunique() > 1:
-            return "`discharge_pair_matrix` shows one period: pick a period above."
+            return f"`{spec.name}` shows one period: pick a period above."
     if spec.name == "criteria_ratio_plot":
         need = [cfg.columns.get(k) for k in ("state_value", "criteria_value", "attribute")]
         if not all(c in cols for c in need):
@@ -1199,6 +1199,7 @@ ALL_CRITERIA_SPECS = {
     "site_compliance_map_plotly",
     "site_network_map",
     "discharge_pair_matrix",
+    "discharge_pair_dots",
 }
 
 

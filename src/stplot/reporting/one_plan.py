@@ -174,6 +174,8 @@ def build_one_plan_report(
     max_sites_per_figure: int = 30,
     appendix_results: bool = True,
     fmu_ranking: bool = False,
+    max_figure_height_mm: float | None = None,
+    compress_images: bool | None = None,
     extra_figures: Sequence[dict[str, Any]] | None = None,
     extra_tables: Sequence[dict[str, Any]] | None = None,
     template: str | Path | None = None,
@@ -240,6 +242,10 @@ def build_one_plan_report(
         fmu_ranking: Also give each FMU a 'criteria most often not met' chart. Off by
             default: the FMU's criteria-met chart shows the same results (the
             region-wide ranking is always included).
+        max_figure_height_mm: Shrink taller pictures to fit the page (default
+            ``config.document.max_figure_height_mm``; 0 = no limit).
+        compress_images: Store PNG pictures with fewer colours for a smaller file
+            (default ``config.document.compress_images``).
         extra_figures: More figures for the end of the report, each a dict with
             ``title``, ``caption`` and ``path`` (image file) or ``png_bytes``.
         extra_tables: Tables for the end of the report: dicts with ``title``,
@@ -261,7 +267,12 @@ def build_one_plan_report(
     from stplot.plots.batch import slugify
     from stplot.reporting.html_companion import build_html_companion
     from stplot.reporting.templates import create_one_plan_report_template
-    from stplot.reporting.word import add_styled_table, render_docx_report
+    from stplot.reporting.word import (
+        add_styled_table,
+        compress_docx_images,
+        fit_figures_to_page,
+        render_docx_report,
+    )
     from stplot.transform.checks import find_data_issues, summarise_data_issues
     from stplot.transform.compliance import (
         _with_status,
@@ -1051,6 +1062,8 @@ def build_one_plan_report(
         docx_path,
         context=context,
         figure_widths_mm={"cover_logo_fig": float(cfg.document.logo_width_mm)},
+        max_figure_height_mm=max_figure_height_mm,
+        compress_images=compress_images,
         config=cfg,
     )
     if extra_figures or extra_tables:
@@ -1085,6 +1098,11 @@ def build_one_plan_report(
                     "Additional tables",
                     {"type": "table", "title": item.get("title", ""), "df": item["df"]},
                 )
+        # The pictures added here missed the clean-up in render_docx_report.
+        fit_figures_to_page(doc, max_figure_height_mm, config=cfg)
+        compress = cfg.document.compress_images if compress_images is None else compress_images
+        if compress:
+            compress_docx_images(doc)
         doc.save(str(docx_path))
 
     html_path = None

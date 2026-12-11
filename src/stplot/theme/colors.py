@@ -50,3 +50,18 @@ CATEGORY_HATCHES: tuple[str, ...] = ("", "//", "..", "xx", "\\\\", "++", "oo", "
 def category_hatches(n: int) -> list[str]:
     """Return ``n`` hatch patterns (cycling) for encoding categories without colour."""
     return [CATEGORY_HATCHES[i % len(CATEGORY_HATCHES)] for i in range(n)]
+
+
+# How much lighter Interim results are drawn than Final ones (see tint_color).
+INTERIM_TINT = 0.5
+
+
+def tint_color(color: str, amount: float = 0.5) -> str:
+    """Mix ``color`` with white: ``amount`` 0 keeps it, 1 gives white.
+
+    Used for the lighter shade of a category, e.g. Interim results next to Final ones.
+    """
+    from matplotlib.colors import to_hex, to_rgb
+
+    amount = min(max(float(amount), 0.0), 1.0)
+    return to_hex([c + (1.0 - c) * amount for c in to_rgb(color)])

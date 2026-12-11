@@ -5,6 +5,7 @@ from stplot.theme.colors import (
     contrast_ratio,
     contrast_text_color,
     relative_luminance,
+    tint_color,
 )
 from stplot.theme.folium import build_legend_html, get_folium_color_map
 from stplot.theme.mpl import (
@@ -32,4 +33,5 @@ __all__ = [
     "mpl_theme",
     "relative_luminance",
     "style_axes",
+    "tint_color",
 ]

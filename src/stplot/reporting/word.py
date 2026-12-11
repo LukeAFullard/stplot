@@ -533,6 +533,116 @@ def _finish_document(
     doc.save(str(path))
 
 
+_DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def _open_document(doc: Any) -> tuple[Any, Path | None]:
+    """A python-docx Document and, when given a path, the path to save it back to."""
+    if isinstance(doc, (str, Path)):
+        Document, _, _, _ = _import_docx()
+        return Document(str(doc)), Path(doc)
+    return doc, None
+
+
+def fit_figures_to_page(
+    doc: Any,
+    max_height_mm: float | None = None,
+    *,
+    config: str | Path | Config | None = None,
+) -> int:
+    """Shrink pictures taller than ``max_height_mm`` (keeping their shape) so each fits
+    on a page with its caption.
+
+    Args:
+        doc: A python-docx ``Document`` or the path of a ``.docx`` file (saved in place).
+        max_height_mm: Tallest picture allowed (default
+            ``config.document.max_figure_height_mm``; 0 or less = no limit).
+        config: Optional Config object, preset name, or path to YAML/TOML config.
+
+    Returns:
+        Number of pictures shrunk.
+    """
+    _, _, Mm, _ = _import_docx()
+    if max_height_mm is None:
+        max_height_mm = float(ensure_config(config).document.max_figure_height_mm)
+    if not max_height_mm or max_height_mm <= 0:
+        return 0
+    document, path = _open_document(doc)
+    limit = Mm(max_height_mm)
+    n = 0
+    for shape in document.inline_shapes:
+        if shape.height <= limit:
+            continue
+        k = limit / shape.height
+        cx, cy = int(shape.width * k), int(limit)
+        shape.width, shape.height = cx, cy
+        for ext in shape._inline.iter(f"{{{_DRAWING_NS}}}ext"):  # the picture's own size
+            if ext.get("cx") is not None:
+                ext.set("cx", str(cx))
+                ext.set("cy", str(cy))
+        n += 1
+    if path is not None and n:
+        document.save(str(path))
+    return n
+
+
+def compress_docx_images(doc: Any, colours: int = 192, *, max_error: float = 1.5) -> int:
+    """Store every PNG picture with a palette of ``colours`` colours.
+
+    Charts use few colours, so they look the same while the file is typically about a
+    third of the size. Pictures already stored with a palette, pictures that would
+    change visibly (photographs, logos with gradients) and any that would not get
+    smaller are left alone.
+
+    Args:
+        doc: A python-docx ``Document`` or the path of a ``.docx`` file (saved in place).
+        colours: Palette size (2–256).
+        max_error: Largest mean change per pixel and channel (0–255 scale) accepted;
+            pictures that would change more are kept as they are.
+
+    Returns:
+        Bytes saved.
+    """
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    document, path = _open_document(doc)
+    colours = int(min(max(colours, 2), 256))
+    saved = 0
+    seen: set[int] = set()
+    for part in document.part.package.parts:
+        if part.content_type != "image/png" or id(part) in seen:
+            continue
+        seen.add(id(part))
+        image = Image.open(io.BytesIO(part.blob))
+        if image.mode == "P":
+            continue
+        has_alpha = image.mode in ("RGBA", "LA") or "transparency" in image.info
+        if has_alpha:
+            quantized = image.convert("RGBA").quantize(
+                colors=colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE
+            )
+        else:
+            quantized = image.convert("RGB").quantize(
+                colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE
+            )
+        before = np.asarray(image.convert("RGBA"), dtype=np.int16)
+        after = np.asarray(quantized.convert("RGBA"), dtype=np.int16)
+        if float(np.abs(before - after).mean()) > max_error:
+            continue
+        buf = io.BytesIO()
+        quantized.save(buf, "PNG", optimize=True)
+        data = buf.getvalue()
+        if len(data) < len(part.blob):
+            saved += len(part.blob) - len(data)
+            part._blob = data
+    if path is not None and saved:
+        document.save(str(path))
+    return saved
+
+
 def render_docx_report(
     template_path: str | Path,
     output_path: str | Path,
@@ -542,6 +652,8 @@ def render_docx_report(
     figure_widths_mm: dict[str, float] | None = None,
     default_figure_width_mm: float | None = None,
     tables: list[dict[str, Any]] | None = None,
+    max_figure_height_mm: float | None = None,
+    compress_images: bool | None = None,
     config: str | Path | Config | None = None,
 ) -> Path:
     """Populate a Word (``.docx``) report template with text, pre-generated figures, and tables.
@@ -567,6 +679,12 @@ def render_docx_report(
         tables: Optional list of table specification dicts passed to :func:`add_styled_table`
             (each dict must include ``"df"`` and may include ``"caption"``, ``"palette_key"``,
             ``"index_name"``, and ``"palette"``).
+        max_figure_height_mm: Shrink taller pictures to fit the page (default
+            ``config.document.max_figure_height_mm``; 0 = no limit). See
+            :func:`fit_figures_to_page`.
+        compress_images: Store PNG pictures with a reduced palette for a smaller file
+            (default ``config.document.compress_images``). See
+            :func:`compress_docx_images`.
         config: Optional Config object, preset name, or path to YAML/TOML config.
 
     Returns:
@@ -662,6 +780,17 @@ def render_docx_report(
                 caption=spec.get("caption"),
                 config=cfg,
             )
+        doc.save(str(out_path))
+
+    if max_figure_height_mm is None:
+        max_figure_height_mm = float(cfg.document.max_figure_height_mm)
+    if compress_images is None:
+        compress_images = bool(cfg.document.compress_images)
+    if (max_figure_height_mm and max_figure_height_mm > 0) or compress_images:
+        doc = Document(str(out_path))
+        fit_figures_to_page(doc, max_figure_height_mm)
+        if compress_images:
+            compress_docx_images(doc)
         doc.save(str(out_path))
 
     return out_path

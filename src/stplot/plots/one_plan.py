@@ -17,16 +17,17 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label, resolve_palette
-from stplot.theme.colors import category_hatches, contrast_text_color
+from stplot.theme.colors import INTERIM_TINT, category_hatches, contrast_text_color, tint_color
 from stplot.theme.mpl import mpl_theme, style_axes
 from stplot.transform.columns import validate_columns
-from stplot.transform.filters import _to_pass_bool, derive_pass_fail
+from stplot.transform.filters import _to_pass_bool
 from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import (
     STATUS_EXCLUDED,
     STATUS_INSUFFICIENT,
     STATUS_INTERIM,
     _split_levels,
+    active_result_selection,
     counts_results,
     flow_limited_mask,
     resolve_result_selection,
@@ -87,6 +88,7 @@ def pass_fail_bar(
     legend_title: str | None = "Site result",
     x_rotation: float = 40.0,
     split_by: str | None = None,
+    split_interim: bool = False,
     figsize: tuple[float, float] | None = None,
     ax: Axes | None = None,
     config: str | Path | Config | None = None,
@@ -108,6 +110,10 @@ def pass_fail_bar(
             (RepSite) from Impact sites) or a column name. Groups follow
             ``config.category_orders`` and are told apart by hatching; their legend
             names come from ``config.labels`` (RepSite → "SoE").
+        split_interim: Draw counted Interim results in a lighter shade of the pass /
+            fail colour (Final pass at the bottom, then Interim pass, Interim fail,
+            Final fail). Interim results are only present when they are counted
+            (``count_statuses=["Final", "Interim"]`` or ``config.result_filter``).
 
     Returns:
         Tuple of ``(fig, ax)``.
@@ -125,15 +131,18 @@ def pass_fail_bar(
     validate_columns(df, [resolved_group, resolved_result], context="pass_fail_bar")
 
     work = df.copy()
+    # Same label for "Ammoniacal-N (Mean)" and "Ammoniacal-N (Mean) ".
+    work[resolved_group] = work[resolved_group].map(
+        lambda v: v if pd.isna(v) else " ".join(str(v).split())
+    )
     if _is_boolean_like(work[resolved_result]):
-        work = derive_pass_fail(
-            work,
-            passes_col=resolved_result,
-            out_col="_stplot_result",
-            pass_label=pass_label,
-            fail_label=fail_label,
-            include_insufficient=False,
-            config=cfg,
+        # The rows were already chosen by status (count_statuses / config.result_filter),
+        # so Interim results that are counted keep their pass / fail here.
+        work["_stplot_result"] = (
+            work[resolved_result]
+            .map(_to_pass_bool)
+            .map({True: pass_label, False: fail_label})
+            .astype(object)
         )
         cat_col = "_stplot_result"
     else:
@@ -147,17 +156,33 @@ def pass_fail_bar(
     else:
         work["_split"], levels = "_all", ["_all"]
     criteria = sorted(work[resolved_group].dropna().unique().tolist(), key=str)
-    per_level: list[tuple[pd.Series, pd.Series, pd.Series]] = []
+    work["_interim"] = False
+    if split_interim:
+        _, fl = active_result_selection()
+        work["_interim"] = (
+            result_status(work, flow_limited=fl, config=cfg) == STATUS_INTERIM
+        ).to_numpy()
+    show_interim = bool(work["_interim"].any())
+
+    def _tally(rows: pd.DataFrame) -> pd.DataFrame:
+        out = pd.crosstab(rows[resolved_group], rows[cat_col]).reindex(criteria, fill_value=0)
+        for col_name in (pass_label, fail_label):
+            if col_name not in out.columns:
+                out[col_name] = 0
+        return out[[pass_label, fail_label]]
+
+    per_level: list[tuple[pd.Series, ...]] = []
     for level in levels:
         sub = work[work["_split"] == level]
-        counts = pd.crosstab(sub[resolved_group], sub[cat_col]).reindex(criteria, fill_value=0)
-        for col_name in (pass_label, fail_label):
-            if col_name not in counts.columns:
-                counts[col_name] = 0
-        counts = counts[[pass_label, fail_label]]
+        counts = _tally(sub)
+        interim = _tally(sub[sub["_interim"]])
         totals = counts.sum(axis=1)
-        pcts = counts.div(totals.replace(0, pd.NA), axis=0).mul(100.0).fillna(0.0)
-        per_level.append((pcts[pass_label], pcts[fail_label], totals))
+        denom = totals.replace(0, pd.NA)
+        pcts = counts.div(denom, axis=0).mul(100.0).fillna(0.0)
+        i_pcts = interim.div(denom, axis=0).mul(100.0).fillna(0.0)
+        per_level.append(
+            (pcts[pass_label], pcts[fail_label], totals, i_pcts[pass_label], i_pcts[fail_label])
+        )
 
     resolved_palette = resolve_palette(palette, cfg, "state_bands")
     colors = [
@@ -183,16 +208,27 @@ def pass_fail_bar(
         # With many bars, "n = 12" labels collide; show just the number.
         n_fmt = "n = {}" if n_bars <= 14 else "{}"
         show_pct = n_bars <= 40
-        for j, (pass_s, fail_s, totals) in enumerate(per_level):
+        light = [tint_color(c, INTERIM_TINT) for c in colors]
+        for j, (pass_s, fail_s, totals, i_pass_s, i_fail_s) in enumerate(per_level):
             xs = np.arange(n_crit) + (j - (k - 1) / 2) * slot
             pass_vals = pass_s.to_numpy(float)
             fail_vals = fail_s.to_numpy(float)
             n_vals = totals.to_numpy()
             has = n_vals > 0
-            for vals, bottom, color, lab in (
-                (pass_vals, None, colors[0], pass_label),
-                (fail_vals, pass_vals, colors[1], fail_label),
-            ):
+            if show_interim:
+                i_pass, i_fail = i_pass_s.to_numpy(float), i_fail_s.to_numpy(float)
+                segments = (
+                    (pass_vals - i_pass, None, colors[0], f"{pass_label} (Final)"),
+                    (i_pass, pass_vals - i_pass, light[0], f"{pass_label} (Interim)"),
+                    (i_fail, pass_vals, light[1], f"{fail_label} (Interim)"),
+                    (fail_vals - i_fail, pass_vals + i_fail, colors[1], f"{fail_label} (Final)"),
+                )
+            else:
+                segments = (
+                    (pass_vals, None, colors[0], pass_label),
+                    (fail_vals, pass_vals, colors[1], fail_label),
+                )
+            for vals, bottom, color, lab in segments:
                 ax.bar(
                     xs[has],
                     vals[has],
@@ -322,6 +358,7 @@ def pass_fail_donuts(
     title: str | None = None,
     caption: str | None = None,
     small_slice_pct: float = 8.0,
+    split_interim: bool = False,
     figsize: tuple[float, float] | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, list[Axes]]:
@@ -330,6 +367,12 @@ def pass_fail_donuts(
     Matches the Horizons One Plan executive report style: cyan/dark-slate donuts,
     wrapped indicator names centered inside each ring, bold white percentage labels
     inside large wedges and outside callouts for small wedges, plus a shared legend.
+
+    With ``split_interim=True`` counted Interim results are drawn in a lighter shade of
+    the pass / fail colour (Final pass, Interim pass, Interim fail, Final fail); the
+    percentages still give all counted results. Interim results are only present when
+    they are counted (``count_statuses=["Final", "Interim"]`` or
+    ``config.result_filter``); the status comes from ``config.columns["filter_ok"]``.
 
     Returns:
         Tuple of ``(fig, axes_list)``.
@@ -347,15 +390,18 @@ def pass_fail_donuts(
     validate_columns(df, [resolved_group, resolved_result], context="pass_fail_donuts")
 
     work = df.copy()
+    # Same label for "Ammoniacal-N (Mean)" and "Ammoniacal-N (Mean) ".
+    work[resolved_group] = work[resolved_group].map(
+        lambda v: v if pd.isna(v) else " ".join(str(v).split())
+    )
     if _is_boolean_like(work[resolved_result]):
-        work = derive_pass_fail(
-            work,
-            passes_col=resolved_result,
-            out_col="_stplot_result",
-            pass_label=pass_label,
-            fail_label=fail_label,
-            include_insufficient=False,
-            config=cfg,
+        # The rows were already chosen by status (count_statuses / config.result_filter),
+        # so Interim results that are counted keep their pass / fail here.
+        work["_stplot_result"] = (
+            work[resolved_result]
+            .map(_to_pass_bool)
+            .map({True: pass_label, False: fail_label})
+            .astype(object)
         )
         cat_col = "_stplot_result"
     else:
@@ -374,6 +420,19 @@ def pass_fail_donuts(
         if col_name not in counts.columns:
             counts[col_name] = 0
     counts = counts[[pass_label, fail_label]]
+    interim_counts = pd.DataFrame(0, index=counts.index, columns=counts.columns)
+    if split_interim:
+        _, fl = active_result_selection()
+        is_interim = result_status(work, flow_limited=fl, config=cfg) == STATUS_INTERIM
+        if is_interim.any():
+            sub = work[is_interim.to_numpy()]
+            interim_counts = (
+                pd.crosstab(sub[resolved_group], sub[cat_col])
+                .reindex(index=counts.index, columns=counts.columns)
+                .fillna(0)
+                .astype(int)
+            )
+    show_interim = bool(interim_counts.to_numpy().sum())
 
     resolved_palette = (
         dict(palette)
@@ -382,6 +441,8 @@ def pass_fail_donuts(
     )
     pass_color = resolved_palette.get(pass_label, "#009ec2")
     fail_color = resolved_palette.get(fail_label, "#263742")
+    pass_light = tint_color(pass_color, INTERIM_TINT)
+    fail_light = tint_color(fail_color, INTERIM_TINT)
 
     groups = list(counts.index)
     n_groups = len(groups)
@@ -408,25 +469,41 @@ def pass_fail_donuts(
             pct_pass = 100.0 * n_pass / total if total > 0 else 0.0
             pct_fail = 100.0 * n_fail / total if total > 0 else 0.0
 
-            vals: list[float] = []
-            cols: list[str] = []
-            if pct_pass > 0:
-                vals.append(pct_pass)
-                cols.append(pass_color)
-            if pct_fail > 0:
-                vals.append(pct_fail)
-                cols.append(fail_color)
+            i_pass = float(interim_counts.loc[grp, pass_label])
+            i_fail = float(interim_counts.loc[grp, fail_label])
+            # (share, colour, pass/fail) in drawing order; Interim next to the boundary.
+            parts = [
+                (n_pass - i_pass, pass_color, "pass"),
+                (i_pass, pass_light, "pass"),
+                (i_fail, fail_light, "fail"),
+                (n_fail - i_fail, fail_color, "fail"),
+            ]
+            parts = [(100.0 * v / total, c, k) for v, c, k in parts if v > 0 and total > 0]
 
             wedges, _ = ax.pie(
-                vals,
-                colors=cols,
+                [v for v, _, _ in parts],
+                colors=[c for _, c, _ in parts],
                 startangle=90,
                 counterclock=False,
                 wedgeprops={"width": 0.36, "edgecolor": "none"},
             )
 
-            for wedge, pct, w_col in zip(wedges, vals, cols, strict=True):
-                angle = math.radians((wedge.theta1 + wedge.theta2) / 2.0)
+            # One label per pass / fail span (its wedges are next to each other).
+            spans = []
+            for kind, pct, w_col in (
+                ("pass", pct_pass, pass_color),
+                ("fail", pct_fail, fail_color),
+            ):
+                angles = [
+                    a
+                    for w, (_, _, k) in zip(wedges, parts, strict=True)
+                    if k == kind
+                    for a in (w.theta1, w.theta2)
+                ]
+                if angles and pct > 0:
+                    spans.append(((min(angles) + max(angles)) / 2.0, pct, w_col))
+            for mid, pct, w_col in spans:
+                angle = math.radians(mid)
                 label_txt = (
                     f"{pct:.0f}%" if pct >= 99.95 or abs(pct - round(pct)) < 0.05 else f"{pct:.1f}%"
                 )
@@ -468,25 +545,25 @@ def pass_fail_donuts(
             )
             ax.set_aspect("equal")
 
+        legend_items = [(fail_label, fail_color), (pass_label, pass_color)]
+        if show_interim:
+            legend_items = [
+                (f"{fail_label} (Final)", fail_color),
+                (f"{fail_label} (Interim)", fail_light),
+                (f"{pass_label} (Interim)", pass_light),
+                (f"{pass_label} (Final)", pass_color),
+            ]
         handles = [
             Line2D(
                 [0],
                 [0],
                 marker="o",
                 color="w",
-                label=fail_label,
-                markerfacecolor=fail_color,
+                label=name,
+                markerfacecolor=colour,
                 markersize=11,
-            ),
-            Line2D(
-                [0],
-                [0],
-                marker="o",
-                color="w",
-                label=pass_label,
-                markerfacecolor=pass_color,
-                markersize=11,
-            ),
+            )
+            for name, colour in legend_items
         ]
         fig.legend(
             handles=handles,
@@ -591,6 +668,10 @@ def compliance_dot_matrix(
     cues = cfg.theme.pattern_cues if pattern_cues is None else bool(pattern_cues)
 
     work = df.copy()
+    # Same column for "Ammoniacal-N (Mean)" and "Ammoniacal-N (Mean) ".
+    work[resolved_ind] = work[resolved_ind].map(
+        lambda v: v if pd.isna(v) else " ".join(str(v).split())
+    )
     pass_set = {str(v).strip().lower() for v in pass_values} if pass_values is not None else None
     if pass_set is None and not _is_boolean_like(work[resolved_res]):
         tokens = work[resolved_res].dropna().astype(str).str.strip().str.lower()

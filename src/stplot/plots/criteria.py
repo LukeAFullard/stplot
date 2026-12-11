@@ -309,6 +309,9 @@ def discharge_effect_chart(
     limit_col: str | None = None,
     result_col: str | None = None,
     filter_col: str | None = None,
+    criteria: list[str] | None = None,
+    annotate: bool = False,
+    n_samples_col: str | None = None,
     ncols: int = 2,
     panel_size: tuple[float, float] = (5.6, 0.32),
     title: str | None = None,
@@ -331,6 +334,15 @@ def discharge_effect_chart(
     ``criteria_col`` (``"discharge_criteria"``), ``stat_col`` (``"discharge_stat"``),
     ``limit_col`` (``"discharge_limit"``); ``result_col`` (``"state_band"``) and
     ``filter_col`` (``"filter_ok"``) are used when present. Filter to one period first.
+
+    Args:
+        criteria: Criteria to draw (codes such as ``"Percent.Red:CLAR"``); default all.
+            With one criterion and ``annotate=True`` this is a detail figure for an
+            appendix.
+        annotate: Write each discharge's value, its limit, the number of samples
+            (``n_samples_col``, config key ``"n_samples"``) and "not counted" where it
+            applies, to the right of the panel.
+        n_samples_col: Column with the number of samples (default ``"n_samples"``).
 
     Returns:
         Tuple of ``(fig, axes)``.
@@ -365,8 +377,19 @@ def discharge_effect_chart(
     crits = ordered_levels(
         work[r_crit].dropna().astype(str), col=r_crit, kind="indicators", config=cfg
     )
+    if criteria is not None:
+        want = [str(c) for c in criteria]
+        missing = [c for c in want if c not in crits]
+        if missing:
+            raise ValueError(
+                f"discharge_effect_chart: criteria {missing} not found (available: {crits[:8]})."
+            )
+        crits = want
+        work = work[work[r_crit].astype(str).isin(want)]
     if not crits:
         raise ValueError("discharge_effect_chart: no criteria found to plot.")
+    r_n = n_samples_col or cfg.columns.get("n_samples")
+    has_n = bool(r_n and r_n in work.columns)
     pass_c, fail_c = _pass_fail_colors(cfg)
     n = len(crits)
     ncols = max(1, min(ncols, n))
@@ -378,7 +401,11 @@ def discharge_effect_chart(
         fig, axes = plt.subplots(
             nrows,
             ncols,
-            figsize=(panel_size[0] * ncols, panel_h * nrows + (0.6 if title else 0.2)),
+            # Room on the right of each panel for the written values.
+            figsize=(
+                (panel_size[0] + (3.4 if annotate else 0.0)) * ncols,
+                panel_h * nrows + (0.6 if title else 0.2),
+            ),
             squeeze=False,
         )
         for k, crit in enumerate(crits):
@@ -426,9 +453,27 @@ def discharge_effect_chart(
                         lw=2.0,
                         zorder=3,
                     )
+                if annotate:
+                    val = "no statistic" if pd.isna(row["_stat"]) else f"{row['_stat']:.3g}"
+                    bits = [f"{val} (limit {row['_lim']:g})" if pd.notna(row["_lim"]) else val]
+                    n_s = pd.to_numeric(row.get(r_n), errors="coerce") if has_n else np.nan
+                    if pd.notna(n_s):
+                        bits.append(f"{int(n_s)} sample" + ("" if int(n_s) == 1 else "s"))
+                    if not final:
+                        bits.append("not counted")
+                    ax.text(
+                        1.02,
+                        yi,
+                        " · ".join(bits),
+                        transform=ax.get_yaxis_transform(),
+                        va="center",
+                        fontsize=cfg.theme.caption_size,
+                        color=cfg.theme.text_color if final else cfg.theme.caption_color,
+                    )
             ax.set_yticks(ys, [resolve_label(str(s), cfg) for s in sub[r_site]])
             ax.set_ylim(-0.7, max_sites - 0.3)
             ax.axvline(0, color=cfg.theme.spine_color, lw=0.8)
+            ax.margins(x=0.05)  # keep a limit tick at the end of the axis clear of the frame
             ax.grid(axis="y", visible=False)
             kind, _, analyte = crit.partition(":")
             nice = {"Percent.Red": "% reduction", "AbsDiff": "absolute change"}.get(kind, kind)
@@ -479,7 +524,7 @@ def discharge_effect_chart(
     return fig, axes
 
 
-__all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart"]
+__all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart", "discharge_pair_dots"]
 
 
 def discharge_pair_matrix(
@@ -671,3 +716,208 @@ def discharge_pair_matrix(
             color=cfg.theme.text_color,
         )
     return fig, ax
+
+
+def _value_axis(ax: Axes, values: pd.Series, numticks: int = 5) -> bool:
+    """Log scale when a panel's values span more than 30-fold; tidy tick labels."""
+    from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter
+
+    v = pd.to_numeric(values, errors="coerce").dropna()
+    log = bool(len(v)) and bool((v > 0).all()) and float(v.max() / v.min()) > 30
+    if log:
+        ax.set_xscale("log")
+        ax.xaxis.set_major_locator(LogLocator(base=10, numticks=max(numticks, 2)))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+    else:
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+    ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda x, _p: f"{x:,.0f}" if abs(x) >= 10 or x == 0 else f"{x:g}")
+    )
+    return log
+
+
+def discharge_pair_dots(
+    df: pd.DataFrame,
+    *,
+    pairs: pd.DataFrame | None = None,
+    criteria: list[str] | None = None,
+    max_criteria: int = 4,
+    palette: dict[str, str] | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, np.ndarray]:
+    """The results above and below each discharge against their limit.
+
+    Discharges down the side, one panel per criterion. The site above the discharge is a
+    circle, the site below a diamond, joined by a line, with the limit as a black tick,
+    so the size of the change and which side of the limit each result sits on can be
+    read off. Markers are coloured met / not met; filled markers are Final results,
+    hollow ones Interim, grey ones Insufficient (not counted). A panel switches to a log
+    scale when its values span more than 30-fold. Sites are paired by name with
+    :func:`stplot.transform.pair_discharge_sites` (or pass ``pairs``); ``df`` may also be
+    its output. Filter to one period first.
+
+    Required columns (config keys): as :func:`stplot.transform.pair_discharge_sites`,
+    which also needs ``"state_value"`` and ``"criteria_value"`` here for the positions.
+
+    Args:
+        criteria: Criterion codes or labels to show (default: the ``max_criteria``
+            measured at the most pairs).
+        max_criteria: Panels drawn when ``criteria`` is not given.
+        palette: ``{"Met": colour, "Not met": colour}`` (default ``state_bands`` Pass /
+            Fail).
+
+    Returns:
+        Tuple of ``(fig, axes)``.
+    """
+    import textwrap
+
+    from stplot.transform.pairing import pair_discharge_sites
+
+    cfg = ensure_config(config)
+    need = {"Discharge", "Label", "UpstreamValue", "DownstreamValue", "UpstreamStatus"}
+    paired = (
+        df
+        if need <= set(df.columns)
+        else pair_discharge_sites(
+            df,
+            pairs=pairs,
+            count_statuses=count_statuses,
+            flow_limited=flow_limited,
+            config=cfg,
+        )
+    ).copy()
+    for c in ("UpstreamValue", "DownstreamValue", "Limit"):
+        paired[c] = pd.to_numeric(paired[c], errors="coerce")
+    paired = paired[paired[["UpstreamValue", "DownstreamValue"]].notna().any(axis=1)]
+    if paired.empty:
+        raise ValueError(
+            "discharge_pair_dots: no results above and below the same discharge to plot "
+            "(it needs site names like 'River at u/s X STP' / 'River at d/s X STP', or "
+            "pairs=, and result values)."
+        )
+    paired["Label"] = paired["Label"].map(lambda v: resolve_label(str(v), cfg))
+    if criteria is not None:
+        want = {str(c) for c in criteria}
+        paired = paired[paired["Criterion"].astype(str).isin(want) | paired["Label"].isin(want)]
+        if paired.empty:
+            raise ValueError(f"discharge_pair_dots: none of {list(criteria)} found.")
+        crits = list(dict.fromkeys(paired["Label"]))
+    else:
+        crits = paired["Label"].value_counts().index[: max(max_criteria, 1)].tolist()
+        paired = paired[paired["Label"].isin(crits)]
+    rivers = paired.get("River", pd.Series("", index=paired.index)).fillna("").astype(str)
+    paired["_row"] = [
+        f"{d} ({r})" if r and r.lower() not in str(d).lower() else str(d)
+        for d, r in zip(paired["Discharge"], rivers, strict=True)
+    ]
+    rows = sorted(paired["_row"].unique(), key=str.casefold)
+    pass_c, fail_c = _pass_fail_colors(cfg)
+    if palette:
+        pass_c, fail_c = palette.get("Met", pass_c), palette.get("Not met", fail_c)
+    t = cfg.theme
+    grey = t.spine_color
+    n = len(crits)
+    size = figsize or (max(8.0, 2.6 * n + 2.6), 2.9 + 0.3 * len(rows))
+    wrap_at = max(int(8.5 * (size[0] - 2.0) / n), 14)  # about 8.5 characters an inch
+
+    def colour(passed: object) -> str:
+        flag = _to_pass_bool(passed)
+        return pass_c if flag is True else fail_c if flag is False else grey
+
+    with mpl_theme(cfg):
+        fig, axes = plt.subplots(1, n, figsize=size, sharey=True, squeeze=False)
+        for ax, crit in zip(axes[0], crits, strict=True):
+            d = paired[paired["Label"] == crit].drop_duplicates("_row").set_index("_row")
+            log = _value_axis(
+                ax,
+                pd.concat([d["UpstreamValue"], d["DownstreamValue"], d["Limit"]]),
+                numticks=7 - min(n, 4),
+            )
+            for i, row in enumerate(rows):
+                if i % 2 == 0:
+                    ax.axhspan(i - 0.5, i + 0.5, color=t.grid_color, alpha=0.35, zorder=0, lw=0)
+                if row not in d.index:
+                    continue
+                r = d.loc[row]
+                up, down, lim = r["UpstreamValue"], r["DownstreamValue"], r["Limit"]
+                if pd.notna(lim):
+                    ax.plot([lim, lim], [i - 0.38, i + 0.38], color=t.text_color, lw=1.3, zorder=2)
+                if pd.notna(up) and pd.notna(down):
+                    ax.plot([up, down], [i, i], color=t.spine_color, lw=1.6, zorder=2.5)
+                for value, passed, status, marker, size_ in (
+                    (up, r.get("UpstreamPass"), r.get("UpstreamStatus"), "o", 34),
+                    (down, r.get("DownstreamPass"), r.get("DownstreamStatus"), "D", 30),
+                ):
+                    if pd.isna(value):
+                        continue
+                    col = grey if status == STATUS_INSUFFICIENT else colour(passed)
+                    ax.scatter(
+                        value,
+                        i,
+                        s=size_,
+                        marker=marker,
+                        color=col if status == "Final" else t.background_color,
+                        edgecolor=col,
+                        linewidth=1.3,
+                        zorder=4 if marker == "D" else 3,
+                    )
+            below = d["BelowPasses"].map(_to_pass_bool) if "BelowPasses" in d else None
+            rule = ""
+            if below is not None and below.notna().any():
+                rule = "met if below limit" if below.dropna().iloc[0] else "met if above limit"
+            note = " · ".join(x for x in (rule, "log scale" if log else "") if x)
+            ax.set_title(
+                textwrap.fill(crit, wrap_at) + (f"\n{note}" if note else ""),
+                fontsize=t.caption_size,
+                color=t.text_color,
+                loc="left",
+                pad=4,
+            )
+            ax.grid(axis="y", visible=False)
+            ax.tick_params(axis="y", length=0)
+            for side in ("top", "right"):
+                ax.spines[side].set_visible(False)
+        axes[0][0].set_yticks(range(len(rows)), rows)
+        axes[0][0].set_ylim(len(rows) - 0.5, -0.5)
+
+        def mark(marker: str, face: str, edge: str, label: str) -> Line2D:
+            return Line2D(
+                [0], [0], marker=marker, ls="", markerfacecolor=face, markeredgecolor=edge,
+                markersize=7, label=label,
+            )  # fmt: skip
+
+        counted, _ = counted_statuses(count_statuses, flow_limited, cfg)
+        interim_word = "counted" if "Interim" in counted else "not counted"
+        handles = [
+            mark("o", t.caption_color, t.caption_color, "Above the discharge"),
+            mark("D", t.caption_color, t.caption_color, "Below the discharge"),
+            Line2D([0], [0], color=t.text_color, lw=1.3, label="Limit"),
+            mark("s", pass_c, pass_c, "Met"),
+            mark("s", fail_c, fail_c, "Not met"),
+            mark("o", t.background_color, t.text_color, f"Hollow: Interim ({interim_word})"),
+            mark("o", t.background_color, grey, "Grey: Insufficient (not counted)"),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=4,
+            frameon=False,
+            fontsize=t.legend_size,
+            bbox_to_anchor=(0.5, 0.0),
+        )
+        legend_in = 0.75  # two legend rows below the tick labels
+        if title:
+            fig.suptitle(
+                title,
+                fontsize=t.title_size,
+                fontweight=t.title_weight,
+                color=t.text_color,
+                x=0.01,
+                ha="left",
+            )
+        fig.tight_layout(rect=(0, legend_in / size[1], 1, 1))
+    return fig, axes

@@ -12,12 +12,16 @@ from stplot.reporting.word import (
     add_report_table,
     add_styled_table,
     apply_document_styles,
+    compress_docx_images,
     create_starter_docx_template,
+    fit_figures_to_page,
     render_docx_report,
 )
 
 __all__ = [
     "build_one_plan_report",
+    "compress_docx_images",
+    "fit_figures_to_page",
     "CaptionTracker",
     "add_report_table",
     "add_styled_table",

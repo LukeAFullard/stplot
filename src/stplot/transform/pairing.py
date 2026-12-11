@@ -10,6 +10,7 @@ import pandas as pd
 from stplot.config import Config, ensure_config, resolve_column
 from stplot.io.tabular import read_results
 from stplot.transform.columns import validate_columns
+from stplot.transform.status import STATUS_INSUFFICIENT
 
 _US_PATTERN = re.compile(r"\bu/s\b|\bupstream\b", flags=re.IGNORECASE)
 _DS_PATTERN = re.compile(r"\bd/s\b|\bdownstream\b", flags=re.IGNORECASE)
@@ -269,8 +270,11 @@ def pair_discharge_sites(
         One row per discharge × criterion: ``Discharge``, ``River``, ``UpstreamSite``,
         ``DownstreamSite``, ``Criterion`` (code), ``Label``, ``UpstreamValue``,
         ``DownstreamValue``, ``Limit``, ``Upstream`` / ``Downstream`` ("Met",
-        "Not met", "Not counted" or "No result") and ``Effect`` (one of
-        :data:`PAIR_EFFECTS`).
+        "Not met", "Not counted" or "No result"), ``Effect`` (one of
+        :data:`PAIR_EFFECTS`), ``UpstreamStatus`` / ``DownstreamStatus`` (Final /
+        Interim / Insufficient after the flow rule), ``UpstreamPass`` /
+        ``DownstreamPass`` (the reported pass flag, counted or not) and ``BelowPasses``
+        (True where results below the limit pass; from ``"below_passes"``).
     """
     from stplot.transform.compliance import _with_status
 
@@ -309,6 +313,11 @@ def pair_discharge_sites(
         "Upstream",
         "Downstream",
         "Effect",
+        "UpstreamStatus",
+        "DownstreamStatus",
+        "UpstreamPass",
+        "DownstreamPass",
+        "BelowPasses",
     ]
     if pairs.empty:
         return pd.DataFrame(columns=cols)
@@ -325,19 +334,37 @@ def pair_discharge_sites(
         return "Met" if row["_pass"] is True else "Not met"
 
     work["_side"] = work.apply(_side, axis=1)
-    keep = [r_site, r_attr, "_side"]
-    extra = {}
-    for col, name in ((r_lab, "Label"), (r_val, "Value"), (r_crit, "Limit")):
+    keep = [r_site, r_attr, "_side", "_status", "_pass"]
+    extra = {"_status": "Status", "_pass": "Pass"}
+    r_below = cfg.columns.get("below_passes")
+    for col, name in (
+        (r_lab, "Label"),
+        (r_val, "Value"),
+        (r_crit, "Limit"),
+        (r_below, "BelowPasses"),
+    ):
         if col and col in work.columns:
             keep.append(col)
             extra[col] = name
     side = work[keep].rename(columns={r_attr: "Criterion", **extra})
     side = side.drop_duplicates([r_site, "Criterion"])
     up = side.rename(
-        columns={r_site: "UpstreamSite", "_side": "Upstream", "Value": "UpstreamValue"}
-    ).drop(columns=[c for c in ("Limit",) if c in side.columns])
+        columns={
+            r_site: "UpstreamSite",
+            "_side": "Upstream",
+            "Value": "UpstreamValue",
+            "Status": "UpstreamStatus",
+            "Pass": "UpstreamPass",
+        }
+    ).drop(columns=[c for c in ("Limit", "BelowPasses") if c in side.columns])
     down = side.rename(
-        columns={r_site: "DownstreamSite", "_side": "Downstream", "Value": "DownstreamValue"}
+        columns={
+            r_site: "DownstreamSite",
+            "_side": "Downstream",
+            "Value": "DownstreamValue",
+            "Status": "DownstreamStatus",
+            "Pass": "DownstreamPass",
+        }
     )
     if "Label" in up.columns:
         up = up.drop(columns="Label")
@@ -345,12 +372,15 @@ def pair_discharge_sites(
         up, on=["UpstreamSite", "Criterion"], how="left"
     )
     out["Upstream"] = out["Upstream"].fillna("No result")
+    out["UpstreamStatus"] = out["UpstreamStatus"].fillna(STATUS_INSUFFICIENT)
     if "Label" not in out.columns:
         out["Label"] = out["Criterion"]
     out["Label"] = out["Label"].fillna(out["Criterion"]).map(lambda v: " ".join(str(v).split()))
-    for c in ("UpstreamValue", "DownstreamValue", "Limit"):
+    for c in ("UpstreamValue", "DownstreamValue", "Limit", "BelowPasses"):
         if c not in out.columns:
             out[c] = pd.NA
+    for c in ("UpstreamPass", "DownstreamPass"):
+        out[c] = out[c].astype(object).where(out[c].notna(), pd.NA)
 
     def _effect(u: str, d: str) -> str:
         if u not in {"Met", "Not met"} or d not in {"Met", "Not met"}:

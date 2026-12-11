@@ -225,6 +225,8 @@ document:
                           # logo made for dark backgrounds
   page_numbers: true
   figure_width_mm: 155    # report figures are drawn at this width
+  max_figure_height_mm: 0 # shrink taller pictures to fit the page (0 = no limit)
+  compress_images: false  # store PNG pictures with fewer colours (smaller .docx)
   caption_align: "center" # or "left"
   table_title_row: false  # caption as a shaded first row instead of a line above
   table_title_fill: "#1b365d"
