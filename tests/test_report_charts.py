@@ -207,3 +207,35 @@ def test_lollipop_site_order_and_statuses(latest, cfg) -> None:
         stp.plots.result_limit_lollipop(sub, site_order=["nowhere"], config=cfg)
     with pytest.raises(KeyError):
         stp.plots.result_limit_lollipop(sub.drop(columns="CriteriaValue"), config=cfg)
+
+
+# --- one_plan_data_rules ----------------------------------------------------------------
+def test_data_rules_from_data(df, cfg) -> None:
+    rules = stp.reporting.one_plan_data_rules(df, period="2020-2025", config=cfg, **SEL)
+    heads = [h for h, _ in rules]
+    assert heads[0] == "Source data" and "Appendix C plots" in heads
+    text = " ".join(b for _, bullets in rules for b in bullets)
+    assert "compared with 2015-2020" in text  # previous period found from the data
+    assert "Final and Interim" in text and "hollow = Interim" in text
+    poor = (df["FlowOK"].map(lambda v: str(v).lower() in ("false", "0"))).sum()
+    assert f"There are {poor:,} such results" in text
+    assert all(isinstance(b, str) and b for _, bullets in rules for b in bullets)
+
+
+def test_data_rules_final_only_no_flow(df, cfg) -> None:
+    rules = stp.reporting.one_plan_data_rules(
+        df.drop(columns="FlowOK"),
+        period="2020-2025",
+        previous_period="2010-2015",
+        discharges=False,
+        fmu_site_types=["River", "Lake"],
+        max_sites_per_figure=20,
+        count_statuses=["Final"],
+        config=cfg,
+    )
+    heads = [h for h, _ in rules]
+    assert "Results with insufficient flow data" not in heads
+    text = " ".join(b for _, bullets in rules for b in bullets)
+    assert "hollow" not in text and "Discharge consent" not in text
+    assert "compared with 2010-2015" in text and "River, Lake sites" in text
+    assert "Lists longer than 20 sites" in text

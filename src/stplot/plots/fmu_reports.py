@@ -63,6 +63,7 @@ def export_one_plan_fmu_figures(
     result_col: str | None = None,
     filter_col: str | None = None,
     boundary: Any = None,
+    map_ring_size: float = 0.03,
     file_format: str = "png",
     zip_path: str | Path | None = None,
     card_kwargs: dict[str, Any] | None = None,
@@ -100,6 +101,8 @@ def export_one_plan_fmu_figures(
         previous_period: Period the card compares with (default: the one before).
         consistent_sites: Score the card's change on the same site × criterion results.
         boundary: Optional FMU / region outlines for the maps (needs ``stplot[geo]``).
+        map_ring_size: Ring radius on the maps, as a share of the map's extent (larger
+            than the region map's, as an FMU map covers a smaller area).
         file_format: Image format (``"png"``, ``"svg"``, ``"pdf"``).
         zip_path: Also write every image into this ZIP file.
         card_kwargs: Extra keyword arguments for :func:`one_plan_fmu_card`.
@@ -291,6 +294,7 @@ def export_one_plan_fmu_figures(
                 highlight_sites=cur[r_site].dropna().astype(str).unique().tolist(),
                 zoom_to_highlight=True,
                 zoom_to_area=name if boundary is not None else None,
+                ring_size=map_ring_size,
                 title=f"{name}: criteria met at each site",
                 config=cfg,
                 **sel,
