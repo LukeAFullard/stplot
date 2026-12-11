@@ -347,11 +347,11 @@ def test_discharge_effect_chart_not_counted_legend(bundle, cfg) -> None:
         fig, _ = stp.plots.discharge_effect_chart(d, config=cfg, **kw)
         labels = [t.get_text() for leg in fig.legends for t in leg.get_texts()]
         plt.close(fig)
-        return next(lab for lab in labels if lab.startswith("Not counted"))
+        return next(lab for lab in labels if "ot counted" in lab)
 
     assert hatched_label() == "Not counted (Interim / insufficient data)"
     both = hatched_label(count_statuses=["Final", "Interim"])
-    assert both == "Not counted (insufficient data)"
+    assert both == "Insufficient data (not counted)"
 
 
 def test_dot_matrix_merges_whitespace_variants(now, cfg) -> None:

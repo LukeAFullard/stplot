@@ -127,3 +127,38 @@ def test_pair_matrix_on_given_axes(latest, cfg) -> None:
     assert out_ax is ax and ax.get_title(loc="left") == "Pairs"
     assert len(ax.get_xticklabels()) == 3
     plt.close(fig)
+
+
+# --- discharge_effect_chart layouts -----------------------------------------------------
+@pytest.fixture(scope="module")
+def dis(demo) -> pd.DataFrame:
+    d = demo["discharge_df"]
+    return d[d["Period"] == d["Period"].max()]
+
+
+def test_discharge_chart_shared_rows(dis, cfg, tmp_path) -> None:
+    fig, axes = stp.plots.discharge_effect_chart(dis, config=cfg)
+    crits = sorted(dis["CriteriaName"].astype(str).unique())
+    assert axes.shape == (1, len(crits))
+    sites = [t.get_text() for t in axes[0][0].get_yticklabels()]
+    assert sites == sorted(sites, key=str.casefold)
+    assert len(sites) == dis["Site.Name"].nunique()  # every discharge on every panel
+    # Panel titles: analyte on top, the statistic below.
+    assert all("\n" in ax.get_title(loc="left") for ax in axes[0])
+    legend = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert legend[:3] == ["Met", "Not met", "Consent limit"]
+    stp.plots.save_figure(fig, tmp_path / "dis.png", config=cfg)
+    plt.close(fig)
+
+
+def test_discharge_chart_detail_stacked(dis, cfg) -> None:
+    crits = sorted(dis["CriteriaName"].astype(str).unique())[:2]
+    fig, axes = stp.plots.discharge_effect_chart(
+        dis, criteria=crits, annotate=True, title="Detail", config=cfg
+    )
+    assert axes.shape == (2, 1)
+    for ax in axes[:, 0]:
+        assert "below the discharge" in ax.get_xlabel() or ":" in ax.get_xlabel()
+        assert any("(limit" in t.get_text() for t in ax.texts)
+    assert fig.texts[0].get_text() == "Detail"
+    plt.close(fig)

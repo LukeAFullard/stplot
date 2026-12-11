@@ -14,6 +14,11 @@ from stplot.config import Config, column_display_label, ensure_config
 
 _FONT_CACHE: dict[str, list[str]] = {}
 
+# Print width of a report figure (160 mm: an A4 page less its margins), and the space above
+# the plot that :func:`figure_header` takes for the title and its legend line.
+REPORT_FIGURE_WIDTH_IN = 160 / 25.4
+HEADER_HEIGHT_IN = 0.85
+
 
 def font_stack(family: str) -> list[str]:
     """Installed fonts from a comma-separated font list (``"Calibri, Carlito, Arial"``),
@@ -231,3 +236,52 @@ def format_log_axis(
             ax.tick_params(axis=target, which="minor", length=0)
 
     return ax
+
+
+def figure_header(
+    fig: Any,
+    title: str,
+    handles: list | None = None,
+    *,
+    labels: list[str] | None = None,
+    ncol: int | None = None,
+    handler_map: dict | None = None,
+    legend_size: float | None = None,
+    config: str | Path | Config | None = None,
+) -> None:
+    """Title at the top left of a figure with its legend on the line below, both above the
+    plot area (leave :data:`HEADER_HEIGHT_IN` free at the top with ``subplots_adjust``).
+    Used by the multi-panel report figures (donut grids, discharge charts)."""
+    cfg = ensure_config(config)
+    t = cfg.theme
+    h = fig.get_figheight()
+    fig.text(
+        0.0,
+        1 - 0.04 / h,
+        title,
+        ha="left",
+        va="top",
+        fontsize=t.title_size,
+        fontweight=t.title_weight,
+        color=t.text_color,
+    )
+    if not handles:
+        return
+    kw: dict[str, Any] = {"handles": handles}
+    if labels is not None:
+        kw["labels"] = labels
+    if handler_map is not None:
+        kw["handler_map"] = handler_map
+    fig.legend(
+        loc="upper left",
+        bbox_to_anchor=(0.0, 1 - 0.38 / h),
+        ncol=ncol or len(handles),
+        frameon=False,
+        fontsize=legend_size or t.legend_size,
+        handlelength=1.2,
+        handletextpad=0.4,
+        columnspacing=1.3,
+        borderaxespad=0,
+        borderpad=0,
+        **kw,
+    )

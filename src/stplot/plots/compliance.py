@@ -31,7 +31,13 @@ from stplot.theme.colors import (
     category_hatches,
     tint_color,
 )
-from stplot.theme.mpl import mpl_theme, style_axes
+from stplot.theme.mpl import (
+    HEADER_HEIGHT_IN,
+    REPORT_FIGURE_WIDTH_IN,
+    figure_header,
+    mpl_theme,
+    style_axes,
+)
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import (
     _column_or_key,
@@ -1458,8 +1464,7 @@ def criteria_met_donuts(
         )
     show_interim = interim_shade and bool(table["n_interim_counted"].sum())
     t = cfg.theme
-    width = 160 / 25.4  # the print width of a report figure
-    head = 0.85  # inches above the donuts for the title and legend
+    width, head = REPORT_FIGURE_WIDTH_IN, HEADER_HEIGHT_IN
     with mpl_theme(cfg):
         if column_col is None:
             idx = table.set_index(group_col)
@@ -1527,30 +1532,11 @@ def criteria_met_donuts(
                     fontweight="bold",
                     color=colors["text"],
                 )
-        h = fig.get_figheight()
-        fig.text(
-            0.0,
-            1 - 0.04 / h,
+        figure_header(
+            fig,
             "Criteria met" if title is None else title,
-            ha="left",
-            va="top",
-            fontsize=t.title_size,
-            fontweight="bold",
-            color=colors["text"],
-        )
-        handles = _met_handles(shades, interim=show_interim)
-        fig.legend(
-            handles=handles,
-            loc="upper left",
-            bbox_to_anchor=(0.0, 1 - 0.38 / h),
-            ncol=len(handles),
-            frameon=False,
-            fontsize=t.legend_size,
-            handlelength=1.2,
-            handletextpad=0.4,
-            columnspacing=1.3,
-            borderaxespad=0,
-            borderpad=0,
+            _met_handles(shades, interim=show_interim),
+            config=cfg,
         )
     return fig, axes
 

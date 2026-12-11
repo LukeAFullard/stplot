@@ -7,7 +7,6 @@ own limit instead.
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -18,7 +17,7 @@ from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
 from stplot.config import Config, ensure_config, resolve_column, resolve_label
-from stplot.theme.mpl import mpl_theme
+from stplot.theme.mpl import HEADER_HEIGHT_IN, REPORT_FIGURE_WIDTH_IN, figure_header, mpl_theme
 from stplot.transform.columns import validate_columns
 from stplot.transform.compliance import counted_statuses
 from stplot.transform.filters import _to_pass_bool
@@ -300,6 +299,26 @@ def criteria_ratio_plot(
     return fig, ax
 
 
+# Consent statistics: short names for panel titles, long ones for axis labels.
+CONSENT_STAT_NAMES: dict[str, tuple[str, str]] = {
+    "Percent.Red": ("% reduction", "% reduction below the discharge"),
+    "AbsDiff": ("absolute change", "change below the discharge"),
+}
+
+
+def _consent_name(crit: str, cfg: Config, *, long: bool) -> str:
+    """``"Percent.Red:CLAR"`` -> ``"Clarity: % reduction below the discharge"`` (long) or
+    ``"Clarity\n% reduction"`` (short, for a narrow panel title)."""
+    import textwrap
+
+    kind, _, analyte = crit.partition(":")
+    if not analyte:
+        return crit if long else textwrap.fill(crit, 14)
+    short, full = CONSENT_STAT_NAMES.get(kind, (kind, kind))
+    name = resolve_label(analyte, cfg)
+    return f"{name}: {full}" if long else f"{textwrap.fill(name, 14)}\n{short}"
+
+
 @site_type_filter
 def discharge_effect_chart(
     df: pd.DataFrame,
@@ -313,41 +332,51 @@ def discharge_effect_chart(
     criteria: list[str] | None = None,
     annotate: bool = False,
     n_samples_col: str | None = None,
-    ncols: int = 2,
-    panel_size: tuple[float, float] = (5.6, 0.32),
+    ncols: int | None = None,
+    panel_size: tuple[float, float] | None = None,
     title: str | None = None,
     count_statuses: list[str] | tuple[str, ...] | str | None = None,
     flow_limited: str | None = None,
     config: str | Path | Config | None = None,
 ) -> tuple[Figure, np.ndarray]:
-    """Upstream → downstream effect of each discharge against its consent limit.
+    """Discharge consent results: each discharge's statistic against its own limit.
 
-    One panel per criterion (e.g. ``Percent.Red:CLAR`` clarity reduction, ``AbsDiff:pH``
-    pH change). Each discharge gets a bar for its reported statistic and a black tick at
-    its own limit; bars are coloured by the reported pass flag, hatched and paler for
-    results that are not counted (``count_statuses``, default ``config.result_filter``,
-    else Final). ``flow_limited="exclude"`` drops results with an insufficient flow
-    record (config key ``"flow_ok"``) when that column is present.
-    Discharges with a pass/fail but no statistic are listed as "no statistic" rather
-    than drawn as zero.
+    Default layout: one row per discharge (alphabetical), one panel per criterion (e.g.
+    ``Percent.Red:CLAR`` clarity reduction, ``AbsDiff:pH`` pH change), side by side with
+    the rows shared, so a discharge reads across. With ``annotate=True`` the criteria are
+    stacked instead, one panel each, and every discharge's value, limit, number of samples
+    (``n_samples_col``) and "not counted" are written at the right (an appendix figure,
+    usually for one criterion at a time: ``criteria=["AbsDiff:pH"]``).
+
+    Bars are the reported statistic, coloured met / not met by the reported pass flag; the
+    black tick is the consent limit. Results that are not counted (``count_statuses``,
+    default ``config.result_filter``, else Final) are hatched and unfilled.
+    ``flow_limited="exclude"`` drops results with an insufficient flow record (config key
+    ``"flow_ok"``). A discharge without a statistic shows "no statistic"; one without the
+    criterion a dash.
 
     Required columns (config keys): ``site_col`` (``"discharge_site"``),
     ``criteria_col`` (``"discharge_criteria"``), ``stat_col`` (``"discharge_stat"``),
-    ``limit_col`` (``"discharge_limit"``); ``result_col`` (``"state_band"``) and
-    ``filter_col`` (``"filter_ok"``) are used when present. Filter to one period first.
+    ``limit_col`` (``"discharge_limit"``); ``result_col`` (``"state_band"``),
+    ``filter_col`` (``"filter_ok"``) and ``n_samples_col`` (``"n_samples"``) are used
+    when present. Filter to one period first.
 
     Args:
-        criteria: Criteria to draw (codes such as ``"Percent.Red:CLAR"``); default all.
-            With one criterion and ``annotate=True`` this is a detail figure for an
-            appendix.
-        annotate: Write each discharge's value, its limit, the number of samples
-            (``n_samples_col``, config key ``"n_samples"``) and "not counted" where it
-            applies, to the right of the panel.
-        n_samples_col: Column with the number of samples (default ``"n_samples"``).
+        criteria: Criteria to draw, in order (codes such as ``"Percent.Red:CLAR"``);
+            default all, alphabetical.
+        annotate: Stacked panels with the values written out (see above).
+        ncols: Not used (kept for compatibility).
+        panel_size: ``(width, height per discharge)`` in inches; default fits the report
+            page width.
 
     Returns:
         Tuple of ``(fig, axes)``.
     """
+    from matplotlib.patches import Patch
+    from matplotlib.ticker import MaxNLocator
+
+    from stplot.theme.mpl import figure_header
+
     cfg = ensure_config(config)
     r_site = resolve_column(site_col, cfg, "discharge_site")
     r_crit = resolve_column(criteria_col, cfg, "discharge_criteria")
@@ -375,9 +404,7 @@ def discharge_effect_chart(
         if r_res and r_res in work.columns
         else pd.Series(pd.NA, index=work.index)
     )
-    crits = ordered_levels(
-        work[r_crit].dropna().astype(str), col=r_crit, kind="indicators", config=cfg
-    )
+    crits = sorted(work[r_crit].dropna().astype(str).unique())
     if criteria is not None:
         want = [str(c) for c in criteria]
         missing = [c for c in want if c not in crits]
@@ -392,105 +419,167 @@ def discharge_effect_chart(
     r_n = n_samples_col or cfg.columns.get("n_samples")
     has_n = bool(r_n and r_n in work.columns)
     pass_c, fail_c = _pass_fail_colors(cfg)
-    n = len(crits)
-    ncols = max(1, min(ncols, n))
-    nrows = math.ceil(n / ncols)
-    max_sites = max(work.groupby(r_crit)[r_site].nunique().max(), 1)
-    panel_h = 1.4 + panel_size[1] * max_sites
+    t = cfg.theme
+    band = t.grid_color
+    sites_all = sorted(work[r_site].dropna().astype(str).unique(), key=str.casefold)
 
-    with mpl_theme(cfg):
-        fig, axes = plt.subplots(
-            nrows,
-            ncols,
-            # Room on the right of each panel for the written values.
-            figsize=(
-                (panel_size[0] + (3.4 if annotate else 0.0)) * ncols,
-                panel_h * nrows + (0.6 if title else 0.2),
-            ),
-            squeeze=False,
-        )
-        for k, crit in enumerate(crits):
-            ax = axes.ravel()[k]
-            sub = work[work[r_crit].astype(str) == crit].sort_values(
-                "_stat", ascending=True, na_position="first"
-            )
-            # Same bar thickness in every panel: pad short panels at the bottom.
-            ys = np.arange(len(sub)) + (max_sites - len(sub))
-            for yi, (_, row) in zip(ys, sub.iterrows(), strict=False):
-                color = (
-                    pass_c
-                    if row["_pass"] is True
-                    else fail_c
-                    if row["_pass"] is False
-                    else cfg.theme.caption_color
+    def draw_row(ax: Axes, i: int, row: pd.Series | None, *, dash: bool) -> None:
+        if i % 2 == 0:
+            ax.axhspan(i - 0.5, i + 0.5, color=band, alpha=0.35, zorder=0, lw=0)
+        if row is None:
+            if dash:
+                ax.text(
+                    0.03,
+                    i,
+                    "–",
+                    transform=ax.get_yaxis_transform(),
+                    va="center",
+                    color=t.caption_color,
+                    fontsize=t.caption_size,
                 )
-                final = bool(row["_counted"])
-                if pd.notna(row["_stat"]):
-                    ax.barh(
-                        yi,
-                        row["_stat"],
-                        color=color,
-                        alpha=1.0 if final else 0.45,
-                        hatch=None if final else "///",
-                        edgecolor=color,
-                        height=0.66,
-                        zorder=2,
-                    )
-                else:
-                    ax.text(
-                        0,
-                        yi,
-                        "  no statistic",
-                        va="center",
-                        fontsize=cfg.theme.caption_size,
-                        color=cfg.theme.caption_color,
-                        style="italic",
-                    )
-                if pd.notna(row["_lim"]):
-                    ax.plot(
-                        [row["_lim"]] * 2,
-                        [yi - 0.42, yi + 0.42],
-                        color=cfg.theme.text_color,
-                        lw=2.0,
-                        zorder=3,
-                    )
-                if annotate:
-                    val = "no statistic" if pd.isna(row["_stat"]) else f"{row['_stat']:.3g}"
-                    bits = [f"{val} (limit {row['_lim']:g})" if pd.notna(row["_lim"]) else val]
-                    n_s = pd.to_numeric(row.get(r_n), errors="coerce") if has_n else np.nan
-                    if pd.notna(n_s):
-                        bits.append(f"{int(n_s)} sample" + ("" if int(n_s) == 1 else "s"))
-                    if not final:
-                        bits.append("not counted")
-                    ax.text(
-                        1.02,
-                        yi,
-                        " · ".join(bits),
-                        transform=ax.get_yaxis_transform(),
-                        va="center",
-                        fontsize=cfg.theme.caption_size,
-                        color=cfg.theme.text_color if final else cfg.theme.caption_color,
-                    )
-            ax.set_yticks(ys, [resolve_label(str(s), cfg) for s in sub[r_site]])
-            ax.set_ylim(-0.7, max_sites - 0.3)
-            ax.axvline(0, color=cfg.theme.spine_color, lw=0.8)
-            ax.margins(x=0.05)  # keep a limit tick at the end of the axis clear of the frame
-            ax.grid(axis="y", visible=False)
-            kind, _, analyte = crit.partition(":")
-            nice = {"Percent.Red": "% reduction", "AbsDiff": "absolute change"}.get(kind, kind)
-            ax.set_title(
-                f"{resolve_label(analyte or crit, cfg)} — {nice}" if analyte else crit,
-                fontsize=cfg.theme.label_size,
-                fontweight="bold",
-                color=cfg.theme.text_color,
-                loc="left",
+            return
+        ok = row["_pass"]
+        colour = pass_c if ok is True else fail_c if ok is False else t.spine_color
+        final = bool(row["_counted"])
+        if pd.notna(row["_stat"]):
+            ax.barh(
+                i,
+                row["_stat"],
+                height=0.62,
+                color=colour if final else t.background_color,
+                edgecolor=colour,
+                hatch=None if final else "////",
+                lw=0.8,
+                zorder=2,
             )
-        for ax in axes.ravel()[n:]:
-            ax.set_visible(False)
+        elif not annotate:
+            ax.text(
+                0.03,
+                i,
+                "no statistic",
+                transform=ax.get_yaxis_transform(),
+                va="center",
+                fontsize=t.caption_size - 1.5,
+                color=t.caption_color,
+                style="italic",
+            )
+        if pd.notna(row["_lim"]):
+            ax.plot([row["_lim"]] * 2, [i - 0.4, i + 0.4], color=t.text_color, lw=1.8, zorder=3)
+        if annotate:
+            val = "no statistic" if pd.isna(row["_stat"]) else f"{row['_stat']:.3g}"
+            bits = [f"{val} (limit {row['_lim']:g})" if pd.notna(row["_lim"]) else val]
+            n_s = pd.to_numeric(row.get(r_n), errors="coerce") if has_n else np.nan
+            if pd.notna(n_s):
+                bits.append(f"{int(n_s)} sample" + ("" if int(n_s) == 1 else "s"))
+            if not final:
+                status = str(row["_status"])
+                bits.append(
+                    "insufficient data"
+                    if status == STATUS_INSUFFICIENT
+                    else f"{status.lower()} (not counted)"
+                )
+            ax.text(
+                1.02,
+                i,
+                " · ".join(bits),
+                transform=ax.get_yaxis_transform(),
+                va="center",
+                fontsize=t.caption_size - 0.5,
+                color=t.text_color if final else t.caption_color,
+            )
+
+    def tidy(ax: Axes, nbins: int) -> None:
+        ax.axvline(0, color=t.spine_color, lw=0.8)
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=nbins))
+        ax.tick_params(axis="y", length=0)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(t.spine_color)
+        ax.grid(False)
+        ax.grid(axis="x", color=t.grid_color, lw=0.6)
+        ax.set_axisbelow(True)
+
+    width = REPORT_FIGURE_WIDTH_IN if panel_size is None else panel_size[0]
+    with mpl_theme(cfg):
+        if not annotate:
+            row_h = 0.24 if panel_size is None else panel_size[1]
+            height = HEADER_HEIGHT_IN + 0.85 + row_h * len(sites_all)
+            fig, axes = plt.subplots(
+                1, len(crits), figsize=(width, height), sharey=True, squeeze=False
+            )
+            for ax, crit in zip(axes[0], crits, strict=True):
+                sub = work[work[r_crit].astype(str) == crit].drop_duplicates(r_site)
+                sub = sub.set_index(sub[r_site].astype(str))
+                for i, site in enumerate(sites_all):
+                    draw_row(ax, i, sub.loc[site] if site in sub.index else None, dash=True)
+                ax.set_title(
+                    _consent_name(crit, cfg, long=False),
+                    fontsize=t.caption_size,
+                    fontweight="bold",
+                    color=t.text_color,
+                    loc="left",
+                )
+                ax.tick_params(axis="x", labelsize=t.caption_size - 0.5)
+                tidy(ax, 3)
+            axes[0][0].set_yticks(
+                range(len(sites_all)),
+                [resolve_label(s_, cfg) for s_ in sites_all],
+                fontsize=t.caption_size,
+            )
+            axes[0][0].set_ylim(len(sites_all) - 0.5, -0.5)
+            fig.subplots_adjust(
+                left=0.4,
+                right=0.99,
+                wspace=0.15,
+                top=1 - (HEADER_HEIGHT_IN + 0.5) / height,
+                bottom=0.3 / height,
+            )
+        else:
+            import textwrap
+
+            per = [
+                sorted(
+                    work.loc[work[r_crit].astype(str) == c, r_site].dropna().astype(str).unique(),
+                    key=str.casefold,
+                )
+                for c in crits
+            ]
+            row_h = 0.27 if panel_size is None else panel_size[1]
+            panel_h = [0.7 + row_h * len(p_) for p_ in per]
+            height = HEADER_HEIGHT_IN + 0.1 + sum(panel_h) + 0.35 * (len(crits) - 1)
+            fig, axes = plt.subplots(
+                len(crits),
+                1,
+                figsize=(width, height),
+                squeeze=False,
+                gridspec_kw={"height_ratios": panel_h},
+            )
+            for ax, crit, sites in zip(axes[:, 0], crits, per, strict=True):
+                sub = work[work[r_crit].astype(str) == crit].drop_duplicates(r_site)
+                sub = sub.set_index(sub[r_site].astype(str))
+                for i, site in enumerate(sites):
+                    draw_row(ax, i, sub.loc[site], dash=False)
+                ax.set_yticks(
+                    range(len(sites)),
+                    [textwrap.fill(resolve_label(s_, cfg), 42) for s_ in sites],
+                    fontsize=t.caption_size,
+                )
+                ax.set_ylim(len(sites) - 0.5, -0.5)
+                ax.set_xlabel(
+                    _consent_name(crit, cfg, long=True), fontsize=t.label_size, color=t.text_color
+                )
+                tidy(ax, 5)
+            fig.subplots_adjust(
+                left=0.36,
+                right=0.66,
+                hspace=0.35 * len(crits) / height * 4,
+                top=1 - (HEADER_HEIGHT_IN + 0.1) / height,
+                bottom=0.6 / height,
+            )
         handles = [
-            Line2D([0], [0], color=pass_c, lw=6, label="Pass"),
-            Line2D([0], [0], color=fail_c, lw=6, label="Fail"),
-            Line2D([0], [0], color=cfg.theme.text_color, lw=2, label="Consent limit"),
+            Patch(facecolor=pass_c, label="Met"),
+            Patch(facecolor=fail_c, label="Not met"),
+            Line2D([0], [0], color=t.text_color, lw=1.8, label="Consent limit"),
         ]
         if (~work["_counted"]).any():
             # Name only the statuses actually left out (Interim may be counted).
@@ -504,35 +593,22 @@ def discharge_effect_chart(
                 if st_ in left_out
             ]
             why += sorted(left_out - {STATUS_INTERIM, STATUS_INSUFFICIENT})
+            label = (
+                f"{why[0][:1].upper()}{why[0][1:]} (not counted)"
+                if len(why) == 1
+                else f"Not counted ({' / '.join(why)})"
+            )
             handles.append(
-                plt.Rectangle(
-                    (0, 0),
-                    1,
-                    1,
-                    facecolor="white",
-                    edgecolor=cfg.theme.caption_color,
-                    hatch="///",
-                    label=f"Not counted ({' / '.join(why)})",
+                Patch(
+                    facecolor=t.background_color,
+                    edgecolor=t.caption_color,
+                    hatch="////",
+                    label=label,
                 )
             )
-        fig.legend(
-            handles=handles,
-            loc="lower center",
-            ncol=len(handles),
-            frameon=False,
-            fontsize=cfg.theme.legend_size,
-            bbox_to_anchor=(0.5, -0.02),
+        figure_header(
+            fig, "Discharge consent results" if title is None else title, handles, config=cfg
         )
-        if title:
-            fig.suptitle(
-                title,
-                fontsize=cfg.theme.title_size,
-                fontweight=cfg.theme.title_weight,
-                color=cfg.theme.text_color,
-                x=0.01,
-                ha="left",
-            )
-        fig.tight_layout(rect=(0, 0.04, 1, 1))
     return fig, axes
 
 
@@ -651,8 +727,8 @@ def discharge_pair_matrix(
         for r in paired.drop_duplicates(["RowLabel", "Label"]).itertuples()
     }
     n_r, n_c = len(rows), len(cols)
-    width = 160 / 25.4  # the print width of a report figure
-    head, col_label, row_label = 0.85 + 0.45, 1.3, 2.25  # inches
+    width = REPORT_FIGURE_WIDTH_IN
+    head, col_label, row_label = HEADER_HEIGHT_IN + 0.45, 1.3, 2.25  # inches
     with mpl_theme(cfg):
         own = ax is None
         if own:
@@ -721,11 +797,6 @@ def discharge_pair_matrix(
             "labels": labels,
             "handler_map": {tuple: HandlerTuple(ndivide=1)},
             "ncol": 3,
-            "frameon": False,
-            "fontsize": t.caption_size,
-            "handlelength": 1.2,
-            "columnspacing": 1.2,
-            "borderaxespad": 0,
         }
         if own:
             h = fig.get_figheight()
@@ -735,19 +806,15 @@ def discharge_pair_matrix(
                 top=1 - (head + col_label) / h,
                 bottom=0.05 / h,
             )
-            fig.text(
-                0.0,
-                1 - 0.04 / h,
-                name,
-                ha="left",
-                va="top",
-                fontsize=t.title_size,
-                fontweight="bold",
-                color=t.text_color,
-            )
-            fig.legend(loc="upper left", bbox_to_anchor=(0.0, 1 - 0.36 / h), **legend_kw)
+            figure_header(fig, name, legend_size=t.caption_size, config=cfg, **legend_kw)
         else:
-            ax.legend(loc="upper center", bbox_to_anchor=(0.5, 0.0), **legend_kw)
+            ax.legend(
+                loc="upper center",
+                bbox_to_anchor=(0.5, 0.0),
+                frameon=False,
+                fontsize=t.caption_size,
+                **legend_kw,
+            )
             ax.set_title(
                 name,
                 fontsize=t.title_size,
