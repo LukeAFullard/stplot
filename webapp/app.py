@@ -2774,12 +2774,17 @@ elif step == "4. Plots & Maps":
     picked_site = None
     site_c = cfg.columns.get("site_id")
     card_types = {"lake_health_card": ["Lake"], "estuary_coastal_card": ["Estuary", "Beach"]}
+    card_missing = ""
     if spec.name in ("site_report_card", *card_types) and site_c in plot_df.columns:
         card_df = plot_df
         stype_c = cfg.columns.get("site_type")
         if spec.name in card_types and stype_c in plot_df.columns:
-            of_type = plot_df[plot_df[stype_c].astype(str).isin(card_types[spec.name])]
-            card_df = of_type if not of_type.empty else plot_df
+            card_df = plot_df[plot_df[stype_c].astype(str).isin(card_types[spec.name])]
+            if card_df.empty:
+                card_missing = (
+                    f"No {' or '.join(t.lower() for t in card_types[spec.name])} sites in "
+                    "this selection: this card shows one such site."
+                )
         site_opts = sorted(card_df[site_c].dropna().astype(str).unique().tolist())
         if site_opts:
             picked_site = st.selectbox("Site", site_opts, key=f"site_card_site_{spec.name}")
@@ -3099,7 +3104,7 @@ elif step == "4. Plots & Maps":
             "Extra keyword arguments (JSON dict)", value="{}", height=80, key=f"adv_{spec.name}"
         )
 
-    missing_reason = _missing_data_reason(spec, plot_df, cfg)
+    missing_reason = card_missing or _missing_data_reason(spec, plot_df, cfg)
     if missing_reason:
         st.warning(missing_reason)
     if st.button("Generate Plot", type="primary", disabled=bool(missing_reason)):
