@@ -162,3 +162,48 @@ def test_discharge_chart_detail_stacked(dis, cfg) -> None:
         assert any("(limit" in t.get_text() for t in ax.texts)
     assert fig.texts[0].get_text() == "Detail"
     plt.close(fig)
+
+
+# --- result_limit_lollipop --------------------------------------------------------------
+def test_lollipop_defaults(latest, cfg, tmp_path) -> None:
+    var = latest["VarName"].astype(str).value_counts().index[0]
+    sub = latest[(latest["VarName"].astype(str) == var) & (latest["SiteType"] == "River")]
+    fig, axes = stp.plots.result_limit_lollipop(sub, title="Lolli", config=cfg, **SEL)
+    crits = sub["Nice_CriteriaName"].nunique()
+    assert axes.shape == (1, crits)
+    sites = [t.get_text() for t in axes[0][0].get_yticklabels()]
+    expected = stp.transform.order_sites_by_compliance(sub, config=cfg, site_types="all", **SEL)
+    assert sites == [stp.config.resolve_label(s, cfg) for s in expected]
+    legend = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert legend[:2] == ["Met", "Not met"] and legend[-1] == "Limit"
+    assert all("met if" in ax.get_title(loc="left") for ax in axes[0])
+    stp.plots.save_figure(fig, tmp_path / "lolli.png", config=cfg)
+    plt.close(fig)
+
+
+def test_lollipop_site_order_and_statuses(latest, cfg) -> None:
+    sub = latest[latest["SiteType"] == "River"]
+    var = sub["VarName"].astype(str).value_counts().index[0]
+    sub = sub[sub["VarName"].astype(str) == var].copy()
+    keep = sorted(sub["Site.Name"].unique())[:3]
+    sub["nOK"] = (
+        sub["Site.Name"].map(dict(zip(keep, ["Final", "Interim", "Insufficient"]))).fillna("Final")
+    )
+    fig, axes = stp.plots.result_limit_lollipop(sub, site_order=keep[::-1], config=cfg)
+    assert [t.get_text() for t in axes[0][0].get_yticklabels()] == [
+        stp.config.resolve_label(s, cfg) for s in keep[::-1]
+    ]
+    # Final only counted: Interim and Insufficient are grey (not counted).
+    legend = " ".join(t.get_text() for t in fig.legends[0].get_texts())
+    assert "(not counted)" in legend and "Interim" in legend and "hollow" not in legend
+    plt.close(fig)
+    fig, axes = stp.plots.result_limit_lollipop(
+        sub, site_order=keep, count_statuses=["Final", "Interim"], config=cfg
+    )
+    legend = " ".join(t.get_text() for t in fig.legends[0].get_texts())
+    assert "hollow: Interim (counted)" in legend
+    plt.close(fig)
+    with pytest.raises(ValueError, match="site_order"):
+        stp.plots.result_limit_lollipop(sub, site_order=["nowhere"], config=cfg)
+    with pytest.raises(KeyError):
+        stp.plots.result_limit_lollipop(sub.drop(columns="CriteriaValue"), config=cfg)

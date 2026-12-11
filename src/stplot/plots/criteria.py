@@ -612,7 +612,12 @@ def discharge_effect_chart(
     return fig, axes
 
 
-__all__: list[str] = ["criteria_ratio_plot", "discharge_effect_chart", "discharge_pair_dots"]
+__all__: list[str] = [
+    "criteria_ratio_plot",
+    "discharge_effect_chart",
+    "discharge_pair_dots",
+    "result_limit_lollipop",
+]
 
 
 # Effect of a discharge on one criterion -> (colour key, legend label), in legend order.
@@ -842,6 +847,250 @@ def _value_axis(ax: Axes, values: pd.Series, numticks: int = 5) -> bool:
         FuncFormatter(lambda x, _p: f"{x:,.0f}" if abs(x) >= 10 or x == 0 else f"{x:g}")
     )
     return log
+
+
+@site_type_filter
+def result_limit_lollipop(
+    df: pd.DataFrame,
+    *,
+    site_order: list[str] | None = None,
+    site_col: str | None = None,
+    label_col: str | None = None,
+    value_col: str | None = None,
+    limit_col: str | None = None,
+    result_col: str | None = None,
+    filter_col: str | None = None,
+    flow_col: str | None = None,
+    inequality_col: str | None = None,
+    stat_type_col: str | None = None,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    count_statuses: list[str] | tuple[str, ...] | str | None = None,
+    flow_limited: str | None = None,
+    config: str | Path | Config | None = None,
+) -> tuple[Figure, np.ndarray]:
+    """Each site's result against its limit: sites down the side, one panel per criterion,
+    a stem from the limit (black tick) to the result.
+
+    Made for one variable at one site type (e.g. Total Phosphorus at lakes in one FMU), so
+    each panel is one criterion with comparable limits. Stems and dots are coloured met /
+    not met; hollow dots are results that are counted but not Final (Interim); grey ones
+    are not counted (e.g. Insufficient data); a square marks a result with an insufficient
+    flow record (``flow_col``). A panel whose values span more than 30-fold uses a log
+    scale. The panel title gives the statistic and whether the criterion is met below or
+    above the limit (``inequality_col``: ``"<"`` = met if below).
+
+    Required columns (config keys): ``site_col`` (``"site_id"``), ``label_col``
+    (``"attribute_label"``, else ``"attribute"``), ``value_col`` (``"state_value"``),
+    ``limit_col`` (``"criteria_value"``), ``result_col`` (``"state_band"``). Used when
+    present: ``filter_col`` (``"filter_ok"``), ``flow_col`` (``"flow_ok"``),
+    ``inequality_col`` (``"inequality"``), ``stat_type_col`` (``"stat_type"``). Filter
+    to one period first.
+
+    Args:
+        site_order: Sites top to bottom (default best to worst, from
+            :func:`stplot.transform.order_sites_by_compliance`); others are left out.
+
+    Returns:
+        Tuple of ``(fig, axes)`` (one row of panels).
+    """
+    import textwrap
+
+    from stplot.theme.mpl import figure_header
+    from stplot.transform.compliance import order_sites_by_compliance
+
+    cfg = ensure_config(config)
+    c = cfg.columns
+    r_site = resolve_column(site_col, cfg, "site_id")
+    if label_col is None:
+        lab = c.get("attribute_label")
+        label_col = lab if lab and lab in df.columns else resolve_column(None, cfg, "attribute")
+    r_val = resolve_column(value_col, cfg, "state_value")
+    r_lim = resolve_column(limit_col, cfg, "criteria_value")
+    r_res = resolve_column(result_col, cfg, "state_band")
+    validate_columns(df, [r_site, label_col, r_val, r_lim, r_res], context="result_limit_lollipop")
+    r_flow = flow_col or c.get("flow_ok")
+    r_ineq = inequality_col or c.get("inequality")
+    r_type = stat_type_col or c.get("stat_type")
+    period_col = c.get("period")
+    if period_col in df.columns and df[period_col].nunique() > 1:
+        raise ValueError(
+            "result_limit_lollipop: data has several periods; filter to one period first."
+        )
+    counted, fl = counted_statuses(count_statuses, flow_limited, cfg)
+    work = df.copy()
+    work["_status"] = result_status(
+        work, filter_col=filter_col, flow_limited=fl, config=cfg
+    ).to_numpy()
+    work = work[work["_status"] != STATUS_EXCLUDED]
+    if work.empty:
+        raise ValueError("result_limit_lollipop: no results to plot.")
+    if site_order is None:
+        sites = order_sites_by_compliance(
+            work,
+            site_col=r_site,
+            result_col=r_res,
+            value_col=r_val,
+            criteria_col=r_lim,
+            filter_col=filter_col,
+            count_statuses=count_statuses,
+            flow_limited=flow_limited,
+            config=cfg,
+        )
+    else:
+        sites = [str(s_) for s_ in site_order]
+    work[r_site] = work[r_site].astype(str)
+    work = work[work[r_site].isin(sites)]
+    if work.empty:
+        raise ValueError("result_limit_lollipop: none of the sites in site_order are in the data.")
+    crits = sorted(work[label_col].astype(str).unique(), key=lambda v: resolve_label(v, cfg))
+    pass_c, fail_c = _pass_fail_colors(cfg)
+    grey = cfg.palettes.get("state_bands", {}).get("Insufficient data", cfg.theme.spine_color)
+    t = cfg.theme
+    head = 1.5
+    height = head + 0.4 + 0.2 * len(sites)
+    size = figsize or (REPORT_FIGURE_WIDTH_IN, height)
+    wrap_at = {1: 60, 2: 30, 3: 20}.get(len(crits), 16)
+    seen = {"hollow": False, "grey": False, "flow": False}
+    with mpl_theme(cfg):
+        fig, axes = plt.subplots(1, len(crits), figsize=size, sharey=True, squeeze=False)
+        for ax, cr in zip(axes[0], crits, strict=True):
+            d = work[work[label_col].astype(str) == cr].drop_duplicates(r_site).set_index(r_site)
+            vals = pd.to_numeric(d[r_val], errors="coerce")
+            lims = pd.to_numeric(d[r_lim], errors="coerce")
+            log = _value_axis(ax, pd.concat([vals, lims]))
+            for i, site in enumerate(sites):
+                if i % 2 == 0:
+                    ax.axhspan(i - 0.5, i + 0.5, color=t.grid_color, alpha=0.35, zorder=0, lw=0)
+                if site not in d.index or pd.isna(vals.get(site)):
+                    continue
+                v, lim = vals[site], lims.get(site)
+                status = str(d.loc[site, "_status"])
+                ok = _to_pass_bool(d.loc[site, r_res])
+                is_counted = status in counted
+                colour = grey if not is_counted else pass_c if ok is True else fail_c
+                if pd.notna(lim):
+                    ax.plot([lim, v], [i, i], color=colour, lw=1.5, zorder=2, solid_capstyle="butt")
+                    ax.plot([lim, lim], [i - 0.36, i + 0.36], color=t.text_color, lw=1.3, zorder=3)
+                filled = status == "Final"
+                poor_flow = (
+                    _to_pass_bool(d.loc[site, r_flow]) is False
+                    if r_flow and r_flow in d.columns
+                    else False
+                )
+                seen["hollow"] |= is_counted and not filled
+                seen["grey"] |= not is_counted
+                seen["flow"] |= poor_flow
+                ax.scatter(
+                    v,
+                    i,
+                    s=24 if poor_flow else 26,
+                    marker="s" if poor_flow else "o",
+                    color=colour if filled else t.background_color,
+                    edgecolor=colour,
+                    linewidth=1.3,
+                    zorder=4,
+                )
+            first = d.iloc[0]
+            ineq = str(first.get(r_ineq, "")).strip() if r_ineq else ""
+            rule = (
+                "met if below limit" if ineq == "<" else "met if at / above limit" if ineq else ""
+            )
+            stat = str(first.get(r_type, "")).strip() if r_type else ""
+            stat = "" if stat.lower() == "nan" else stat
+            note = " · ".join(x for x in (stat, rule, "log scale" if log else "") if x)
+            ax.set_title(
+                f"{textwrap.fill(resolve_label(cr, cfg), wrap_at)}\n"
+                f"{textwrap.fill(note, wrap_at + 6)}",
+                fontsize=t.caption_size,
+                color=t.text_color,
+                loc="left",
+                pad=4,
+                linespacing=1.15,
+            )
+            ax.tick_params(axis="x", labelsize=t.caption_size - 1)
+            ax.tick_params(axis="y", length=0)
+            for side in ("top", "right", "left"):
+                ax.spines[side].set_visible(False)
+            ax.spines["bottom"].set_color(t.spine_color)
+            ax.grid(False)
+            ax.grid(axis="x", color=t.grid_color, lw=0.6)
+            ax.set_axisbelow(True)
+        axes[0][0].set_yticks(
+            range(len(sites)), [resolve_label(s_, cfg) for s_ in sites], fontsize=t.caption_size
+        )
+        axes[0][0].set_ylim(len(sites) - 0.5, -0.5)
+        longest = max((len(resolve_label(s_, cfg)) for s_ in sites), default=10)
+        fig.subplots_adjust(
+            left=min(0.42, 0.04 + longest * 0.0105),
+            right=0.98,
+            wspace=0.12,
+            top=1 - head / size[1],
+            bottom=0.3 / size[1],
+        )
+        left_out = sorted(set(work.loc[~work["_status"].isin(counted), "_status"].astype(str)))
+        hollow = sorted(set(work.loc[work["_status"].isin(counted), "_status"]) - {"Final"})
+        handles = [
+            Line2D([0], [0], marker="o", ls="-", color=pass_c, label="Met"),
+            Line2D([0], [0], marker="o", ls="-", color=fail_c, label="Not met"),
+        ]
+        if seen["hollow"]:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="o",
+                    ls="",
+                    markerfacecolor=t.background_color,
+                    markeredgecolor=t.text_color,
+                    label=f"hollow: {' / '.join(hollow)} (counted)",
+                )
+            )
+        if seen["grey"]:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="o",
+                    ls="",
+                    markerfacecolor=t.background_color,
+                    markeredgecolor=grey,
+                    label=f"grey: {' / '.join(left_out)} (not counted)",
+                )
+            )
+        if seen["flow"]:
+            handles.append(
+                Line2D(
+                    [0],
+                    [0],
+                    marker="s",
+                    ls="",
+                    markerfacecolor=t.text_color,
+                    markeredgecolor=t.text_color,
+                    label="square: insufficient flow data",
+                )
+            )
+        handles.append(
+            Line2D(
+                [0],
+                [0],
+                marker="|",
+                ls="",
+                color=t.text_color,
+                markersize=9,
+                markeredgewidth=1.5,
+                label="Limit",
+            )
+        )
+        figure_header(
+            fig,
+            "Results against their limits" if title is None else title,
+            handles,
+            ncol=4,
+            legend_size=t.caption_size,
+            config=cfg,
+        )
+    return fig, axes
 
 
 def discharge_pair_dots(

@@ -31,6 +31,7 @@ from stplot.plots.criteria import (
     discharge_effect_chart,
     discharge_pair_dots,
     discharge_pair_matrix,
+    result_limit_lollipop,
 )
 from stplot.plots.domains import (
     discharge_impact_card,
@@ -197,4 +198,5 @@ __all__ = [
     "upstream_downstream_timeseries",
     "waffle_infographic",
     "water_quality_stripes",
+    "result_limit_lollipop",
 ]
