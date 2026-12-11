@@ -416,7 +416,7 @@ def summarise_met_by_status(
     else:
         group_col = _column_or_key(group_col, df, cfg)
     extra = [by] if isinstance(by, str) else list(by or [])
-    keys = [group_col] + [_column_or_key(k, df, cfg) for k in extra]
+    keys = list(dict.fromkeys([group_col] + [_column_or_key(k, df, cfg) for k in extra]))
     validate_columns(df, [*keys, r_res], context="summarise_met_by_status")
     work = _with_status(
         df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited

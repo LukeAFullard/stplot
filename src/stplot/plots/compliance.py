@@ -1209,7 +1209,7 @@ def criteria_met_bars(
                 ax.text(
                     101.5,
                     y,
-                    f"{prefix}{row['pct_met']:.0f}% of {int(n)}{note}",
+                    f"{prefix}{100 * row['n_met'] / n:.0f}% of {int(n)}{note}",
                     color=colors["text"],
                     **text_kw,
                 )

@@ -26,6 +26,7 @@ from stplot.transform.ordering import ordered_levels
 from stplot.transform.status import (
     STATUS_EXCLUDED,
     STATUS_INSUFFICIENT,
+    STATUS_INTERIM,
     flow_limited_mask,
     result_status,
     site_type_filter,
@@ -492,6 +493,17 @@ def discharge_effect_chart(
             Line2D([0], [0], color=cfg.theme.text_color, lw=2, label="Consent limit"),
         ]
         if (~work["_counted"]).any():
+            # Name only the statuses actually left out (Interim may be counted).
+            left_out = set(work.loc[~work["_counted"], "_status"].astype(str))
+            why = [
+                w
+                for st_, w in (
+                    (STATUS_INTERIM, "Interim"),
+                    (STATUS_INSUFFICIENT, "insufficient data"),
+                )
+                if st_ in left_out
+            ]
+            why += sorted(left_out - {STATUS_INTERIM, STATUS_INSUFFICIENT})
             handles.append(
                 plt.Rectangle(
                     (0, 0),
@@ -500,7 +512,7 @@ def discharge_effect_chart(
                     facecolor="white",
                     edgecolor=cfg.theme.caption_color,
                     hatch="///",
-                    label="Not counted (Interim / insufficient data)",
+                    label=f"Not counted ({' / '.join(why)})",
                 )
             )
         fig.legend(

@@ -287,7 +287,7 @@ def site_compliance_map_plotly(
         if row["n_counted"] > 0:
             txt += (
                 f"<br>{lbl}: {int(row['n_met'])} of {int(row['n_counted'])} criteria met "
-                f"({row['pct_met']:.0f}%)"
+                f"({100 * row['n_met'] / row['n_counted']:.0f}%)"
             )
         if row["n_flow_limited"] > 0:
             txt += f"<br>Insufficient flow data: {int(row['n_flow_limited'])} counted result(s)"

@@ -620,6 +620,9 @@ def compress_docx_images(doc: Any, colours: int = 192, *, max_error: float = 1.5
         if image.mode == "P":
             continue
         has_alpha = image.mode in ("RGBA", "LA") or "transparency" in image.info
+        if has_alpha and image.mode in ("RGBA", "LA"):
+            # matplotlib saves RGBA even when every pixel is opaque: treat those as RGB
+            has_alpha = image.getchannel("A").getextrema()[0] < 255
         if has_alpha:
             quantized = image.convert("RGBA").quantize(
                 colors=colours, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE

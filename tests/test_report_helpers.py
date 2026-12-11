@@ -86,6 +86,14 @@ def test_met_by_status_group_keys(bundle, cfg) -> None:
         summarise_met_by_status(df, group_col="Nope", config=cfg)
 
 
+def test_met_by_status_repeated_group_column(now, cfg) -> None:
+    """The group column given again in ``by`` is grouped on once."""
+    lab = cfg.columns["attribute_label"]
+    once = summarise_met_by_status(now, config=cfg)
+    twice = summarise_met_by_status(now, group_col=lab, by=[lab], config=cfg)
+    pd.testing.assert_frame_equal(once, twice)
+
+
 def test_tint_color() -> None:
     assert tint_color("#000000", 0.0) == "#000000"
     assert tint_color("#000000", 1.0) == "#ffffff"
@@ -110,6 +118,18 @@ def test_criteria_met_bars(now, cfg, tmp_path) -> None:
     fig, ax = stp.plots.criteria_met_bars(now, config=cfg)
     assert _legend_texts(ax) == ["Met", "Not met"]
     plt.close(fig)
+
+
+def test_criteria_met_bars_percent_not_rounded_twice(now, cfg) -> None:
+    """19 of 55 met is 34.55%: the label must say 35%, not 34% (34.55 -> 34.5 -> 34)."""
+    c = cfg.columns
+    row = now[now[c["filter_ok"]].astype(str) == "Final"].iloc[[0]]
+    data = pd.concat([row] * 55, ignore_index=True)
+    data[c["state_band"]] = [True] * 19 + [False] * 36
+    fig, ax = stp.plots.criteria_met_bars(data, config=cfg)
+    labels = [t.get_text() for t in ax.texts]
+    plt.close(fig)
+    assert any(t.startswith("35% of 55") for t in labels), labels
 
 
 def test_criteria_met_bars_options(now, cfg) -> None:
@@ -316,9 +336,58 @@ def test_discharge_effect_chart_detail(bundle, cfg, tmp_path) -> None:
         stp.plots.discharge_effect_chart(d, criteria=["Nope"], config=cfg)
 
 
+def test_discharge_effect_chart_not_counted_legend(bundle, cfg) -> None:
+    """The hatched-bar legend names only the statuses left out of the count."""
+    d = bundle["discharge_df"]
+    d = d[d["Period"] == d["Period"].max()].copy()
+    status_col = cfg.columns["filter_ok"]
+    d[status_col] = ["Interim", "Insufficient"] * (len(d) // 2) + ["Final"] * (len(d) % 2)
+
+    def hatched_label(**kw) -> str:
+        fig, _ = stp.plots.discharge_effect_chart(d, config=cfg, **kw)
+        labels = [t.get_text() for leg in fig.legends for t in leg.get_texts()]
+        plt.close(fig)
+        return next(lab for lab in labels if lab.startswith("Not counted"))
+
+    assert hatched_label() == "Not counted (Interim / insufficient data)"
+    both = hatched_label(count_statuses=["Final", "Interim"])
+    assert both == "Not counted (insufficient data)"
+
+
 def test_dot_matrix_merges_whitespace_variants(now, cfg) -> None:
     fig, ax = stp.plots.compliance_dot_matrix(now, config=cfg)
     cols = [t.get_text() for t in ax.get_xticklabels()]
     assert len(cols) == len(set(cols))
     assert sum("Ammoniacal" in c for c in cols) == 1
     plt.close(fig)
+
+
+def test_compress_docx_images_opaque_rgba_chart(tmp_path) -> None:
+    """matplotlib saves charts as RGBA with every pixel opaque: they must still shrink."""
+    import docx
+    from docx.shared import Mm
+
+    fig, ax = plt.subplots(figsize=(6, 4))
+    for i in range(12):
+        ax.plot(np.arange(50), np.sin(np.arange(50) / (i + 2)) + i, lw=1.5)
+    ax.set_title("Antialiased lines and text")
+    png = tmp_path / "chart.png"
+    fig.savefig(png, dpi=150, facecolor="white")
+    plt.close(fig)
+    from PIL import Image
+
+    assert Image.open(png).mode == "RGBA"
+    doc = docx.Document()
+    doc.add_picture(str(png), width=Mm(120))
+    path = tmp_path / "chart.docx"
+    doc.save(str(path))
+    assert stp.reporting.compress_docx_images(path) > 0
+    parts = docx.Document(str(path)).part.package.parts
+    (part,) = [p for p in parts if p.partname.endswith(".png") and "media" in p.partname]
+    import io
+
+    stored = Image.open(io.BytesIO(part.blob))
+    assert stored.mode == "P"
+    before = np.asarray(Image.open(png).convert("RGB"), dtype=np.int16)
+    after = np.asarray(stored.convert("RGB"), dtype=np.int16)
+    assert np.abs(before - after).mean() < 0.5  # opaque: the RGB path (octree gives ~1.1)
