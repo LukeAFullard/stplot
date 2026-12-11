@@ -457,11 +457,11 @@ def _missing_data_reason(spec: Any, plot_df: pd.DataFrame, cfg: stp.Config) -> s
         per_c = cfg.columns.get("period")
         if per_c in cols and plot_df[per_c].nunique() > 1:
             return f"`{spec.name}` shows one period: pick a period above."
-    if spec.name == "criteria_ratio_plot":
+    if spec.name in ("criteria_ratio_plot", "result_limit_lollipop"):
         need = [cfg.columns.get(k) for k in ("state_value", "criteria_value", "attribute")]
         if not all(c in cols for c in need):
             return (
-                "`criteria_ratio_plot` needs each result's statistic and its own limit "
+                f"`{spec.name}` needs each result's statistic and its own limit "
                 f"(columns {need[0]!r} / {need[1]!r}, config keys `state_value` / "
                 "`criteria_value`), e.g. One Plan TestStat / CriteriaValue."
             )

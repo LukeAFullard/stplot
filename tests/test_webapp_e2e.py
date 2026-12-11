@@ -47,6 +47,8 @@ EXPECTED_REFUSALS = {
     ("npsfm", "pass_fail_donuts"),
     ("npsfm", "compliance_period_dots"),
     ("npsfm", "criteria_met_bars"),
+    ("npsfm", "criteria_met_donuts"),
+    ("npsfm", "result_limit_lollipop"),
 }
 
 

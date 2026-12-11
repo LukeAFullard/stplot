@@ -979,6 +979,37 @@ PLOT_SPECS: dict[str, PlotSpec] = {
         ),
         extra_params={"interim_shade": True},
     ),
+    "criteria_met_donuts": PlotSpec(
+        name="criteria_met_donuts",
+        label="Criteria Met Donuts (by Group)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "One donut per group (water body by default) plus an All results donut: the"
+            " share of counted results meeting their criteria, Interim in a lighter shade."
+        ),
+        col_params=(
+            ColumnParam("group_col", "site_type", "Group column"),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+        extra_params={"interim_shade": True, "ncols": 3},
+    ),
+    "result_limit_lollipop": PlotSpec(
+        name="result_limit_lollipop",
+        label="Result vs Limit by Site (Lollipop)",
+        category="State & Compliance",
+        backend="matplotlib",
+        description=(
+            "Each site's statistic against its own limit, one panel per criterion, best"
+            " sites first; hollow markers are Interim, grey are not counted."
+        ),
+        col_params=(
+            ColumnParam("site_col", "site_id", "Site column", optional=False),
+            ColumnParam("value_col", "state_value", "Statistic column", optional=False),
+            ColumnParam("limit_col", "criteria_value", "Limit column", optional=False),
+            ColumnParam("result_col", "state_band", "Pass/fail column", optional=False),
+        ),
+    ),
     "longitudinal_profile_plot": PlotSpec(
         name="longitudinal_profile_plot",
         label="Longitudinal Profile (Upstream → Downstream)",
@@ -1263,6 +1294,7 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "apply_document_styles": "Applied automatically to the Word report templates.",
         "fit_figures_to_page": "Applied by the report builders (config.document).",
         "compress_docx_images": "Applied by the report builders (config.document).",
+        "one_plan_data_rules": "Written by build_one_plan_report (section 1.7).",
     },
 }
 
@@ -1280,6 +1312,8 @@ RECOMMENDED: dict[str, list[str]] = {
         "pass_fail_bar",
         "compliance_period_dots",
         "criteria_met_bars",
+        "criteria_met_donuts",
+        "result_limit_lollipop",
         "site_compliance_map_plotly",
         "discharge_effect_chart",
         "discharge_pair_matrix",

@@ -100,6 +100,7 @@ Self-contained examples for every plot, map, infographic, summary table, QA help
 | 68 | Above vs Below Discharge Pairs | `stplot.plots.discharge_pair_matrix` / `discharge_effect_chart` | `matplotlib` | [68_discharge_charts](68_discharge_charts/README.md) |
 | 70 | Range of Results at Each Site (Summary Stats) | `stplot.plots.summary_stats_range_plot` | `matplotlib` | [70_summary_stats_range_plot](70_summary_stats_range_plot/README.md) |
 | 73 | Above vs Below Discharges Against the Limit | `stplot.plots.discharge_pair_dots` | `matplotlib` | [73_discharge_pair_dots](73_discharge_pair_dots/README.md) |
+| 75 | One Plan Report Charts (Donuts, Result vs Limit) and Data Rules | `stplot.plots.criteria_met_donuts` / `result_limit_lollipop`, `stplot.reporting.one_plan_data_rules` | `matplotlib` | [75_report_charts](75_report_charts/README.md) |
 
 ---
 
