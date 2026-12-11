@@ -604,7 +604,28 @@ def criteria_failure_ranking(
         else:
             fig = ax.figure
         y = np.arange(n)
-        if measure == "count":
+        # Counted Interim failures (Interim counted): the lighter part of each bar.
+        counted_i = (table["n_interim_counted"] - table["n_interim_met"]).to_numpy(float)
+        if measure == "count" and counted_i.any():
+            final_v = table["n_failed"].to_numpy(float) - counted_i
+            fail_light = tint_color(colors["fail"], INTERIM_TINT)
+            ax.barh(y, final_v, height=0.66, color=colors["fail"], label="Not met (Final)")
+            ax.barh(
+                y, counted_i, left=final_v, height=0.66, color=fail_light, label="Not met (Interim)"
+            )
+            for i, row in table.iterrows():
+                k = int(counted_i[i])
+                ax.text(
+                    row["n_failed"],
+                    i,
+                    f" {int(row['n_failed'])} of {int(row['n_counted'])}"
+                    + (f" ({k} interim)" if k else ""),
+                    va="center",
+                    fontsize=cfg.theme.caption_size,
+                    color=colors["text"],
+                )
+            xlabel = "Results not meeting the criterion (one per site)"
+        elif measure == "count":
             final_v = table["n_failed"].to_numpy(float)
             interim_v = table["n_interim_failed"].to_numpy(float)
             show_interim = bool(interim_v.any())
@@ -628,7 +649,7 @@ def criteria_failure_ranking(
                     fontsize=cfg.theme.caption_size,
                     color=colors["text"],
                 )
-            xlabel = "Sites not meeting the criterion"
+            xlabel = "Results not meeting the criterion (one per site)"
         else:
             final_v = table["pct_failed"].fillna(0).to_numpy(float)
             ax.barh(y, final_v, height=0.6, color=colors["fail"], label=f"{lbl}: % not met")
@@ -684,7 +705,11 @@ def _criteria_failure_ranking_split(
             config=cfg,
             **cols,
         )
-        tables.append(t.set_index("Label")[["n_failed", "n_counted", "n_interim_failed"]])
+        tables.append(
+            t.set_index("Label")[
+                ["n_failed", "n_counted", "n_interim_failed", "n_interim_counted", "n_interim_met"]
+            ]
+        )
     labels = list(dict.fromkeys(lab for t in tables for lab in t.index))
     tables = [t.reindex(labels, fill_value=0) for t in tables]
     failed = sum(t["n_failed"] for t in tables)
@@ -704,6 +729,9 @@ def _criteria_failure_ranking_split(
     order = rank.index[::-1].tolist()
     lbl = counted_label(count_statuses, cfg)
     colors = _colors(cfg)
+    # Without a group palette: every group in the fail colours, Interim lighter, and the
+    # group named in each bar's label ("SoE: 12 of 40").
+    shaded = palette is None
     pal = dict(palette) if palette is not None else dict(cfg.palettes.get(split_by, {}))
     # Groups without a palette colour share the fail colour, so all of them are hatched.
     hatches = category_hatches(len(levels) + 1)[1:]
@@ -722,6 +750,7 @@ def _criteria_failure_ranking_split(
         else:
             fig = ax.figure
         y = np.arange(n)
+        labelled: set[str] = set()
         pos = np.full((len(levels), n), np.nan)
         for i, groups_here in enumerate(present):
             for r, j in enumerate(groups_here):
@@ -739,25 +768,59 @@ def _criteria_failure_ranking_split(
                     .fillna(0)
                     .to_numpy(float)
                 )
-            color = pal.get(level) or pal.get(resolve_label(level, cfg)) or colors["fail"]
-            ax.barh(
-                pos[j][has],
-                vals[has],
-                height=slot * 0.9,
-                color=color,
-                hatch=None if color != colors["fail"] else hatches[j],
-                edgecolor=cfg.theme.background_color,
-                linewidth=0.6,
-                label=resolve_label(level, cfg),
-            )
+            counted_i = (t["n_interim_counted"] - t["n_interim_met"]).to_numpy(float)
+            if shaded:
+                n_f = t["n_failed"].to_numpy(float)
+                share = np.divide(counted_i, n_f, out=np.zeros(len(vals)), where=n_f > 0)
+                interim_w = vals * share  # the Interim part of the bar (count or %)
+                for part, left, colour, name in (
+                    (vals - interim_w, None, colors["fail"], "Not met (Final)"),
+                    (
+                        interim_w,
+                        vals - interim_w,
+                        tint_color(colors["fail"], INTERIM_TINT),
+                        "Not met (Interim)",
+                    ),
+                ):
+                    show = name not in labelled and bool(part[has].any())
+                    ax.barh(
+                        pos[j][has],
+                        part[has],
+                        left=None if left is None else left[has],
+                        height=slot * 0.84,
+                        color=colour,
+                        label=name if show else None,
+                    )
+                    if show:
+                        labelled.add(name)
+            else:
+                color = pal.get(level) or pal.get(resolve_label(level, cfg)) or colors["fail"]
+                ax.barh(
+                    pos[j][has],
+                    vals[has],
+                    height=slot * 0.9,
+                    color=color,
+                    hatch=None if color != colors["fail"] else hatches[j],
+                    edgecolor=cfg.theme.background_color,
+                    linewidth=0.6,
+                    label=resolve_label(level, cfg),
+                )
+            prefix = f"{resolve_label(level, cfg)}: " if shaded else ""
             for i, (v, row) in enumerate(zip(vals, t.itertuples(), strict=True)):
                 if not has[i]:
                     continue
-                extra = f" (+{int(row.n_interim_failed)} interim)" if row.n_interim_failed else ""
+                k = int(counted_i[i])
+                extra = (
+                    f" ({k} interim)"
+                    if k
+                    else f" (+{int(row.n_interim_failed)} interim)"
+                    if row.n_interim_failed
+                    else ""
+                )
                 text = (
-                    f" {int(row.n_failed)} of {int(row.n_counted)}{extra}"
+                    f" {prefix}{int(row.n_failed)} of {int(row.n_counted)}{extra}"
                     if measure == "count"
-                    else f" {v:.0f}% of {int(row.n_counted)}{extra}"
+                    else f" {prefix}{v:.0f}% of {int(row.n_counted)}{extra}"
                 )
                 ax.text(
                     v,
@@ -771,10 +834,10 @@ def _criteria_failure_ranking_split(
             ax.set_xlim(0, 115)
             xlabel = f"% of {lbl} results not meeting the criterion"
         else:
-            xlabel = f"Sites not meeting the criterion ({lbl} results)"
+            xlabel = "Results not meeting the criterion (one per site)"
         ax.set_yticks(y)
         ax.set_yticklabels([resolve_label(str(v), cfg) for v in order])
-        ax.margins(x=0.18)
+        ax.margins(x=0.3 if shaded else 0.18)  # room for "Impact: 12 of 27 (3 interim)"
         handles, names = ax.get_legend_handles_labels()
         if measure == "count":
             from matplotlib.ticker import MaxNLocator

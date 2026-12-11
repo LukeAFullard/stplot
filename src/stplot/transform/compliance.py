@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from stplot.config import Config, ensure_config, resolve_column
+from stplot.config import Config, ensure_config, resolve_column, resolve_label
 from stplot.transform.columns import validate_columns
 from stplot.transform.filters import _to_pass_bool
 from stplot.transform.status import (
@@ -313,6 +313,17 @@ def summarise_site_compliance(
 
 
 @site_type_filter
+def _merge_label_variants(values: pd.Series, config: Config) -> pd.Series:
+    """Map names that differ only by spacing or spelling (two names with the same display
+    label, e.g. "Phosphorous" / "Phosphorus") onto one of them, so they count as one group.
+    The first name (in sorted order) is kept, so raw codes stay raw codes."""
+    clean = values.map(lambda v: " ".join(str(v).split()))
+    shown = clean.map(lambda v: resolve_label(v, config))
+    first = pd.DataFrame({"raw": clean, "shown": shown}).sort_values("raw", kind="stable")
+    keep = first.drop_duplicates("shown").set_index("shown")["raw"]
+    return shown.map(keep)
+
+
 def summarise_compliance_by_period(
     df: pd.DataFrame,
     *,
@@ -361,7 +372,7 @@ def summarise_compliance_by_period(
         df, r_res, filter_col, cfg, count_statuses=count_statuses, flow_limited=flow_limited
     )
     work = work[work[group_col].notna() & work[r_per].notna()].copy()
-    work[group_col] = work[group_col].map(lambda v: " ".join(str(v).split()))
+    work[group_col] = _merge_label_variants(work[group_col], cfg)
     work[r_per] = work[r_per].astype(str)
     out = _counts(work, [group_col, r_per])
     out = out[out["n_counted"] > 0]

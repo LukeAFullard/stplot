@@ -91,3 +91,24 @@ def test_plot_options(df, cfg) -> None:
         stp.plots.compliance_period_dots(df, periods=["P9"], config=cfg)
     with pytest.raises(ValueError, match="no counted results"):
         stp.plots.compliance_period_dots(df.assign(nOK="Insufficient"), config=cfg)
+
+
+def test_spelling_variants_merge(df, cfg) -> None:
+    # "Phosphorous" and "Phosphorus" show the same label, so they make one row.
+    df = df.assign(
+        Nice_CriteriaName=[
+            "Lake Total Phosphorous",
+            "Lake Total Phosphorus",
+            "Lake Total Phosphorus",
+            "Lake Total Phosphorous",
+            "Nitro",
+            "Nitro",
+        ]
+    )
+    t = summarise_compliance_by_period(df, config=cfg)
+    lake = t[t["Nice_CriteriaName"].str.startswith("Lake")]
+    assert len(lake) == 2 and set(lake["n_counted"]) == {2}
+    fig, ax = stp.plots.compliance_period_dots(df, config=cfg)
+    labels = [t.get_text() for t in ax.get_yticklabels()]
+    assert labels.count("Lake Total Phosphorus") == 1
+    plt.close(fig)

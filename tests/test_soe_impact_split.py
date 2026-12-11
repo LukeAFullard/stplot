@@ -138,30 +138,47 @@ def test_pass_fail_bar_split_bad_column(rivers, cfg) -> None:
 
 # --- criteria_failure_ranking -----------------------------------------------------------
 def test_ranking_split_count_and_percent(df, cfg, tmp_path) -> None:
+    # Default: every group in the fail colours (Interim lighter), the group named in the
+    # bar label ("SoE: 12 of 40").
     fig, ax = stp.plots.criteria_failure_ranking(
         df, split_by="site_status", site_types="River", config=cfg
     )
-    assert _legend(ax) == ["SoE", "Impact"]
-    soe = [
-        p
-        for p in ax.patches
-        if p.get_facecolor()[:3] == matplotlib.colors.to_rgb(cfg.palettes["site_status"]["RepSite"])
-    ]
-    assert soe, "SoE bars use the site_status palette"
+    assert _legend(ax)[0] == "Not met (Final)"
+    assert set(_legend(ax)) <= {"Not met (Final)", "Not met (Interim)"}
+    texts = [t.get_text().strip() for t in ax.texts]
+    assert any(t.startswith("SoE: ") for t in texts)
+    assert any(t.startswith("Impact: ") for t in texts)
     fig.savefig(tmp_path / "rank.png")
     plt.close(fig)
 
     fig, ax = stp.plots.criteria_failure_ranking(
         df, split_by="site_status", measure="percent", config=cfg
     )
-    names = _legend(ax)
-    assert names[:2] == ["SoE", "Impact"] and "Lake" in names
+    texts = [t.get_text().strip() for t in ax.texts]
+    assert any(t.startswith("Lake: ") for t in texts)
     assert "% of" in ax.get_xlabel()
     # Lake-only criteria get one (centred) bar, not empty SoE / Impact slots.
     ticks = [t.get_text() for t in ax.get_yticklabels()]
     i = ticks.index("Lake Clarity")
-    centred = [p for p in ax.patches if abs(p.get_y() + p.get_height() / 2 - i) < 1e-6]
-    assert len(centred) == 1
+    centred = {
+        round(p.get_y() + p.get_height() / 2, 6)
+        for p in ax.patches
+        if abs(p.get_y() + p.get_height() / 2 - i) < 0.45 and p.get_width() > 0
+    }
+    assert centred == {float(i)}
+    plt.close(fig)
+
+
+def test_ranking_interim_shading(df, cfg) -> None:
+    sel = {"count_statuses": ["Final", "Interim"]}
+    t = stp.transform.summarise_criteria_failures(df, config=cfg, **sel)
+    assert (t["n_interim_counted"] - t["n_interim_met"]).sum() > 0, "fixture has Interim fails"
+    fig, ax = stp.plots.criteria_failure_ranking(df, config=cfg, **sel)
+    assert _legend(ax) == ["Not met (Final)", "Not met (Interim)"]
+    assert any("interim)" in t.get_text() for t in ax.texts)
+    plt.close(fig)
+    fig, ax = stp.plots.criteria_failure_ranking(df, split_by="site_status", config=cfg, **sel)
+    assert _legend(ax) == ["Not met (Final)", "Not met (Interim)"]
     plt.close(fig)
 
 
