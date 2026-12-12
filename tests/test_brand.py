@@ -16,10 +16,20 @@ import stplot as stp  # noqa: E402
 from stplot.theme.colors import contrast_ratio  # noqa: E402
 from stplot.theme.mpl import build_mpl_rcparams, font_stack  # noqa: E402
 
+LOGO_URL = "https://www.horizons.govt.nz/images/logo-horizons.svg"
+
 
 @pytest.fixture(scope="module")
 def hz() -> stp.Config:
     return stp.load_config("horizons_one_plan")
+
+
+@pytest.fixture(scope="module")
+def hz_logo(hz) -> stp.Config:
+    """The One Plan preset with a council logo link set (no logo by default)."""
+    import dataclasses
+
+    return dataclasses.replace(hz, document=dataclasses.replace(hz.document, logo_path=LOGO_URL))
 
 
 # --- config -------------------------------------------------------------------------------
@@ -135,9 +145,15 @@ def test_render_default_width_from_config(hz, tmp_path) -> None:
     assert 'descr="Figure 1: Alt text from caption."' in doc.element.body.xml
 
 
-def test_one_plan_template_cover_and_logo(hz, tmp_path) -> None:
+def test_one_plan_template_cover_and_logo(hz, hz_logo, tmp_path) -> None:
     docx = pytest.importorskip("docx")
-    path = stp.reporting.create_one_plan_report_template(tmp_path / "t.docx", config=hz)
+    # No logo by default in the public preset, so no empty band on the cover.
+    assert hz.document.logo_path == ""
+    bare = docx.Document(
+        str(stp.reporting.create_one_plan_report_template(tmp_path / "bare.docx", config=hz))
+    )
+    assert not any('w:fill="243746"' in t._tbl.xml for t in bare.tables)
+    path = stp.reporting.create_one_plan_report_template(tmp_path / "t.docx", config=hz_logo)
     doc = docx.Document(str(path))
     band = doc.tables[0].rows[0].cells[0]  # logo on a Slate band (logo for dark backgrounds)
     assert "{{ cover_logo_fig }}" in band.text and 'w:fill="243746"' in band._tc.xml
@@ -150,11 +166,10 @@ def test_one_plan_template_cover_and_logo(hz, tmp_path) -> None:
     assert len(doc2.tables) == 2 and "{{ cover_logo_fig }}" in [p.text for p in doc2.paragraphs]
 
 
-def test_resolve_asset_path(hz, tmp_path) -> None:
+def test_resolve_asset_path(tmp_path) -> None:
     from stplot.config import loader, resolve_asset_path
 
-    assert hz.document.logo_path.startswith("https://")  # a link, never a stored file
-    fetched = resolve_asset_path(hz.document.logo_path)  # offline stand-in (conftest)
+    fetched = resolve_asset_path(LOGO_URL)  # offline stand-in (conftest)
     assert fetched is not None and fetched.suffix == ".svg"
     own = tmp_path / "logo.png"
     own.write_bytes(b"x")
@@ -193,7 +208,8 @@ def test_download_asset_caches(monkeypatch, tmp_path) -> None:
     assert loader.resolve_asset_path(url) == first and len(calls) == 1
 
 
-def test_logo_in_report_and_html(hz, tmp_path) -> None:
+def test_logo_in_report_and_html(hz_logo, tmp_path) -> None:
+    hz = hz_logo
     docx = pytest.importorskip("docx")
     pytest.importorskip("docxtpl")
     fig, ax = plt.subplots(figsize=(3, 2))

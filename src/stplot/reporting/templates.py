@@ -122,12 +122,12 @@ def _add_cover_page(
     and a metadata table. ``"plain"``: logo, title, purpose, reporting period and author
     on white. Both start with an optional logo (``cover_logo_fig`` in the context, which
     :func:`build_one_plan_report` fills from ``document.logo_path``), on a band of
-    ``document.logo_background`` when that is set.
+    ``document.logo_background`` when both are set (no empty band without a logo).
     """
     from docx.shared import Pt
 
     d = cfg.document
-    if d.logo_background:
+    if d.logo_background and str(d.logo_path or "").strip():
         # Logo on a full-width band (for a logo made for dark backgrounds), with
         # clear space around it.
         band = doc.add_table(rows=1, cols=1)

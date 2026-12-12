@@ -72,21 +72,32 @@ uv add "stplot[all]"
 
 ## Quick Start
 
+This runs as it is: it makes a small results table, then draws and saves a chart.
+
 ```python
+import pandas as pd
+
 import stplot as stp
 
 # Load a built-in preset ("npsfm_lawa" or "horizons_one_plan") or a custom YAML/TOML file
 cfg = stp.load_config("npsfm_lawa")
 
-# 1. Load and preprocess results
-df = stp.io.read_results("data/NPSFM_State_Example.csv")
+# 1. Your pre-computed state results: one row per site and indicator. With your own
+#    file, use df = stp.io.read_results("results.csv") (CSV, Excel or Parquet).
+df = pd.DataFrame({
+    "sID": [f"Site {i}" for i in range(1, 9)],
+    "Freshwater.Management.Unit.FMU": ["Upper"] * 4 + ["Lower"] * 4,
+    "npID": ["NO3"] * 8,
+    "Period": ["2020-2025"] * 8,
+    "NOF_Grade": ["A", "A", "B", "C", "B", "C", "C", "D"],
+})
 df = stp.transform.order_categories(df, config=cfg)
 
-# 2. Generate templated plots (with optional per-call overrides)
+# 2. A templated chart (columns come from the preset; any can be overridden per call)
 fig, ax = stp.plots.state_band_bar(
     df,
     group_col="Freshwater.Management.Unit.FMU",  # overrides config.columns["zone"] if needed
-    title="NPS-FM State by FMU",
+    title="Nitrate state by FMU",
     config=cfg,
 )
 stp.plots.save_figure(fig, "outputs/state_by_fmu.png", config=cfg)
@@ -242,7 +253,7 @@ presets stay neutral.
 |---|---|---|
 | `document.font_family`, `*_size` | Word styles Normal, Title, Subtitle, Heading 1–3, Caption (built-in styles, so the navigation pane, contents and accessibility checker work); left-aligned body, widow / orphan control, headings kept with their text | Calibri; title 42, H1 24, H2 18, H3 14, body 12, caption 9 pt |
 | `document.text_color`, `heading_color`, `caption_color` | Text colours (all ≥ 4.5:1 on white) | Black, Slate `#243746` |
-| `document.cover_style`, `logo_path`, `logo_width_mm`, `logo_background` | `"banner"` or `"plain"` cover; the logo (PNG / JPG / SVG file, or a web link downloaded when the report is built, so it is never stored with stplot) is placed unchanged at the top, on a `logo_background` band if set. SVG logos are embedded as SVG (shown by Word 2016 and later) | Plain; the council website's logo (made for dark backgrounds, so on a Slate band) |
+| `document.cover_style`, `logo_path`, `logo_width_mm`, `logo_background` | `"banner"` or `"plain"` cover; the logo (PNG / JPG / SVG file, or a web link downloaded when the report is built, so it is never stored with stplot) is placed unchanged at the top, on a `logo_background` band if set. SVG logos are embedded as SVG (shown by Word 2016 and later) | Plain; no logo (set `logo_path` to your council's logo file or link; a logo made for dark backgrounds goes on the Slate `logo_background` band) |
 | `document.page_numbers` | Page number in the footer | On |
 | `document.figure_width_mm`, `caption_align` | Width figures are placed at (report figures are resized to it, so their text prints at its set size); caption alignment. Pictures get their caption as alt text | 160 mm, left |
 | `document.max_figure_height_mm`, `compress_images` | Pictures taller than this are shrunk (keeping their shape) to fit the page (0 = no limit); chart images stored with fewer colours for a file about half the size (photos and logos that would change are left alone). Also `max_figure_height_mm=` / `compress_images=` on `render_docx_report` and `build_one_plan_report` | Off |
@@ -390,6 +401,7 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 ```text
 stplot/
 ├── AGENTS.md                 # Guidelines for AI coding agents
+├── LICENSE                   # MIT
 ├── README.md
 ├── pyproject.toml            # Package metadata, optional extras, and tool config
 ├── configs/
@@ -440,3 +452,7 @@ Releases are published to PyPI via GitHub Actions Trusted Publishing (`.github/w
 1. Bump `version` in `pyproject.toml` and `src/stplot/__init__.py`.
 2. Publish a matching GitHub Release (e.g., `v0.2.0`) — or trigger **Actions → Publish to PyPI → Run workflow**.
 3. Approve the `pypi` deployment in GitHub Actions to upload to PyPI.
+
+## Licence
+
+stplot is released under the [MIT License](LICENSE).

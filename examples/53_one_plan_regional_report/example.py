@@ -23,9 +23,8 @@ import sample_data  # noqa: E402
 
 cfg = stp.load_config("horizons_one_plan")
 cfg.export.dpi = 120  # keeps this committed example small; real reports use 300
-# The preset fetches the council logo from its website for the cover. This example is
-# committed to the repository, which must not hold the logo, so it is left out here.
-cfg.document.logo_path = ""
+# No logo by default. Council staff can put theirs on the cover with
+# cfg.document.logo_path = "<file or web link>" (a link is fetched when the report is built).
 
 # 1. The reusable template: headings, [bracketed notes] where text goes, figure and
 #    table slots, and a logo slot on the cover (filled from document.logo_path when the

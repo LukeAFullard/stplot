@@ -1,13 +1,33 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "stplot"
-version = "0.1.13"
+version = "0.1.14"
 description = "Post-processing and templated visualization helpers for environmental state and trends results."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Luke Fullard" }]
 requires-python = ">=3.10"
+keywords = [
+    "water quality", "environmental monitoring", "state and trends", "NPS-FM",
+    "visualisation", "reporting", "matplotlib", "plotly",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Hydrology",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 dependencies = [
     "pandas>=2.0",
     "matplotlib>=3.8",
@@ -44,6 +64,14 @@ dev = [
     "streamlit>=1.46",  # headless end-to-end tests of the web app (tests/test_webapp_e2e.py)
 ]
 
+[project.urls]
+Homepage = "https://github.com/LukeAFullard/stplot"
+"Web app" = "https://lukeafullard.github.io/stplot/"
+Gallery = "https://github.com/LukeAFullard/stplot/blob/main/docs/gallery.md"
+Examples = "https://github.com/LukeAFullard/stplot/blob/main/examples/README.md"
+Changelog = "https://github.com/LukeAFullard/stplot/tree/main/docs/releases"
+Issues = "https://github.com/LukeAFullard/stplot/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/stplot"]
 
@@ -54,6 +82,7 @@ include = [
     "/templates",
     "/tests",
     "/README.md",
+    "/LICENSE",
     "/pyproject.toml",
 ]
 

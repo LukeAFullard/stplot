@@ -1,6 +1,6 @@
 # stplot gallery
 
-Every chart, map and infographic template in stplot 0.1.13, drawn from the
+Every chart, map and infographic template in stplot 0.1.14, drawn from the
 synthetic demo data of the [web app](https://lukeafullard.github.io/stplot/) (`webapp/sample_data.py`).
 Each heading is the function name in `stplot.plots`; see the
 [examples](../examples/README.md) for code, and the [README](../README.md) for the

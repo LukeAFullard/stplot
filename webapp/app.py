@@ -22,7 +22,6 @@ import matplotlib
 import numpy as np
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 import yaml
 
 matplotlib.use("Agg")
@@ -325,6 +324,20 @@ def _load_example(preset: str) -> None:
         st.session_state["boundary_gdf"] = None
 
 
+def _embed_html(html: str, height: int) -> None:
+    """Show a self-contained HTML page (Plotly, folium, styled table) in an iframe.
+
+    ``st.iframe`` replaces the deprecated ``components.html``; older Streamlit builds
+    (e.g. the one bundled with an older stlite) fall back to it.
+    """
+    if hasattr(st, "iframe"):
+        st.iframe(html, height=height)
+    else:
+        import streamlit.components.v1 as components
+
+        components.html(html, height=height, scrolling=True)
+
+
 def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: str) -> None:
     """Render Plotly figure with a 'Capture PNG for Word Report' button using Plotly.toImage."""
     fig_json = fig.to_json()
@@ -381,7 +394,7 @@ def _render_plotly_with_capture(fig: Any, plot_name: str, title: str, caption: s
     </body>
     </html>
     """
-    components.html(html, height=580, scrolling=False)
+    _embed_html(html, height=580)
 
 
 _BOUNDARY_REQUIRED = {
@@ -1117,7 +1130,7 @@ def _render_output(out: dict[str, Any]) -> None:
             st.rerun()
 
     elif out["backend"] == "folium":
-        components.html(out["html"], height=560)
+        _embed_html(out["html"], height=560)
         f1, f2 = st.columns(2)
         _download_button(
             "Download Interactive Map HTML",
@@ -1138,7 +1151,7 @@ def _render_output(out: dict[str, Any]) -> None:
         )
 
     elif out["backend"] == "table":
-        components.html(out["html"], height=420, scrolling=True)
+        _embed_html(out["html"], height=420)
         _download_button(
             "Download HTML Table",
             data=out["html"].encode("utf-8"),
@@ -3759,7 +3772,7 @@ elif step == "5. Summary Tables":
         if t_name == "build_fmu_vs_region_table":
             with st.expander("Styled HTML Preview (`style_summary_table`)"):
                 styled = stp.plots.style_summary_table(t_df, config=cfg)
-                components.html(styled.to_html(), height=320, scrolling=True)
+                _embed_html(styled.to_html(), height=320)
 
         tc1, tc2, tc3 = st.columns(3)
         _download_button(

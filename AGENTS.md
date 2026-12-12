@@ -36,7 +36,7 @@ stplot/
 │       ├── transform/        # Pure DataFrame/GeoDataFrame preprocessing & grouping helpers
 │       ├── theme/            # Central palettes, category orders, and per-backend theme adapters
 │       ├── plots/            # Templated chart & map functions, plus unified export helpers
-│       └── reporting/        # (Planned) Templated Word (.docx) report assembly with figures
+│       └── reporting/        # Templated Word (.docx) report assembly with figures
 ├── tests/                    # Pytest suite with synthetic fixtures
 └── examples/                 # Example configs and runnable scripts/notebooks
 ```

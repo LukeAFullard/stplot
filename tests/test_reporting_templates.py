@@ -295,8 +295,8 @@ def test_one_plan_report_template_end_to_end(tmp_path: Path) -> None:
     cells = [c.text for t in doc.tables for row in t.rows for c in row.cells]
     assert "Table 1: Headline results." in cells and "Inline caption" in cells
     assert "Table 1: Headline results." not in full_text  # not also a paragraph
-    assert len(doc.tables) == 4  # cover logo band + 3 placed tables
-    xml = doc.tables[1]._tbl.xml
+    assert len(doc.tables) == 3  # 3 placed tables (no logo by default, so no cover band)
+    xml = doc.tables[0]._tbl.xml
     assert 'w:fill="444444"' in xml and 'w:fill="CCCCCC"' in xml and "w:tblHeader" in xml
     assert 'w:sz="2"' in xml and 'w:color="444444"' in xml  # 0.25 pt borders
     # Brand text styles, page numbers and figure alt text.
