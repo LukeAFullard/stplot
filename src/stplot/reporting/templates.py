@@ -492,12 +492,15 @@ def create_one_plan_report_template(
 
     Layout:
       - Cover, Contents, **Abstract** (``abstract``), **Executive Summary**
-        (``executive_summary``, ``key_findings``, ``headline_table``).
+        (``executive_summary``, ``key_findings``, ``headline_table``, ``change_table``:
+        the change since the previous period on the same sites and criteria).
       - **1 Methods**: ``methods_network``, ``methods_targets``, ``methods_data``,
         ``methods_sufficiency`` (+ ``data_sufficiency_notes``), ``methods_fmu``,
-        ``methods_limitations``; 1.7 the assumptions and data rules (``data_rules``: a
-        list of ``{"heading": ..., "bullets": [...]}``, see
-        :func:`stplot.reporting.one_plan_data_rules`; left out when empty).
+        ``methods_limitations``; 1.7 the assumptions and data rules: a plain summary
+        (``data_rules_summary``, a list of sentences) when ``data_rules_in_appendix`` is
+        true and the full list (``data_rules``: ``{"heading": ..., "bullets": [...]}``,
+        see :func:`stplot.reporting.one_plan_data_rules`) in Appendix F, else the full
+        list here; left out when both are empty.
       - **2 Data Summary**: ``data_summary_text``; ``network_table``,
         ``sites_by_fmu_table``, ``sites_by_period_table``; ``network_map_fig``,
         ``data_status_fig``.
@@ -516,15 +519,18 @@ def create_one_plan_report_template(
       - **8 Above and Below Discharges**: ``stp_text``; ``stp_matrix_fig``,
         ``stp_summary_table``; ``discharges_text``; ``discharge_card_fig``.
       - **9 Conclusions** (``conclusions``, ``recommendations``), **References**
-        (``references``).
+        (``references``), **Glossary** (``glossary_table``, ``glossary_text``; left out
+        without a table).
       - **Appendices**: A sites (``appendix_sites_table``), B criteria
         (``appendix_criteria_table``), C results (``appendix_results_heading``,
         ``appendix_results_text``; figures by FMU in ``appendix_results_groups``: a list
         of ``{"name": ..., "figs": [...]}``, each FMU on a new page, and / or
         ``appendix_results_table``), D above / below discharge results
         (``appendix_pairs_figs`` / ``appendix_pairs_table``), E discharge consent
-        results (``appendix_discharge_figs`` / ``appendix_discharge_table``), F data
-        checks (``appendix_qa_table``; only when it or ``appendix_qa_text`` is given).
+        results (``appendix_discharge_figs`` / ``appendix_discharge_table``), F every
+        assumption and data rule (with ``data_rules_in_appendix``), G data checks
+        (``appendix_qa_table``; only when it or ``appendix_qa_text`` is given; F when there
+        is no data rules appendix).
         Each FMU chapter in section 7 starts on a new page.
 
     Returns:
@@ -561,6 +567,7 @@ def create_one_plan_report_template(
     doc.add_paragraph(style="List Bullet").add_run("{{ item }}")
     doc.add_paragraph("{%p endfor %}")
     _add_table_slot(doc, "headline_table", "headline_caption", title_row=title_row)
+    _add_table_slot(doc, "change_table", "change_caption", title_row=title_row)
     doc.add_page_break()
 
     # 1 Methods
@@ -607,21 +614,35 @@ def create_one_plan_report_template(
     # 1.7 the assumptions and data rules (stplot.reporting.one_plan_data_rules)
     from docx.shared import Pt
 
-    doc.add_paragraph("{%p if data_rules %}")
-    _add_h2(doc, "1.7 Assumptions and Data Rules")
-    doc.add_paragraph(
-        "{{ data_rules_intro or 'Working list of every assumption and data rule used in this "
-        "assessment.' }}"
+    def _rules_list() -> None:
+        """Every data rule: a bold heading and its bullets (``data_rules``)."""
+        doc.add_paragraph("{%p for rule in data_rules %}")
+        para = doc.add_paragraph()
+        para.add_run("{{ rule.heading }}").bold = True
+        para.paragraph_format.space_before = Pt(6)
+        para.paragraph_format.keep_with_next = True
+        doc.add_paragraph("{%p for item in rule.bullets %}")
+        doc.add_paragraph(style="List Bullet").add_run("{{ item }}")
+        doc.add_paragraph("{%p endfor %}")
+        doc.add_paragraph("{%p endfor %}")
+
+    rules_intro = (
+        "{{ data_rules_intro or 'Every assumption and data rule used in this assessment, so "
+        "the results can be checked or repeated. Quoted names are columns or sheets in the "
+        "source workbooks.' }}"
     )
-    doc.add_paragraph("{%p for rule in data_rules %}")
-    para = doc.add_paragraph()
-    para.add_run("{{ rule.heading }}").bold = True
-    para.paragraph_format.space_before = Pt(6)
-    para.paragraph_format.keep_with_next = True
-    doc.add_paragraph("{%p for item in rule.bullets %}")
+    # A plain summary here and the full list in Appendix F (``data_rules_in_appendix``), or
+    # the full list here.
+    doc.add_paragraph("{%p if data_rules_summary or data_rules %}")
+    _add_h2(doc, "1.7 Assumptions and Data Rules")
+    doc.add_paragraph("{%p if data_rules_in_appendix and data_rules_summary %}")
+    doc.add_paragraph("{%p for item in data_rules_summary %}")
     doc.add_paragraph(style="List Bullet").add_run("{{ item }}")
     doc.add_paragraph("{%p endfor %}")
-    doc.add_paragraph("{%p endfor %}")
+    doc.add_paragraph("{%p else %}")
+    doc.add_paragraph(rules_intro)
+    _rules_list()
+    doc.add_paragraph("{%p endif %}")
     doc.add_paragraph("{%p endif %}")
     doc.add_page_break()
 
@@ -707,6 +728,12 @@ def create_one_plan_report_template(
     _add_text_slot(doc, "recommendations", "Recommendations")
     _add_h1(doc, "References")
     _add_text_slot(doc, "references", "References")
+    doc.add_paragraph("{%p if glossary_table %}")
+    _add_h1(doc, "Glossary")
+    doc.paragraphs[-1].paragraph_format.page_break_before = True
+    _add_text_slot(doc, "glossary_text", "Terms and abbreviations used in this report")
+    _add_table_slot(doc, "glossary_table")
+    doc.add_paragraph("{%p endif %}")
     doc.add_page_break()
 
     # Appendices
@@ -744,9 +771,20 @@ def create_one_plan_report_template(
         _add_text_slot(doc, f"{key}_text", hint)
         _add_table_slot(doc, f"{key}_table")
         _add_fig_list(doc, f"{key}_figs or []")
-    # F: data checks, only when filled in.
+    # F: every assumption and data rule, when 1.7 gives only the summary.
+    doc.add_paragraph("{%p if data_rules_in_appendix and data_rules and data_rules_summary %}")
+    _add_h1(doc, "Appendix F: Assumptions and Data Rules")
+    doc.paragraphs[-1].paragraph_format.page_break_before = True
+    doc.add_paragraph(rules_intro)
+    _rules_list()
+    doc.add_paragraph("{%p endif %}")
+    # G (F without the data rules appendix): data checks, only when filled in.
     doc.add_paragraph("{%p if appendix_qa_table or appendix_qa_text %}")
-    _add_h1(doc, "Appendix F: Data Checks")
+    _add_h1(
+        doc,
+        "Appendix {{ 'G' if data_rules_in_appendix and data_rules and data_rules_summary "
+        "else 'F' }}: Data Checks",
+    )
     doc.paragraphs[-1].paragraph_format.page_break_before = True
     _add_text_slot(doc, "appendix_qa_text", "Data checks and notes")
     _add_table_slot(doc, "appendix_qa_table")

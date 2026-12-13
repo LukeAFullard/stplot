@@ -389,9 +389,11 @@ def one_plan_data_rules(
         time.append("The river 'change by period' chart uses river SoE sites only.")
     if previous_period:
         time.append(
-            f"The FMU summary cards compare {period} with {previous_period} on the same "
-            "sites only (sites with counted results in both periods), so that change is "
-            "like-for-like."
+            f"The change since {previous_period} in the Executive Summary (the key finding and "
+            f"the change table) and on the FMU summary cards compares {period} with "
+            f"{previous_period} on the same results only: each site × criterion with a "
+            "counted result in both periods. Results at sites or for criteria assessed in "
+            "only one of the two periods are left out, so that change is like-for-like."
         )
     time.append(
         "In the 'by period' dot charts each period has its own shape and shade (the latest "

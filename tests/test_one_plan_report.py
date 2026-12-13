@@ -44,7 +44,10 @@ def built(bundle, cfg, tmp_path_factory) -> dict:
         discharge_df=bundle["discharge_df"],
         extra_tables=[{"title": "Extra", "caption": "An extra table.", "df": df.head(3)}],
         abstract="A short abstract.",
-        text={"conclusions": "Water quality is mixed."},
+        text={
+            "conclusions": "Water quality is mixed.",
+            "methods_network": "Sites were chosen by the science team.",
+        },
         data_rules={"Source data": ["One workbook per period."]},
         progress=msgs.append,
         config=cfg,
@@ -140,7 +143,11 @@ def test_default_report_sections(built) -> None:
     groups = [p for p in paras if p.style.name == "Heading 2" and p.text.endswith(" FMU")]
     assert groups and "Figure C1:" in text
     assert "Figure D1:" in text and "Figure E1:" in text
-    assert not any(h.startswith("Appendix F") for h in heads)
+    # 1.7 is a plain summary; the full list of data rules is Appendix F.
+    assert "Appendix F: Assumptions and Data Rules" in heads
+    assert text.index("Which results are counted") > text.index("Appendix F: Assumptions")
+    assert "Appendix F lists every assumption and data rule in full." in text
+    assert not any("Data Checks" in h for h in heads)  # off by default
     # Each FMU chapter (7.x) starts on a new page.
     fmu_heads = [p for p in paras if p.style.name == "Heading 2" and p.text.startswith("7.")]
     assert fmu_heads and all(p.paragraph_format.page_break_before for p in fmu_heads)
@@ -162,6 +169,8 @@ def test_appendix_results_optional(bundle, cfg, tmp_path) -> None:
         appendix_discharge="table",
         appendix_qa=True,
         data_rules=[("My rule", ["One bullet."])],
+        draft_text=False,
+        glossary=False,
         discharge_df=bundle["discharge_df"],
         max_sites_per_figure=2,
         html=False,
@@ -179,8 +188,13 @@ def test_appendix_results_optional(bundle, cfg, tmp_path) -> None:
     doc = docx.Document(str(res["docx"]))
     heads = [p.text for p in doc.paragraphs if p.style.name.startswith("Heading")]
     text = "\n".join(p.text for p in doc.paragraphs)
-    assert "Appendix C: Results by Site" in heads and "Appendix F: Data Checks" in heads
+    assert "Appendix C: Results by Site" in heads and "Appendix G: Data Checks" in heads
+    assert "Appendix F: Assumptions and Data Rules" in heads
     assert "My rule" in text and "One bullet." in text and "Figure C1" not in text
+    # draft_text=False / glossary=False: placeholders stay, nothing highlighted.
+    assert "[Monitoring sites: rivers" in text and "Glossary" not in heads
+    assert not any(r.font.highlight_color for p in doc.paragraphs for r in p.runs)
+    assert "glossary" not in res["tables"]
     with pytest.raises(ValueError, match="appendix_pairs"):
         stp.reporting.build_one_plan_report(
             bundle["state_df"], tmp_path / "x", appendix_pairs="maybe", config=cfg
@@ -195,6 +209,7 @@ def test_site_types_and_period(bundle, cfg, tmp_path) -> None:
         tmp_path,
         site_types="River",
         period="2015-2020",
+        data_rules_appendix=False,
         html=False,
         figures_zip=False,
         config=cfg,
@@ -203,6 +218,19 @@ def test_site_types_and_period(bundle, cfg, tmp_path) -> None:
     assert "lakes.png" not in figs and "coastal.png" not in figs and "rivers.png" in figs
     assert res["html"] is None and res["zip"] is None
     assert "(2015-2020)" in res["key_findings"][0]
+    # No earlier period: no like-for-like change table or finding.
+    assert "change" not in res["tables"]
+    assert not any("like for like" in f for f in res["key_findings"])
+    # data_rules_appendix=False: the full list of data rules stays in 1.7.
+    import docx
+
+    doc = docx.Document(str(res["docx"]))
+    heads = [p.text for p in doc.paragraphs if p.style.name.startswith("Heading")]
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert not any(h.startswith("Appendix F") for h in heads)
+    assert text.index("1.7 Assumptions") < text.index("Which results are counted")
+    assert text.index("Which results are counted") < text.index("2. Data Summary")
+    assert "Domains covered: Rivers (SoE and impact sites)\n" in text + "\n"
     with pytest.raises(ValueError, match="no results for period"):
         stp.reporting.build_one_plan_report(
             bundle["state_df"], tmp_path / "x", period="1999", config=cfg
@@ -269,6 +297,8 @@ def test_flow_rule_is_a_separate_sentence(bundle, cfg, tmp_path) -> None:
     text = "\n".join(p.text for p in doc.paragraphs)
     text += "\n".join(c.text for t in doc.tables for r in t.rows for c in r.cells)
     assert "; Final results with an insufficient flow record" not in text
+    gl = res["tables"]["glossary"].set_index("Term")["Meaning"]
+    assert "Final result with insufficient flow data" in gl["Interim"]
 
 
 def test_fmu_ranking_is_optional(bundle, cfg, tmp_path) -> None:
@@ -281,3 +311,90 @@ def test_fmu_ranking_is_optional(bundle, cfg, tmp_path) -> None:
         bundle["state_df"], tmp_path / "b", fmu_ranking=True, **common
     )
     assert all("ranking_fig" in e for e in res["fmus"])
+
+
+def test_like_for_like_change(built, bundle, cfg) -> None:
+    import docx
+
+    t = built["tables"]
+    # The headline table is the reporting period only; the change is its own table.
+    assert not any(str(c).startswith("% met 2015") for c in t["headline"].columns)
+    assert "Change" not in t["headline"].columns
+    ch = t["change"]
+    assert list(ch.columns) == [
+        "Water body",
+        "Sites",
+        "Results compared",
+        "% met 2015-2020",
+        "% met 2020-2025",
+        "Change",
+    ]
+    assert ch["Water body"].iloc[-1] == "All sites"
+    # Same numbers as summarise_compliance_change on the same results (consistent=True).
+    df = stp.transform.disambiguate_labels(bundle["state_df"], config=cfg)
+    whole = stp.transform.summarise_compliance_change(
+        df, period="2020-2025", previous_period="2015-2020", group_col="", config=cfg
+    ).iloc[0]
+    last = ch.iloc[-1]
+    assert last["Results compared"] == whole["n_results"]
+    assert last["% met 2020-2025"] == f"{round(whole['pct_met'])}%"
+    finding = built["key_findings"][1]
+    assert finding.startswith(f"Compared like for like (the same {int(whole['n_results'])} ")
+    doc = docx.Document(str(built["docx"]))
+    text = "\n".join(p.text for p in doc.paragraphs)
+    cells = [c.text for tb in doc.tables for r in tb.rows for c in r.cells]
+    assert any(
+        c.startswith("Table 2: Change in One Plan criteria met since 2015-2020") for c in cells
+    )
+    # By-period charts say their sites differ and point to the change table.
+    assert "all sites monitored in each period" not in text
+    assert "not a like-for-like comparison; Table 2 compares the same sites" in text
+
+
+def test_drafted_text_is_highlighted(built) -> None:
+    import docx
+
+    doc = docx.Document(str(built["docx"]))
+    marked = [p.text for p in doc.paragraphs if any(r.font.highlight_color for r in p.runs)]
+    starts = (
+        "1 estuary site was assessed",
+        "Across the region, ",
+        "Of the ",
+        "River results are reported by Freshwater Management Unit",
+        "All 20 monitoring sites in the data",
+    )
+    for start in starts:
+        assert any(m.startswith(start) for m in marked), start
+    assert any("[Add: data sources, sampling and laboratory methods.]" in m for m in marked)
+    # Text given replaces the draft and is not highlighted.
+    text = "\n".join(p.text for p in doc.paragraphs)
+    assert "Sites were chosen by the science team." in text
+    assert not any(m.startswith("This report assesses") for m in marked)
+    assert "Sites were chosen by the science team." not in marked
+    # FMU sections: SoE / impact paragraphs drafted from the data.
+    entry = next(e for e in built["fmus"] if e.get("impact_figs"))
+    assert entry["soe_text"].endswith("met their criteria in 2020-2025.") or (
+        "most often not met here" in entry["soe_text"]
+    )
+    assert entry["soe_text"] in marked and entry["commentary"] in marked
+    # Author-only sections stay placeholders.
+    assert "[Executive summary]" in text and "[Limitations of the assessment]" in text
+
+
+def test_glossary_and_cover(built) -> None:
+    import docx
+
+    gl = built["tables"]["glossary"]
+    terms = set(gl["Term"])
+    assert {"One Plan", "FMU", "SoE site", "Final", "Interim", "E. coli", "MCI"} <= terms
+    assert "QMCI" not in terms  # not in the demo's criteria
+    doc = docx.Document(str(built["docx"]))
+    paras = doc.paragraphs
+    heads = [p.text for p in paras if p.style.name.startswith("Heading")]
+    assert heads.index("Glossary") > heads.index("References")
+    assert heads.index("Glossary") < heads.index("Appendix A: Monitoring Sites")
+    text = "\n".join(p.text for p in paras)
+    assert (
+        "Domains covered: Rivers (SoE and impact sites), lakes, estuaries and coastal and "
+        "beach sites" in text
+    )

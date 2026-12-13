@@ -4,12 +4,15 @@ Writes the reusable [horizons_one_plan_report_template.docx](../../templates/hor
 and builds a complete report from the synthetic One Plan demo data with
 `stplot.reporting.build_one_plan_report`.
 
-The report follows the One Plan layout: abstract and executive summary (key findings and a
-headline table), methods, data summary, regional results, lakes, estuaries and coastal
-sites (region-wide), rivers by FMU with SoE and impact sub-sections, sites above and below
-discharges, conclusions, and appendices A–F (sites, criteria, results by site, paired
-above / below results, discharge results, data checks). Text you don't supply stays as a
-bracketed note of what to write.
+The report follows the One Plan layout: abstract and executive summary (key findings, a
+headline table and the change since the previous period on the same sites and criteria),
+methods (with a plain summary of the data rules), data summary, regional results, lakes,
+estuaries and coastal sites (region-wide), rivers by FMU with SoE and impact sub-sections,
+sites above and below discharges, conclusions, a glossary, and appendices A–F (sites,
+criteria, results by site, paired above / below results, discharge results, every
+assumption and data rule). The factual paragraphs are drafted from the data and
+highlighted in yellow for checking; the abstract, executive summary, limitations,
+conclusions and recommendations stay as bracketed notes of what to write.
 
 ## Run
 

@@ -223,22 +223,28 @@ or `"impact"`. Display names come from `labels` (One Plan preset: `RepSite: "SoE
 
 ### One Plan report layout
 `build_one_plan_report(df, out_dir, discharge_df=..., boundary=...)` fills the One Plan
-Word template (`create_one_plan_report_template`): headings with a bracketed note of what to
-write wherever text goes (pass `abstract=`, `executive_summary=` or
-`text={"methods_network": ..., "conclusions": ...}` to fill them), and these figures and
-tables for the reporting period (previous period for change):
+Word template (`create_one_plan_report_template`) with these figures and tables for the
+reporting period (previous period for change). The factual paragraphs (site and criteria
+counts in Methods, the main results in each chapter and FMU, the discharge results, the
+appendix notes) are drafted from the data and highlighted in yellow for the author to check;
+"[Add: …]" marks what only the author can write (`draft_text=False` leaves bracketed notes
+instead). The abstract, executive summary, limitations, conclusions, recommendations and
+references stay as bracketed notes: pass `abstract=`, `executive_summary=` or
+`text={"methods_network": ..., "conclusions": ...}` to fill them (`text=` also replaces a
+draft). The cover lists the water bodies covered.
 
 | Section | Figures and tables |
 |---|---|
-| Executive summary | Key findings; headline table by water body (sites, results counted, % met, change) |
-| 1 Methods | Text (network, targets, data and periods, sufficiency, FMUs, limitations) and 1.7 Assumptions and data rules, written from the data and the result selection (`one_plan_data_rules`; `data_rules=False` to leave out, or pass your own list) |
+| Executive summary | Key findings; headline table by water body (sites, results counted, % met); change since the previous period by water body on the same sites and criteria (each site × criterion counted in both periods, `summarise_compliance_change(consistent=True)`), so the change is like-for-like |
+| 1 Methods | Text (network, targets, data and periods, sufficiency, FMUs, limitations) and 1.7 Assumptions and data rules: a plain summary, with the full list written from the data and the result selection (`one_plan_data_rules`) in Appendix F (`data_rules_appendix=False` keeps the full list in 1.7; `data_rules=False` leaves it out, or pass your own list) |
 | 2 Data summary | Sites / criteria / results with Final, Interim, Insufficient by water body; sites by FMU; sites by period; network map; data-status bars |
-| 3 Regional results | Criteria met by water body (`criteria_met_donuts`, with an All results donut); the same by period (donut matrix); criteria most often not met (Interim in a lighter shade); site compliance map |
+| 3 Regional results | Criteria met by water body (`criteria_met_donuts`, with an All results donut); the same by period (donut matrix; its caption says the sites differ between periods and points to the like-for-like table); criteria most often not met (Interim in a lighter shade); site compliance map |
 | 4 Lakes, 5 Estuaries, 6 Coastal | Region-wide (not by FMU): criteria met; site × criterion matrix; change by period (`compliance_period_dots`) |
 | 7 Rivers | SoE and impact side by side: criteria met; by FMU; criteria most often not met; SoE change by period. Then per FMU (each on a new page): card, criteria met, map (whole FMU in view), and site × criterion matrices for SoE and for impact sites (at most `max_sites_per_figure` sites each). `fmu_ranking=True` adds a 'criteria most often not met' chart per FMU (off by default: the FMU's criteria-met chart shows the same results) |
 | 8 Above and below discharges | Sites named "… at u/s X STP" / "… at d/s X STP" paired (`find_discharge_site_pairs`, `pair_discharge_sites`): effect matrix (`discharge_pair_matrix`, one cell per discharge and criterion) and summary table by discharge and river; discharge consent chart (`discharge_effect_chart`) from the discharge sheet |
 | 9 Conclusions, References | Text only |
-| Appendices A–F | A sites; B criteria and limits; C every result as plots, one per FMU × water quality variable × site type (`result_limit_lollipop`, at most `max_sites_per_appendix_figure` sites each); D paired above / below results, one plot per variable (`discharge_pair_dots`); E discharge consent results, one plot per condition (`discharge_effect_chart(annotate=True)`); F data checks (`appendix_qa=True`). `appendix_results=`, `appendix_pairs=`, `appendix_discharge=` take `"figures"` (default), `"table"` or `"none"` |
+| Glossary | Terms and abbreviations used in the report (`one_plan_glossary`: terms about the report always, water quality variables only when they appear in the criteria, variable or site names). `glossary={term: meaning}` adds or changes terms; `glossary=False` leaves it out |
+| Appendices A–G | A sites; B criteria and limits; C every result as plots, one per FMU × water quality variable × site type (`result_limit_lollipop`, at most `max_sites_per_appendix_figure` sites each); D paired above / below results, one plot per variable (`discharge_pair_dots`); E discharge consent results, one plot per condition (`discharge_effect_chart(annotate=True)`); F every assumption and data rule; G data checks (`appendix_qa=True`). `appendix_results=`, `appendix_pairs=`, `appendix_discharge=` take `"figures"` (default), `"table"` or `"none"` |
 
 Tables go inside the template sections: any DataFrame under a context key ending in
 `_table` is written where the template has `{{ key }}` alone in a paragraph
@@ -388,7 +394,8 @@ stp.plots.add_source_note(fig, config=cfg)  # text from theme.source_note
 - `render_docx_report(...)`, `add_styled_table(...)` & `add_report_table(...)` — Populate `.docx` templates with Jinja text variables, top-level & nested per-FMU PNG figures (with their captions as alt text), tables inside template sections (`*_table` keys) and color-coded tables at the end.
 - `apply_document_styles(doc, config)` — Set Word's built-in text styles from `config.document` (used by every template).
 - `fit_figures_to_page(doc, max_height_mm)` & `compress_docx_images(doc)` — Tidy a finished `.docx` (or a python-docx `Document`): shrink tall pictures to fit the page; store chart images with fewer colours for a smaller file.
-- `one_plan_data_rules(df, period=...)` — The assumptions and data rules behind a One Plan report as `(heading, bullets)`, written from the configured columns, the result selection and the data (periods, sample numbers behind each data status, results with insufficient flow data). `build_one_plan_report` puts them in section 1.7.
+- `one_plan_data_rules(df, period=...)` — The assumptions and data rules behind a One Plan report as `(heading, bullets)`, written from the configured columns, the result selection and the data (periods, sample numbers behind each data status, results with insufficient flow data). `build_one_plan_report` puts them in Appendix F, with a plain summary in section 1.7.
+- `one_plan_glossary(names, flow_limited=..., extra=...)` — Glossary (Term, Meaning) for a One Plan report: terms about the report always, water quality variables only when found in `names` (criterion, variable and site names). `ONE_PLAN_GLOSSARY` holds the terms.
 - `CaptionTracker` & `generate_figure_caption(...)` — Automated sequential Figure/Table captions with macron-aware label resolution and data-derived site & preliminary counts.
 - `export_excel_report_pack(...)` — Multi-sheet Excel workbook: a README sheet (title, notes, config summary) then one formatted sheet per table (requires `stplot[excel]`).
 - `build_one_plan_report(df, out_dir, ...)` — One call for a One Plan report (see "One Plan report layout"): draws every figure and table, drafts key findings, and writes the Word report, the HTML companion and a ZIP of the figures; returns the tables too.

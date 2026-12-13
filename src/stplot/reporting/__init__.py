@@ -3,6 +3,7 @@
 from stplot.reporting.captions import CaptionTracker, generate_figure_caption
 from stplot.reporting.data_rules import one_plan_data_rules
 from stplot.reporting.excel import export_excel_report_pack
+from stplot.reporting.glossary import ONE_PLAN_GLOSSARY, one_plan_glossary
 from stplot.reporting.html_companion import build_html_companion
 from stplot.reporting.one_plan import build_one_plan_report
 from stplot.reporting.templates import (
@@ -34,5 +35,7 @@ __all__ = [
     "export_excel_report_pack",
     "generate_figure_caption",
     "one_plan_data_rules",
+    "one_plan_glossary",
+    "ONE_PLAN_GLOSSARY",
     "render_docx_report",
 ]

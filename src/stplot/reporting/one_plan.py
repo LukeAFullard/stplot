@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import warnings
 import zipfile
 from collections.abc import Callable, Sequence
@@ -70,13 +71,6 @@ def _pct(n_met: int, n: int) -> str:
     return f"{100 * n_met / n:.0f}%" if n else "–"
 
 
-def _change(n_met: int, n: int, p_met: int, p_n: int) -> str:
-    if not (n and p_n):
-        return "–"
-    d = round(100 * (n_met / n - p_met / p_n))
-    return f"{d:+d} point{'' if abs(d) == 1 else 's'}" if d else "no change"
-
-
 def _met_counts(w: pd.DataFrame) -> tuple[int, int]:
     counted = w["_counted"].astype(bool)
     met = counted & w["_pass"].map(lambda v: v is True)
@@ -103,6 +97,51 @@ def _counting_note(statuses: list[str], present: set[str]) -> str:
     if rest:
         text += f" {' and '.join(rest)} results are listed but not counted."
     return text
+
+
+def _join(items: Sequence[str]) -> str:
+    """``"a, b and c"``."""
+    items = [str(i) for i in items if i]
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else "".join(items)
+
+
+def _shift(d: int) -> str:
+    """``"up 3 points"`` / ``"down 1 point"`` / ``"no change"``."""
+    if not d:
+        return "no change"
+    return f"{'up' if d > 0 else 'down'} {abs(d)} point{'' if abs(d) == 1 else 's'}"
+
+
+def _pts(d: int) -> str:
+    """``"+3 points"`` / ``"-1 point"`` / ``"no change"`` (table column)."""
+    return f"{d:+d} point{'' if abs(d) == 1 else 's'}" if d else "no change"
+
+
+# How each water body is named in drafted text.
+_WB_SITES = {
+    "River SoE": "river State of Environment (SoE) site",
+    "River impact": "river impact site",
+    "Lake": "lake site",
+    "Estuary": "estuary site",
+    "Coastal": "coastal and beach site",
+}
+
+
+def _sites(n: int, lvl: str) -> str:
+    """``"12 lake sites"`` (``n`` sites of one water body)."""
+    word = _WB_SITES.get(lvl, f"{lvl} site")
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _domains(levels: Sequence[str]) -> str:
+    """Cover text: the water bodies in the report (``"Rivers (SoE and impact sites), ..."``)."""
+    have = set(levels)
+    kinds = [k for k, lvl in (("SoE", "River SoE"), ("impact", "River impact")) if lvl in have]
+    parts = [f"rivers ({' and '.join(kinds)} sites)"] if kinds else []
+    names = {"Lake": "lakes", "Estuary": "estuaries", "Coastal": "coastal and beach sites"}
+    parts += [names.get(lvl, str(lvl).lower()) for lvl in levels if lvl not in _RIVERS]
+    text = _join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def _crosstab_sites(
@@ -198,6 +237,9 @@ def build_one_plan_report(
     max_sites_per_appendix_figure: int = 38,
     appendix_dpi: int = 200,
     data_rules: bool | dict[str, list[str]] | Sequence[tuple[str, Sequence[str]]] = True,
+    data_rules_appendix: bool = True,
+    draft_text: bool = True,
+    glossary: bool | dict[str, str] = True,
     fmu_site_types: Sequence[str] | None = None,
     fmu_ranking: bool = False,
     max_figure_height_mm: float | None = None,
@@ -220,11 +262,13 @@ def build_one_plan_report(
     (:func:`stplot.transform.assign_water_body`: River SoE, River impact, Lake, Estuary,
     Coastal). For the reporting ``period`` (default: the latest):
 
-    - **Executive summary**: drafted key findings and a headline table by water body
-      (with the previous period when there is one).
-    - **Methods 1.7**: the assumptions and data rules
-      (:func:`stplot.reporting.one_plan_data_rules`, from the data and the result
-      selection).
+    - **Cover**: the water bodies covered (``domains_covered``).
+    - **Executive summary**: drafted key findings, a headline table by water body and,
+      with a previous period, the change since then on the same sites and criteria
+      (site × criterion results counted in both periods, so the change is like-for-like).
+    - **Methods 1.7**: a plain summary of the assumptions and data rules, with the full
+      list (:func:`stplot.reporting.one_plan_data_rules`, from the data and the result
+      selection) in Appendix F.
     - **Data summary**: sites, criteria and results by water body (with Final / Interim
       / Insufficient counts), sites by FMU and by period, a network map and a
       data-status chart.
@@ -244,17 +288,23 @@ def build_one_plan_report(
     - **Appendices**: A sites, B criteria, C every result against its limit (one plot per
       FMU × variable × site type, each FMU on a new page), D results above and below
       each discharge (one plot per variable), E discharge consent results (one plot per
-      condition), and F data checks (with ``appendix_qa``).
+      condition), F every assumption and data rule, and G data checks (with
+      ``appendix_qa``); before them a **Glossary** of the terms used
+      (:func:`stplot.reporting.one_plan_glossary`).
 
     Captions say which results each figure counts (e.g. "Final and Interim results
     combined; Interim shown in a lighter shade"). Sites are listed alphabetically in
     the matrices and tables unless ``config.category_orders`` gives a site order.
 
-    Text is left as bracketed placeholders unless given: ``abstract``,
-    ``executive_summary`` or any template text key in ``text`` (e.g.
-    ``{"methods_network": "...", "conclusions": "..."}``). Figures and tables are
-    numbered in document order. A figure that cannot be drawn is left out with a
-    warning.
+    With ``draft_text`` the factual paragraphs are drafted from the data (site and
+    criteria counts in Methods, the main results in each chapter and FMU, the discharge
+    results and the appendix notes) and highlighted in yellow so the author can check
+    them; "[Add: ...]" marks what only the author can write. The abstract, executive
+    summary, limitations, conclusions, recommendations and references stay as bracketed
+    placeholders unless given: ``abstract``, ``executive_summary`` or any template text
+    key in ``text`` (e.g. ``{"methods_network": "...", "conclusions": "..."}``), which
+    also replaces a drafted paragraph. Figures and tables are numbered in document order.
+    A figure that cannot be drawn is left out with a warning.
 
     Args:
         df: One Plan results (all FMUs; several periods for the change over time).
@@ -283,7 +333,8 @@ def build_one_plan_report(
         appendix_discharge: Appendix E as ``"figures"`` (one annotated
             :func:`stplot.plots.discharge_effect_chart` per consent condition),
             ``"table"`` or ``"none"``.
-        appendix_qa: Include Appendix F (data checks).
+        appendix_qa: Include the data checks appendix (G, or F without the data rules
+            appendix).
         max_sites_per_appendix_figure: Sites in one Appendix C plot (longer lists are
             split).
         appendix_dpi: Resolution of the appendix plots (lower keeps the file small).
@@ -292,6 +343,11 @@ def build_one_plan_report(
             ``{heading: [bullets]}`` drafts it and adds your bullets (e.g. notes about
             your workbooks); a list of ``(heading, [bullets])`` replaces it; ``False``
             leaves it out.
+        data_rules_appendix: Put the full list of data rules in Appendix F and a plain
+            summary in section 1.7 (default); ``False`` puts the full list in 1.7.
+        draft_text: Draft the factual paragraphs from the data (highlighted in yellow).
+        glossary: Add a glossary of terms (``True``); a dict ``{term: meaning}`` adds or
+            changes terms (an empty meaning removes one); ``False`` leaves it out.
         fmu_site_types: Site types whose FMU came from the FMU polygons (for the data
             rules text; see :func:`stplot.io.read_one_plan_workbook`).
         fmu_ranking: Also give each FMU a 'criteria most often not met' chart. Off by
@@ -321,6 +377,7 @@ def build_one_plan_report(
     from stplot import plots as P
     from stplot.plots.batch import slugify
     from stplot.reporting.data_rules import not_counted_text, one_plan_data_rules
+    from stplot.reporting.glossary import one_plan_glossary
     from stplot.reporting.html_companion import build_html_companion
     from stplot.reporting.templates import create_one_plan_report_template
     from stplot.reporting.word import (
@@ -334,6 +391,7 @@ def build_one_plan_report(
         _with_status,
         counted_statuses,
         order_sites_by_compliance,
+        summarise_compliance_change,
         summarise_criteria_failures,
     )
     from stplot.transform.filters import _to_pass_bool
@@ -511,11 +569,6 @@ def build_one_plan_report(
         if len(split_statuses) > 1:
             for st_ in split_statuses:
                 row[f"{st_} met"] = _met_of(sub, st_)
-        if w_prev is not None:
-            psub = w_prev if lvl == "All sites" else w_prev[w_prev[wb] == lvl]
-            p_met, p_n = _met_counts(psub)
-            row[f"% met {previous_period}"] = _pct(p_met, p_n)
-            row["Change"] = _change(n_met, n, p_met, p_n)
         rows.append(row)
     _table(
         "headline",
@@ -526,8 +579,63 @@ def build_one_plan_report(
             if len(split_statuses) > 1
             else ""
         )
-        + "; all sites monitored in each period).",
+        + ").",
         "Summary",
+    )
+
+    # The change since the previous period on the same results (site × criterion counted
+    # in both periods), so sites and criteria joining or leaving do not count as change.
+    same: dict[str, tuple[int, int, int, int]] = {}  # water body -> (prev %, %, sites, n)
+    if previous_period and w_prev is not None and has_per:
+        try:
+            both_p = df[df[per_col].astype(str).isin([str(period), str(previous_period)])]
+            kw: dict[str, Any] = {
+                "period": str(period),
+                "previous_period": str(previous_period),
+                "consistent": True,
+                "config": cfg,
+                **sel,
+            }
+            by_wb = summarise_compliance_change(both_p, group_col=wb, **kw)
+            whole_ch = summarise_compliance_change(both_p, group_col="", **kw)
+        except Exception as exc:  # noqa: BLE001 - the table is left out
+            warnings.warn(
+                f"build_one_plan_report: like-for-like change skipped ({exc}).", stacklevel=2
+            )
+        else:
+            got_ch = {str(r[wb]): r for _, r in by_wb.iterrows()}
+            if not whole_ch.empty:
+                got_ch["All sites"] = whole_ch.iloc[0]
+            ch_rows = []
+            for lvl in [*wb_levels, "All sites"]:
+                r = got_ch.get(lvl)
+                if r is None or not r["n_results"] or pd.isna(r["pct_met"]):
+                    continue
+                p_, c_ = round(r["pct_met_previous"]), round(r["pct_met"])
+                same[lvl] = (p_, c_, int(r["n_sites"]), int(r["n_results"]))
+                ch_rows.append(
+                    {
+                        "Water body": lvl,
+                        "Sites": int(r["n_sites"]),
+                        "Results compared": int(r["n_results"]),
+                        f"% met {previous_period}": f"{p_}%",
+                        f"% met {period}": f"{c_}%",
+                        "Change": _pts(c_ - p_),
+                    }
+                )
+            if ch_rows:
+                _table(
+                    "change",
+                    pd.DataFrame(ch_rows),
+                    f"Change in One Plan criteria met since {previous_period}, by water body, "
+                    f"on the same results only: each site and criterion with a counted result "
+                    f"in both {previous_period} and {period} ({basis_lc}). Results assessed in "
+                    "only one of the two periods are left out.",
+                    "Summary",
+                )
+    m_ref = re.match(r"Table \d+", str(context.get("change_caption", "")))
+    differ = " The sites differ between periods, so this is not a like-for-like comparison" + (
+        f"; {m_ref.group(0)} compares the same sites and criteria." if m_ref else "."
     )
 
     # --- 2 data summary --------------------------------------------------------------
@@ -634,7 +742,7 @@ def build_one_plan_report(
         _draw(
             "domain_change",
             "Proportion of One Plan results meeting their criteria in each water body, by "
-            f"assessment period (all sites monitored in each period).{cnt}",
+            f"assessment period.{cnt}{differ}",
             lambda: P.criteria_met_donuts(
                 df,
                 group_col=wb,
@@ -707,7 +815,7 @@ def build_one_plan_report(
             _draw(
                 f"{key}_change",
                 f"Proportion of {what} meeting each One Plan criterion, by assessment period."
-                f"{_DOTS_NOTE}{cnt}",
+                f"{_DOTS_NOTE}{cnt}{differ}",
                 lambda hist=hist, heading=heading: P.compliance_period_dots(
                     hist,
                     period_col=per_col,
@@ -789,7 +897,7 @@ def build_one_plan_report(
             _draw(
                 "rivers_change",
                 f"Proportion of river {kind} sites meeting each One Plan criterion, by "
-                f"assessment period.{_DOTS_NOTE}{cnt}",
+                f"assessment period.{_DOTS_NOTE}{cnt}{differ}",
                 lambda: P.compliance_period_dots(
                     trend,
                     period_col=per_col,
@@ -1302,6 +1410,322 @@ def build_one_plan_report(
     elif not qa.empty:
         tables["appendix_qa"] = qa
 
+    # --- drafted text ----------------------------------------------------------------
+    inp = f" in {period}" if period else ""
+
+    def _ref(*slots: str) -> str:
+        """`` (Figure 3 and Table 2)`` for the slots drawn, else ``""``."""
+        refs = []
+        for slot in slots:
+            m = re.match(r"(Figure|Table) \d+", str(context.get(f"{slot}_caption", "")))
+            if m:
+                refs.append(m.group(0))
+        return f" ({_join(refs)})" if refs else ""
+
+    def _fails(frame: pd.DataFrame, where: str = "", k: int = 3) -> str:
+        """``" The criteria most often not met ... were A (5 of 9 results) and B ..."``."""
+        if frame.empty:
+            return ""
+        f = summarise_criteria_failures(frame, config=cfg, **sel)
+        f = f[f["n_failed"] > 0].head(k)
+        if f.empty:
+            return ""
+        items = [
+            f"{r['Label']} ({int(r['n_failed'])} of {int(r['n_counted'])} "
+            f"result{'' if int(r['n_counted']) == 1 else 's'})"
+            for _, r in f.iterrows()
+        ]
+        what = "criteria most often not met" if len(items) > 1 else "criterion most often not met"
+        verb = "were" if len(items) > 1 else "was"
+        return f" The {what}{where} {verb} {_join(items)}."
+
+    def _same(lvl: str, lead: str = "", ref: str = "") -> str:
+        """`` On the same sites and criteria (82 results at 19 sites), 45% were met against
+        42% in 2015-2020, up 3 points.`` (``lead`` goes before "on")."""
+        if lvl not in same:
+            return ""
+        p_, c_, n_s, n_r = same[lvl]
+        start = f" {lead}on" if lead else " On"
+        start += (
+            f" the same sites and criteria ({n_r:,} result{'' if n_r == 1 else 's'} at {n_s} "
+            f"site{'' if n_s == 1 else 's'})"
+        )
+        if c_ == p_:
+            return f"{start}, {c_}% were met in both {previous_period} and {period}{ref}."
+        return (
+            f"{start}, {c_}% were met against {p_}% in {previous_period}, {_shift(c_ - p_)}{ref}."
+        )
+
+    def _rate(w: pd.DataFrame) -> str:
+        n_met, n = _met_counts(w)
+        return f"{_pct(n_met, n)} of {n:,} counted results"
+
+    def _draft_text() -> tuple[dict[str, str], list[str]]:
+        d: dict[str, str] = {}
+        n_sites = int(cur[site].nunique())
+        per_wb = {lvl: int(cur.loc[cur[wb] == lvl, site].nunique()) for lvl in wb_levels}
+        per_wb = {k: v for k, v in per_wb.items() if v}
+        rivers_here = any(r in per_wb for r in _RIVERS)
+        d["methods_network"] = (
+            f"This report assesses {n_sites} monitoring sites with results{inp}: "
+            f"{_join([_sites(n, lvl) for lvl, n in per_wb.items()])}."
+            + (
+                " SoE sites are long-term sites that represent the general state of a river; "
+                "impact sites measure the effect of an activity, usually a discharge, and are "
+                "often paired with a site upstream of it."
+                if rivers_here
+                else ""
+            )
+            + " [Add: how the sites were chosen.]"
+        )
+        n_crit = int(cur[attr].nunique()) if attr in cur.columns else 0
+        n_var = int(cur[var_col].nunique()) if var_col and var_col in cur.columns else 0
+        sz = c.get("subzone", "")
+        n_sub = int(cur[sz].nunique()) if sz in cur.columns else 0
+        t = (
+            "Each result is compared with the One Plan target (limit) for its site's water "
+            "management subzone (One Plan Schedule E), so a criterion's limit can differ "
+            "between sites."
+            if n_sub
+            else "Each result is compared with its One Plan target (limit)."
+        )
+        if n_crit:
+            t += (
+                f" {n_crit} criteria"
+                + (f" for {n_var} water quality variables" if n_var else "")
+                + f" were assessed{inp}"
+                + (f", at sites in {n_sub} subzones" if n_sub else "")
+                + "."
+            )
+        d["methods_targets"] = (
+            t + " Each criterion is a variable, the statistic it is tested on (for example a "
+            "median or a percentile) and its limit; Appendix B lists them. [Add: the One Plan "
+            "tables the targets come from.]"
+        )
+        t = (
+            f"Results are summarised for {len(periods)} assessment periods "
+            f"({_join(periods)}). This report covers {period}"
+            + (f" and compares it with {previous_period}" if previous_period else "")
+            + ". "
+            if len(periods) > 1
+            else (f"This report covers {period}. " if period else "")
+        )
+        d["methods_data"] = (
+            t + "Each result is calculated from the samples taken in its period and is used as "
+            "supplied; no statistics are recalculated for this report. [Add: data sources, "
+            "sampling and laboratory methods.]"
+        )
+        counts = w_cur["_status"].value_counts()
+        st_parts = [
+            f"{int(counts[s]):,} {s}" for s in (*_ALL_STATUSES, "Excluded") if counts.get(s)
+        ]
+        if st_parts:
+            st_parts[0] = st_parts[0].replace(" ", " were ", 1)
+        d["methods_sufficiency"] = (
+            f"Of the {len(w_cur):,} results{inp}, {_join(st_parts)}. A result is Final when it "
+            "rests on at least the required number of samples. [Add: the number of samples "
+            "each statistic needs.]"
+        )
+        if has_fmu:
+            unassigned = {cfg.unassigned_label or "Unassigned", "Unassigned", "No FMU"}
+            fmu_raw = cur[fmu_col].astype(object)
+            blank = fmu_raw.isna() | fmu_raw.astype(str).str.strip().isin({"", *unassigned})
+            fmu_names = sorted(
+                {resolve_label(str(v), cfg) for v in fmu_raw[~blank]}, key=str.casefold
+            )
+            n_no = int(cur.loc[blank, site].nunique())
+            t = "River results are reported by Freshwater Management Unit (FMU). "
+            t += f"Sites{inp} fall in {len(fmu_names)} FMUs: {_join(fmu_names)}."
+            if n_no:
+                t += (
+                    f" {n_no} site{' is' if n_no == 1 else 's are'} not in any FMU; "
+                    "these are included in the region-wide results but not in an FMU section."
+                )
+            t += " Each site's FMU is taken from the results data" + (
+                f" (for {_join(list(fmu_site_types))} sites it was found from the FMU boundaries)"
+                if fmu_site_types
+                else ""
+            )
+            t += (
+                ". Lakes, estuaries and coastal sites are reported for the whole region "
+                "rather than by FMU."
+            )
+            d["methods_fmu"] = t
+        n_met, n_cnt = _met_counts(w_cur)
+        t = (
+            f"{len(w_cur):,} results for {n_crit} criteria at {n_sites} sites were assessed"
+            f"{inp}{_ref('network')}. {n_cnt:,} of them ({basis_lc}) are counted as met or "
+            "not met."
+        )
+        if has_fmu and context.get("sites_by_fmu_caption"):
+            t += f" The sites in each FMU are given by water body{_ref('sites_by_fmu')}."
+        if len(periods) > 1:
+            n_per = df.groupby(site)[per_col].nunique()
+            t += (
+                f" {int((n_per == len(periods)).sum())} of the {int(df[site].nunique())} sites "
+                f"have results in every period{_ref('sites_by_period')}."
+            )
+        d["data_summary_text"] = t
+        rates = {}
+        for lvl in wb_levels:
+            nm_, n_ = _met_counts(w_cur[w_cur[wb] == lvl])
+            if n_:
+                rates[lvl] = (round(100 * nm_ / n_), lvl)
+        t = (
+            f"Across the region, {_rate(w_cur)} met their One Plan criteria{inp}"
+            f"{_ref('domain_overview')}."
+        )
+        if len(rates) > 1:
+            (hi, hl), (lo, ll) = max(rates.values()), min(rates.values())
+            name_hi = _WB_SITES.get(hl, f"{hl} site") + "s"
+            t += (
+                f" {name_hi[:1].upper() + name_hi[1:]} had the highest share met ({hi}%) and "
+                f"{_WB_SITES.get(ll, f'{ll} site')}s the lowest ({lo}%)."
+            )
+        t += _same("All sites", ref=_ref("change"))
+        fails = _fails(cur, " across the region")
+        if fails:
+            t += fails[:-1] + f"{_ref('ranking')}."
+        d["regional_text"] = t
+        for key, lvl, _heading, _what in _WATER_BODY_CHAPTERS:
+            w = w_cur[w_cur[wb] == lvl]
+            if w.empty:
+                continue
+            ns = int(w[site].nunique())
+            nc = int(w[attr].nunique()) if attr in w.columns else 0
+            d[f"{key}_text"] = (
+                f"{_sites(ns, lvl)} {'was' if ns == 1 else 'were'} assessed"
+                + (f" against {nc} criteria" if nc else "")
+                + f"{inp}; {_rate(w)} met their criteria{_ref(key)}."
+                + _fails(cur[cur[wb] == lvl])
+                + _same(lvl)
+            )
+        w_riv = w_cur[w_cur[wb].isin(_RIVERS)]
+        if not w_riv.empty:
+            kinds = [(lvl, w_riv[w_riv[wb] == lvl]) for lvl in _RIVERS]
+            kinds = [(lvl, w) for lvl, w in kinds if not w.empty]
+            if len(kinds) == 2:
+                t = (
+                    f"{_rate(kinds[0][1])} at river SoE sites and {_rate(kinds[1][1])} at "
+                    f"river impact sites met their criteria{inp}{_ref('rivers')}."
+                )
+            else:
+                t = f"{_rate(w_riv)} at {riv_what} met their criteria{inp}{_ref('rivers')}."
+            t = t[:1].upper() + t[1:]
+            if has_fmu:
+                unassigned = {cfg.unassigned_label or "Unassigned", "Unassigned", "No FMU"}
+                by = []
+                for name, g in w_riv.groupby(w_riv[fmu_col].astype(str).str.strip()):
+                    nm_, n_ = _met_counts(g)
+                    if n_ and name not in unassigned and name not in {"", "nan"}:
+                        by.append((round(100 * nm_ / n_), resolve_label(name, cfg)))
+                if len(by) > 1:
+                    (lo, ll), (hi, hl) = min(by), max(by)
+                    t += (
+                        f" By FMU, the share met ranged from {lo}% ({ll}) to {hi}% ({hl})"
+                        f"{_ref('rivers_fmu')}."
+                    )
+            fails = _fails(riv_cur, " at river sites")
+            if fails:
+                t += fails[:-1] + f"{_ref('rivers_ranking')}."
+            if river_sites != "impact":
+                t += _same("River SoE", "At SoE sites, ")
+            d["rivers_text"] = t
+        fmu_texts: list[str] = []
+        for entry in fmus:
+            name = str(entry["name"]).strip()
+            w_f = w_riv[w_riv[fmu_col].astype(str).str.strip() == name]
+            r_f = riv_cur[riv_cur[fmu_col].astype(str).str.strip() == name]
+            if w_f.empty:
+                continue
+            soe, imp = w_f[w_f[wb] == "River SoE"], w_f[w_f[wb] == "River impact"]
+            t = (
+                f"SoE sites met {_rate(soe).replace(' counted results', '')} counted results "
+                f"and impact sites {_rate(imp).replace(' counted results', '')}."
+                if not soe.empty and not imp.empty
+                else ""
+            )
+            if not any(f"{k}_figs" in entry for k in ("soe", "impact")):
+                t += _fails(r_f, " in this FMU")
+            t = t.strip()
+            if t and not entry.get("commentary"):
+                entry["commentary"] = t
+                fmu_texts.append(t)
+            for sub_key, lvl in (("soe", "River SoE"), ("impact", "River impact")):
+                w_g = w_f[w_f[wb] == lvl]
+                if f"{sub_key}_figs" not in entry or w_g.empty or entry.get(f"{sub_key}_text"):
+                    continue
+                ns = int(w_g[site].nunique())
+                kind = "SoE" if sub_key == "soe" else "impact"
+                t = (
+                    f"{ns} {kind} site{'' if ns == 1 else 's'} in this FMU; {_rate(w_g)} met "
+                    f"their criteria{inp}." + _fails(r_f[r_f[wb] == lvl], " here")
+                )
+                entry[f"{sub_key}_text"] = t
+                fmu_texts.append(t)
+        if not pairs.empty:
+            n_dis = int(pairs["Discharge"].nunique())
+            t = (
+                f"{n_dis} discharge{' has' if n_dis == 1 else 's have'} a monitoring site "
+                f"upstream and downstream with results{inp}."
+            )
+            if dis is not None and not dis.empty:
+                dsite = c.get("discharge_site", "")
+                if dsite in dis.columns:
+                    t += (
+                        f" Consent condition results are reported for "
+                        f"{int(dis[dsite].nunique())} discharges."
+                    )
+            d["stp_text"] = t + " [Add: the discharges covered and what they discharge.]"
+            counts = pairs["Effect"].value_counts()
+            words = {
+                "Not met below only": "{n} not met below the discharge only",
+                "Not met above and below": "{n} not met above or below",
+                "Not met above only": "{n} not met above only",
+                "Met above and below": "{n} met above and below",
+                "Not compared": "{n} that could not be compared",
+            }
+            parts = [words[e].format(n=int(counts[e])) for e in PAIR_EFFECTS if counts.get(e, 0)]
+            worse = int(pairs.loc[pairs["Effect"] == PAIR_EFFECTS[0], "Discharge"].nunique())
+            d["stp_pairs_text"] = (
+                f"{len(pairs):,} criterion results were paired above and below a discharge"
+                f"{inp}: {_join(parts)}{_ref('stp_matrix', 'stp_summary')}. Below {worse} of "
+                f"{n_dis} discharges, at least one criterion met upstream was not met "
+                "downstream."
+            )
+        if dis is not None and not dis.empty and res_col in dis.columns:
+            met = dis[res_col].map(_to_pass_bool)
+            n_d = int(met.isin([True, False]).sum())
+            if n_d:
+                dsite = c.get("discharge_site", "")
+                k = int(dis[dsite].nunique()) if dsite in dis.columns else 0
+                d["discharges_text"] = (
+                    f"{int(met.map(lambda v: v is True).sum())} of {n_d} consent condition "
+                    f"results met their limit{inp}"
+                    + (f", across {k} discharges" if k else "")
+                    + f"{_ref('discharge_card')}."
+                )
+        cols = [x for x in app_sites.columns if x != "Site"]
+        say_cols = {
+            "Water body": "water body",
+            "FMU": "FMU",
+            "Subzone": "water management subzone",
+            "Easting": "coordinates",
+            "Periods": "the assessment periods with results",
+        }
+        d["appendix_sites_text"] = (
+            f"All {len(app_sites)} monitoring sites in the data, with their "
+            f"{_join([say_cols[x] for x in cols if x in say_cols])}. Sites are listed by "
+            "water body" + (", FMU" if "FMU" in cols else "") + " and name."
+        )
+        if "appendix_criteria" in tables:
+            d["appendix_criteria_text"] = (
+                f"The {len(tables['appendix_criteria'])} One Plan criteria assessed{inp}, with "
+                "the water bodies they apply to, the statistic tested, the limit (a range where "
+                "it differs between subzones) and the number of sites."
+            )
+        return d, fmu_texts
+
     # --- key findings ----------------------------------------------------------------
     say("Drafting key findings")
     findings: list[str] = []
@@ -1324,6 +1748,13 @@ def build_one_plan_report(
         )
     except Exception:  # noqa: BLE001 - findings are best-effort text
         pass
+    if "All sites" in same:
+        p_, c_, n_s, n_r = same["All sites"]
+        findings.append(
+            f"Compared like for like (the same {n_r:,} results at {n_s} sites in both "
+            f"periods), {c_}% met their criteria in {period} against {p_}% in "
+            f"{previous_period} ({_shift(c_ - p_)})."
+        )
     if has_fmu and not riv_cur.empty:
         try:
             by_fmu = summarise_pass_rate(
@@ -1414,6 +1845,75 @@ def build_one_plan_report(
     else:
         rules = list(data_rules or [])
     context["data_rules"] = [{"heading": h, "bullets": list(b)} for h, b in rules]
+    present_status = set(w_cur["_status"])
+    if data_rules_appendix and context["data_rules"]:
+        summary_rules = [
+            "Each result is taken as met or not met as given in the results data; no "
+            "statistics are recalculated for this report.",
+            "Percentages are shares of results. A result is one criterion at one site for one "
+            "assessment period.",
+            _counting_note(counted_list, present_status)
+            + (f" {flow_sentence}" if flow_sentence else ""),
+        ]
+        if c.get("subzone", "") in df.columns:
+            summary_rules.append(
+                "Each site is compared with the One Plan limit for its own water management "
+                "subzone, so a criterion's limit can differ between sites."
+            )
+        if has_fmu:
+            summary_rules.append(
+                "River sites are reported by Freshwater Management Unit (FMU). Sites outside "
+                "every FMU are included in the region-wide results but not in an FMU section."
+            )
+        if previous_period:
+            summary_rules.append(
+                f"The change since {previous_period} in the Executive Summary and on the FMU "
+                "cards compares the same sites and criteria in both periods. The 'by period' "
+                "charts use every site monitored in each period, so their sites differ "
+                "between periods."
+            )
+        if not pairs.empty:
+            summary_rules.append(
+                "Sites above and below each discharge are matched by their names; a criterion "
+                "is compared only when it was measured at both sites."
+            )
+        summary_rules.append("Appendix F lists every assumption and data rule in full.")
+        context["data_rules_summary"] = summary_rules
+        context["data_rules_in_appendix"] = True
+    context.setdefault("domains_covered", _domains([w for w in wb_levels if w in set(cur[wb])]))
+
+    # --- glossary ----------------------------------------------------------------------
+    if glossary is not False:
+        names: list[str] = [str(w) for w in wb_levels]
+        for col in (lab, attr, var_col, site):
+            if col and col in df.columns:
+                names += df[col].dropna().astype(str).unique().tolist()
+        if dis is not None:
+            for key in ("discharge_site", "discharge_analyte", "discharge_criteria"):
+                col = c.get(key, "")
+                if col in dis.columns:
+                    names += dis[col].dropna().astype(str).unique().tolist()
+        rule = flow_limited if flow_limited is not None else cfg.result_filter.get("flow_limited")
+        _table(
+            "glossary",
+            one_plan_glossary(
+                names, flow_limited=rule, extra=glossary if isinstance(glossary, dict) else None
+            ),
+            None,
+            "Glossary",
+        )
+
+    # --- drafted text (highlighted in the report for the author to check) ---------------
+    drafts: dict[str, str] = {}
+    fmu_drafts: list[str] = []
+    if draft_text:
+        say("Drafting the report text")
+        try:
+            drafts, fmu_drafts = _draft_text()
+        except Exception as exc:  # noqa: BLE001 - the placeholders stay
+            warnings.warn(f"build_one_plan_report: drafted text skipped ({exc}).", stacklevel=2)
+        for key, value in drafts.items():
+            context.setdefault(key, value)
     for key, value in (text or {}).items():
         if value:
             context[key] = value
@@ -1434,6 +1934,17 @@ def build_one_plan_report(
         compress_images=compress_images,
         config=cfg,
     )
+    drafted = {v for k, v in drafts.items() if context.get(k) == v} | set(fmu_drafts)
+    if drafted:  # highlight the drafted paragraphs for the author to check
+        import docx
+        from docx.enum.text import WD_COLOR_INDEX
+
+        doc = docx.Document(str(docx_path))
+        for para in doc.paragraphs:
+            if para.text.strip() in drafted:
+                for run in para.runs:
+                    run.font.highlight_color = WD_COLOR_INDEX.YELLOW
+        doc.save(str(docx_path))
     if extra_figures or extra_tables:
         import docx
 

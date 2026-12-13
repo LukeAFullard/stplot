@@ -1294,7 +1294,9 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "apply_document_styles": "Applied automatically to the Word report templates.",
         "fit_figures_to_page": "Applied by the report builders (config.document).",
         "compress_docx_images": "Applied by the report builders (config.document).",
-        "one_plan_data_rules": "Written by build_one_plan_report (section 1.7).",
+        "one_plan_data_rules": "Written by build_one_plan_report (Appendix F, summary in 1.7).",
+        "one_plan_glossary": "Written by build_one_plan_report (Glossary).",
+        "ONE_PLAN_GLOSSARY": "The terms one_plan_glossary chooses from (a constant).",
     },
 }
 
