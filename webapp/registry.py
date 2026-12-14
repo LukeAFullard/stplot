@@ -1264,6 +1264,7 @@ NOT_APPLICABLE: dict[str, dict[str, str]] = {
         "DISCHARGE_LOOKUP_COLUMNS": "Constant: default columns of discharge_lookup_template.",
         "period_span_years": "Helper used by find_data_issues (years in a period label).",
         "as_band_labels": "Helper: band templates show boolean pass columns as Pass / Fail.",
+        "read_discharge_pairs": "Used by build_one_plan_report(discharge_pairs=...): pairs from a table.",
         "ORDER_KINDS": "Constant: groups / indicators / sites / periods order kinds.",
         "apply_category_orders": "Helper for scripts; plots apply category_orders directly.",
         "infer_order_kind": "Helper used by ordered_levels and the Display Order tab.",

@@ -49,6 +49,45 @@ def not_counted_text(count_statuses=None, flow_limited=None, config=None) -> str
     return f"not counted ({' / '.join(left)})" if left else "not counted"
 
 
+def _pairs_from_table(
+    df: pd.DataFrame, table: pd.DataFrame, period: str, per_c: str, site_c: str
+) -> str:
+    """Data rule: pairs from a pairing table, those left out, and name pairs not in it."""
+    from stplot.transform.pairing import find_discharge_site_pairs
+
+    cur = df[df[per_c].astype(str) == str(period)] if per_c in df.columns else df
+    have = set(cur[site_c].astype(str)) if site_c in cur.columns else set()
+    n = len(table)
+    text = (
+        f"Upstream / downstream pairs are taken from the pairing table supplied ({n} "
+        f"pair{'' if n == 1 else 's'}), not from site names. So a site named differently "
+        "(for example a bridge above a treatment plant) is still paired, and one site can be "
+        "below one discharge and above the next."
+    )
+    gone = []
+    for _, r in table.iterrows():
+        lost = [s_ for s_ in (r["UpstreamSite"], r["DownstreamSite"]) if s_ not in have]
+        if lost:
+            gone.append(f"{r['Discharge']} ({' and '.join(lost)})")
+    if gone:
+        text += (
+            f" Pairs left out because a site has no results in {period}: " + "; ".join(gone) + "."
+        )
+    listed = set(zip(table["UpstreamSite"], table["DownstreamSite"], strict=True))
+    named = find_discharge_site_pairs(sorted(have))
+    extra = [
+        f"{r['Discharge']} ({r['UpstreamSite']} / {r['DownstreamSite']})"
+        for _, r in named.iterrows()
+        if (r["UpstreamSite"], r["DownstreamSite"]) not in listed
+    ]
+    if extra:
+        text += (
+            " The site names also suggest pairs that are not in the pairing table, so they "
+            "are not used: " + "; ".join(extra) + "."
+        )
+    return text
+
+
 def one_plan_data_rules(
     df: pd.DataFrame,
     *,
@@ -60,6 +99,7 @@ def one_plan_data_rules(
     river_sites: str = "separate",
     max_sites_per_figure: int = 38,
     notes: dict[str, list[str]] | None = None,
+    discharge_pairs: pd.DataFrame | None = None,
     count_statuses: list[str] | tuple[str, ...] | str | None = None,
     flow_limited: str | None = None,
     config: str | Path | Config | None = None,
@@ -91,6 +131,10 @@ def one_plan_data_rules(
         max_sites_per_figure: Sites per Appendix C plot before it is split.
         notes: Extra bullets of your own, by heading (``{"Source data": ["..."]}``):
             added at the end of that heading's list, or as a new heading at the end.
+        discharge_pairs: The upstream / downstream pairs used, when they came from a
+            pairing table (:func:`stplot.transform.read_discharge_pairs`) rather than
+            from site names. The pairs without results at both sites in ``period`` and
+            the pairs the site names suggest that the table doesn't have are listed.
 
     Returns:
         List of ``(heading, [bullet, ...])``, ready for
@@ -404,11 +448,17 @@ def one_plan_data_rules(
     rules.append(("Comparisons over time", time))
 
     # ---- discharges -------------------------------------------------------------------------
-    pairs = [
-        "Upstream / downstream pairs are found from site names: '<river> at u/s <discharge>' "
-        "and '<river> at d/s <discharge>' (also us / ds / upstream / downstream). Discharge "
-        "names are compared ignoring case, punctuation and the word 'STP'. Sites without a "
-        "partner are left out.",
+    pairs = (
+        [_pairs_from_table(df, discharge_pairs, period, per_c, _col(cfg, "site_id", "Site"))]
+        if discharge_pairs is not None
+        else [
+            "Upstream / downstream pairs are found from site names: '<river> at u/s "
+            "<discharge>' and '<river> at d/s <discharge>' (also us / ds / upstream / "
+            "downstream). Discharge names are compared ignoring case, punctuation and the "
+            "word 'STP'. Sites without a partner are left out."
+        ]
+    )
+    pairs += [
         "A criterion is compared only when it was measured at both sites in the reporting "
         f"period. {both} results are {'both ' if len(counted) == 2 else ''}compared. A pair "
         "is 'not compared' when either result is "

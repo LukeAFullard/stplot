@@ -226,6 +226,7 @@ def build_one_plan_report(
     period: str | None = None,
     previous_period: str | None = None,
     discharge_df: pd.DataFrame | None = None,
+    discharge_pairs: pd.DataFrame | str | Path | None = None,
     boundary: Any = None,
     site_types: str | Sequence[str] | None = None,
     river_sites: str = "separate",
@@ -317,6 +318,12 @@ def build_one_plan_report(
         period: Period to report (default: the latest in ``config.columns["period"]``).
         previous_period: Period compared with (default: the one before).
         discharge_df: One Plan discharge sheet, for the discharge chart and appendix E.
+        discharge_pairs: The sites above and below each discharge, as a table or file
+            (e.g. an STP pairing spreadsheet; read with
+            :func:`stplot.transform.read_discharge_pairs`). Default: paired from the site
+            names ("<river> at u/s <discharge>" / "... d/s ..."), which misses sites named
+            differently. A pair whose sites lack results in ``period`` is left out (listed
+            in the data rules).
         boundary: FMU / zone outlines for the maps (GeoDataFrame or file).
         site_types: Limit the whole report to these site types (default: all).
         river_sites: How river SoE (``site_status`` RepSite) and impact sites are shown:
@@ -397,7 +404,11 @@ def build_one_plan_report(
     )
     from stplot.transform.filters import _to_pass_bool
     from stplot.transform.ordering import ordered_levels
-    from stplot.transform.pairing import PAIR_EFFECTS, pair_discharge_sites
+    from stplot.transform.pairing import (
+        PAIR_EFFECTS,
+        pair_discharge_sites,
+        read_discharge_pairs,
+    )
     from stplot.transform.status import describe_flow_rule, describe_result_selection
     from stplot.transform.summaries import summarise_pass_rate
 
@@ -1020,9 +1031,25 @@ def build_one_plan_report(
     say("Drawing above and below discharge figures")
     pair_cur = _in_period(both_rivers, period)
     pairs = pd.DataFrame()
+    pair_table = None
+    if discharge_pairs is not None:
+        pair_table = read_discharge_pairs(discharge_pairs)
     if not pair_cur.empty:
         try:
-            pairs = pair_discharge_sites(pair_cur, config=cfg, **sel)
+            use = None
+            if pair_table is not None:
+                have = set(pair_cur[site].astype(str))
+                ok = pair_table["UpstreamSite"].isin(have) & pair_table["DownstreamSite"].isin(have)
+                if not ok.all():
+                    warnings.warn(
+                        "build_one_plan_report: discharge pairs left out (a site has no "
+                        f"results in {period}): "
+                        + ", ".join(pair_table.loc[~ok, "Discharge"].astype(str))
+                        + ".",
+                        stacklevel=2,
+                    )
+                use = pair_table.loc[ok, ["Discharge", "River", "UpstreamSite", "DownstreamSite"]]
+            pairs = pair_discharge_sites(pair_cur, pairs=use, config=cfg, **sel)
         except Exception as exc:  # noqa: BLE001 - no pairs to report
             warnings.warn(f"build_one_plan_report: discharge pairs skipped ({exc}).", stacklevel=2)
     if not pairs.empty:
@@ -1048,6 +1075,19 @@ def build_one_plan_report(
         ).reset_index(drop=True)
         if not site_pairs["River"].astype(str).str.strip().any():
             site_pairs = site_pairs.drop(columns="River")
+        if pair_table is not None and "ConsentSite" in pair_table.columns:
+            consent = pair_table.set_index(["UpstreamSite", "DownstreamSite"])["ConsentSite"]
+            consent = consent[~consent.index.duplicated()]
+            keys = zip(
+                site_pairs["Upstream site (u/s)"], site_pairs["Downstream site (d/s)"], strict=True
+            )
+            site_pairs.insert(
+                len(site_pairs.columns) - 1,
+                "Consent site",
+                [consent.get(k, "") for k in keys],
+            )
+            if not site_pairs["Consent site"].astype(str).str.strip().any():
+                site_pairs = site_pairs.drop(columns="Consent site")
         _table(
             "stp_sites",
             site_pairs,
@@ -1864,6 +1904,7 @@ def build_one_plan_report(
                 fmu_site_types=list(fmu_site_types) if fmu_site_types else None,
                 river_sites=river_sites,
                 notes=data_rules if isinstance(data_rules, dict) else None,
+                discharge_pairs=pair_table,
                 max_sites_per_figure=int(max_sites_per_appendix_figure),
                 count_statuses=count_statuses,
                 flow_limited=flow_limited,
@@ -1904,8 +1945,10 @@ def build_one_plan_report(
             )
         if not pairs.empty:
             summary_rules.append(
-                "Sites above and below each discharge are matched by their names; a criterion "
-                "is compared only when it was measured at both sites."
+                "Sites above and below each discharge are "
+                + ("taken from the pairing table supplied" if pair_table is not None else "")
+                + ("matched by their names" if pair_table is None else "")
+                + "; a criterion is compared only when it was measured at both sites."
             )
         summary_rules.append("Appendix F lists every assumption and data rule in full.")
         context["data_rules_summary"] = summary_rules

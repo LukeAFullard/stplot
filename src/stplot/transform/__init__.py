@@ -50,6 +50,7 @@ from stplot.transform.pairing import (
     find_discharge_site_pairs,
     pair_discharge_sites,
     pair_upstream_downstream,
+    read_discharge_pairs,
 )
 from stplot.transform.qa import AuditReport, audit_results_data, split_full_and_preliminary
 from stplot.transform.status import (
@@ -180,6 +181,7 @@ __all__ = [
     "summarise_zone_changes",
     "PAIR_EFFECTS",
     "find_discharge_site_pairs",
+    "read_discharge_pairs",
     "pair_discharge_sites",
     "pair_upstream_downstream",
     "select_top_bottom_sites",

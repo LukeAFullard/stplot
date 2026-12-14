@@ -228,6 +228,95 @@ def find_discharge_site_pairs(
     return pd.DataFrame(pairs, columns=out_cols)
 
 
+# Column names accepted by read_discharge_pairs (compared ignoring case, spaces, "_", ".").
+_PAIR_TABLE_NAMES = {
+    "UpstreamSite": ("upstreamsite", "upstream", "us", "u/s", "above", "abovesite"),
+    "DownstreamSite": ("downstreamsite", "downstream", "ds", "d/s", "below", "belowsite"),
+    "Discharge": ("discharge", "dischargename", "stpname", "stp", "name"),
+    "River": ("river", "rivername"),
+    "ConsentSite": ("stpsitename", "consentsite", "dischargesite", "consentsitename"),
+}
+
+
+def _norm_col(name: object) -> str:
+    return re.sub(r"[\s_.\-]+", "", str(name).lower())
+
+
+def read_discharge_pairs(
+    source: pd.DataFrame | str | Path,
+    *,
+    sheet_name: str | int = 0,
+) -> pd.DataFrame:
+    """Sites above and below each discharge from a pairing table (e.g. an STP pairing sheet).
+
+    Use this when site names don't follow the "<river> at u/s <discharge>" pattern that
+    :func:`find_discharge_site_pairs` relies on (e.g. "Hautapu at Papakai Road Bridge"
+    above Taihape STP), or when one site is below one discharge and above the next.
+
+    Columns are found by name, ignoring case, spaces and punctuation: the upstream site
+    (``upstream`` / ``UpstreamSite`` / ``u/s``), the downstream site (``downstream`` /
+    ``DownstreamSite`` / ``d/s``), and optionally the discharge name (``STP name`` /
+    ``Discharge``), the river (``River``) and the discharge's site in the consent results
+    (``STP sitename`` / ``Consent site``). Without a discharge name, the text after
+    "d/s" in the downstream site name is used (else the site name); without a river, the
+    text before " at ".
+
+    Args:
+        source: The pairing table, or a CSV / Excel / Parquet file holding it.
+        sheet_name: Worksheet to read from an Excel file.
+
+    Returns:
+        DataFrame with ``Discharge``, ``River``, ``UpstreamSite``, ``DownstreamSite`` (and
+        ``ConsentSite`` when given), ready for ``pair_discharge_sites(pairs=...)``.
+    """
+    table = (
+        source.copy()
+        if isinstance(source, pd.DataFrame)
+        else read_results(source, sheet_name=sheet_name)
+    )
+    found: dict[str, str] = {}
+    for col in table.columns:
+        key = _norm_col(col)
+        for out_name, names in _PAIR_TABLE_NAMES.items():
+            if out_name not in found and key in {_norm_col(n) for n in names}:
+                found[out_name] = col
+    missing = [c for c in ("UpstreamSite", "DownstreamSite") if c not in found]
+    if missing:
+        raise ValueError(
+            f"read_discharge_pairs: no column for {missing} (looked for e.g. 'upstream' / "
+            f"'downstream'); columns are {list(table.columns)}."
+        )
+    out = pd.DataFrame({k: table[v] for k, v in found.items()})
+    for col in out.columns:
+        out[col] = out[col].map(lambda v: "" if pd.isna(v) else " ".join(str(v).split()))
+    out = out[(out["UpstreamSite"] != "") & (out["DownstreamSite"] != "")]
+
+    def _from_name(site: str, part: str) -> str:
+        m = _ROLE_SITE.match(site)
+        if m:
+            return " ".join(m[part].split())
+        if part == "river" and re.search(r"\s+at\s+", site, flags=re.IGNORECASE):
+            return re.split(r"\s+at\s+", site, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        return site if part == "label" else ""
+
+    if "Discharge" not in out.columns:
+        out["Discharge"] = ""
+    blank = out["Discharge"] == ""
+    out.loc[blank, "Discharge"] = out.loc[blank, "DownstreamSite"].map(
+        lambda s_: _from_name(s_, "label")
+    )
+    if "River" not in out.columns:
+        out["River"] = ""
+    blank = out["River"] == ""
+    out.loc[blank, "River"] = out.loc[blank, "DownstreamSite"].map(
+        lambda s_: _from_name(s_, "river")
+    )
+    cols = ["Discharge", "River", "UpstreamSite", "DownstreamSite"]
+    if "ConsentSite" in out.columns:
+        cols.append("ConsentSite")
+    return out[cols].drop_duplicates(["UpstreamSite", "DownstreamSite"]).reset_index(drop=True)
+
+
 PAIR_EFFECTS = (
     "Not met below only",
     "Not met above and below",
