@@ -164,6 +164,23 @@ def test_discharge_chart_detail_stacked(dis, cfg) -> None:
     plt.close(fig)
 
 
+@pytest.mark.parametrize("annotate", [False, True])
+def test_discharge_chart_colours_boolean_pass_flags(dis, cfg, annotate) -> None:
+    # The One Plan workbook reader gives a nullable boolean pass column with no blanks;
+    # each row then holds a numpy bool. Bars must still be coloured met / not met.
+    from matplotlib.colors import to_hex
+
+    d = dis.assign(SitePasses=dis["SitePasses"].map({True: True, False: False}).fillna(True))
+    d = d.assign(SitePasses=d["SitePasses"].astype("boolean"), nOK="OK")
+    fig, axes = stp.plots.discharge_effect_chart(d, annotate=annotate, config=cfg)
+    pal = cfg.palettes["state_bands"]
+    want = {to_hex(pal["Pass"]), to_hex(pal["Fail"])}
+    faces = {to_hex(b.get_facecolor()) for ax in axes.ravel() for b in ax.patches}
+    assert want <= faces
+    assert to_hex(cfg.theme.spine_color) not in faces
+    plt.close(fig)
+
+
 # --- result_limit_lollipop --------------------------------------------------------------
 def test_lollipop_defaults(latest, cfg, tmp_path) -> None:
     var = latest["VarName"].astype(str).value_counts().index[0]

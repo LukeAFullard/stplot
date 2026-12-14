@@ -516,8 +516,10 @@ def create_one_plan_report_template(
         ``card_fig``, ``bar_fig``, ``ranking_fig``, ``map_fig``, ``site_figs``,
         ``soe_text``, ``soe_figs``, ``impact_text``, ``impact_figs``; ``*_figs`` are
         lists of ``{"image_fig": path, "caption": text}``).
-      - **8 Above and Below Discharges**: ``stp_text``; ``stp_matrix_fig``,
-        ``stp_summary_table``; ``discharges_text``; ``discharge_card_fig``.
+      - **8 Above and Below Discharges**: ``stp_text``; ``stp_pairs_text``,
+        ``stp_sites_table`` (the sites above and below each discharge),
+        ``stp_matrix_fig``, ``stp_summary_table``; ``discharges_text``;
+        ``discharge_card_fig``.
       - **9 Conclusions** (``conclusions``, ``recommendations``), **References**
         (``references``), **Glossary** (``glossary_table``, ``glossary_text``; left out
         without a table).
@@ -712,6 +714,7 @@ def create_one_plan_report_template(
     )
     _add_h2(doc, "8.1 Upstream and Downstream Sites")
     _add_text_slot(doc, "stp_pairs_text", "How results change from above to below each discharge")
+    _add_table_slot(doc, "stp_sites_table", "stp_sites_caption", title_row=title_row)
     fig(doc, "stp_matrix_fig", "stp_matrix_caption")
     _add_table_slot(doc, "stp_summary_table", "stp_summary_caption", title_row=title_row)
     _add_h2(doc, "8.2 Discharge Consent Conditions")

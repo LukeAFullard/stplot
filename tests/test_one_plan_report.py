@@ -123,6 +123,18 @@ def test_tables(built) -> None:
     assert t["sites_by_fmu"]["FMU"].iloc[-1] == "Total"
     # The above / below summary leaves out the site names (they repeat the row).
     assert "Upstream site" not in t["stp_summary"].columns
+    # ... which are listed in their own table: one row per upstream / downstream pair.
+    pairs = t["stp_sites"]
+    assert list(pairs.columns)[:4] == [
+        "Discharge",
+        "River",
+        "Upstream site (u/s)",
+        "Downstream site (d/s)",
+    ]
+    assert set(pairs["Discharge"]) == set(t["stp_summary"]["Discharge"])
+    assert pairs["Upstream site (u/s)"].str.contains("u/s").all()
+    assert pairs["Downstream site (d/s)"].str.contains("d/s").all()
+    assert (pairs["Criteria compared"] >= 0).all()
     assert "appendix_qa" in t  # computed, but Appendix F is off by default
 
 

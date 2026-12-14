@@ -283,8 +283,9 @@ def build_one_plan_report(
       criterion matrices for SoE and impact sites (at most ``max_sites_per_figure`` sites
       per matrix).
     - **Above and below discharges**: river sites paired upstream / downstream of each
-      discharge (:func:`stplot.transform.pair_discharge_sites`), their effect grid and a
-      summary table, and the discharge consent chart when ``discharge_df`` is given.
+      discharge (:func:`stplot.transform.pair_discharge_sites`): which sites are above
+      and below each discharge (``stp_sites``), their effect grid and a summary table,
+      and the discharge consent chart when ``discharge_df`` is given.
     - **Appendices**: A sites, B criteria, C every result against its limit (one plot per
       FMU × variable × site type, each FMU on a new page), D results above and below
       each discharge (one plot per variable), E discharge consent results (one plot per
@@ -1025,6 +1026,35 @@ def build_one_plan_report(
         except Exception as exc:  # noqa: BLE001 - no pairs to report
             warnings.warn(f"build_one_plan_report: discharge pairs skipped ({exc}).", stacklevel=2)
     if not pairs.empty:
+        # Which sites are above and below each discharge (the other tables leave the names out).
+        site_pairs = (
+            pairs.assign(_cmp=pairs["Effect"] != "Not compared")
+            .groupby(["Discharge", "River", "UpstreamSite", "DownstreamSite"], sort=False)["_cmp"]
+            .sum()
+            .astype(int)
+            .reset_index()
+            .rename(
+                columns={
+                    "UpstreamSite": "Upstream site (u/s)",
+                    "DownstreamSite": "Downstream site (d/s)",
+                    "_cmp": "Criteria compared",
+                }
+            )
+        )
+        site_pairs = site_pairs.sort_values(
+            ["Discharge", "Downstream site (d/s)"],
+            key=lambda s_: s_.astype(str).str.casefold(),
+            kind="stable",
+        ).reset_index(drop=True)
+        if not site_pairs["River"].astype(str).str.strip().any():
+            site_pairs = site_pairs.drop(columns="River")
+        _table(
+            "stp_sites",
+            site_pairs,
+            f"Monitoring sites upstream (u/s) and downstream (d/s) of each discharge{when}, "
+            "and the number of One Plan criteria compared between them.",
+            "Discharges",
+        )
         _draw(
             "stp_matrix",
             f"Each One Plan criterion measured above and below each discharge{when}, coloured "
@@ -1667,7 +1697,7 @@ def build_one_plan_report(
             n_dis = int(pairs["Discharge"].nunique())
             t = (
                 f"{n_dis} discharge{' has' if n_dis == 1 else 's have'} a monitoring site "
-                f"upstream and downstream with results{inp}."
+                f"upstream and downstream with results{inp}{_ref('stp_sites')}."
             )
             if dis is not None and not dis.empty:
                 dsite = c.get("discharge_site", "")

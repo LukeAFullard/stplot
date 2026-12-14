@@ -130,9 +130,9 @@ def criteria_ratio_plot(
             f"(columns {r_val!r} / {r_crit!r})."
         )
     if r_res and r_res in work.columns:
-        work["_pass"] = work[r_res].map(_to_pass_bool)
+        work["_pass"] = work[r_res].map(_to_pass_bool).astype(object)
     else:
-        work["_pass"] = work["_ratio"] <= 1
+        work["_pass"] = (work["_ratio"] <= 1).astype(object)
     attrs = ordered_levels(work[r_attr].astype(str), col=r_attr, kind="indicators", config=cfg)
     if mode == "auto":
         mode = "site" if len(attrs) == 1 else "criteria"
@@ -399,10 +399,12 @@ def discharge_effect_chart(
     work["_counted"] = work["_status"].isin(counted)
     work["_stat"] = pd.to_numeric(work[r_stat], errors="coerce")
     work["_lim"] = pd.to_numeric(work[r_lim], errors="coerce")
+    # object dtype keeps plain True / False: a boolean column would hand each row a numpy
+    # bool, which fails the ``is True`` tests below (every bar drawn grey).
     work["_pass"] = (
-        work[r_res].map(_to_pass_bool)
+        work[r_res].map(_to_pass_bool).astype(object)
         if r_res and r_res in work.columns
-        else pd.Series(pd.NA, index=work.index)
+        else pd.Series(pd.NA, index=work.index, dtype=object)
     )
     crits = sorted(work[r_crit].dropna().astype(str).unique())
     if criteria is not None:
